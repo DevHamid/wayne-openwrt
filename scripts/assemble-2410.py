@@ -208,6 +208,46 @@ def patch_ipa_netport(root):
     common.write_text(text[:star_at] + comment_block + insert + text[star_at:])
 
 
+def patch_qcom_soc_rule(root):
+    """Tag the driver-less IPA netdev so the qcom-soc plugin claims it.
+
+    MM ships `/lib/udev/rules.d/77-mm-qcom-soc.rules`, which routes Qualcomm SoC
+    ports to `mm_qcom_soc_process` (setting ID_MM_QCOM_SOC=1 + ID_MM_PHYSDEV_UID=
+    qcom-soc) by matching `SUBSYSTEM=="net", DRIVERS=="ipa"`. But the sdm660 IPA
+    data netdev `rmnet_ipa0` is a *virtual* netdev (`/sys/devices/virtual/net/
+    rmnet_ipa0`) with NO driver link, so `DRIVERS=="ipa"` never matches, the rule
+    skips it, the tag is never set, and the qcom-soc plugin's driver check filters
+    the port -> "Failed to find a net port in the QMI modem".
+
+    MM is built `-Dudev=false` but parses udev rules itself, so adding a
+    KERNEL-based match makes MM tag the netdev, which both allowlists it past the
+    port filter AND binds it (ID_MM_PHYSDEV_UID=qcom-soc) into the same device as
+    the QRTR control port -> the modem is created with BOTH ports. Device-verified
+    2026-11-28: mmcli -L then shows the full QUALCOMM modem
+    (firmware MPSS.AT.3.1-00777-SDM660, ports qrtr0 (qmi) + rmnet_ipa0 (net)).
+    Idempotent.
+    """
+    rule = root / 'lib/udev/rules.d/77-mm-qcom-soc.rules'
+    if not rule.is_file():
+        raise ValueError('77-mm-qcom-soc.rules not found; cannot patch qcom-soc rule')
+    text = rule.read_text()
+    if 'rmnet_ipa' in text:
+        return  # already patched
+    anchor = 'GOTO="mm_qcom_soc_end"'
+    if anchor not in text:
+        raise ValueError('qcom-soc rule fallthrough not found; upstream file changed')
+    # Insert a KERNEL-based match for the driver-less IPA netdev just before the
+    # fallthrough GOTO, so it reaches mm_qcom_soc_process (and gets the tag) even
+    # without a DRIVERS match.
+    insert = ('# sdm660 IPA data netdev is a driver-less virtual netdev, so the\n'
+              '# DRIVERS=="ipa" match above never hits. Match by KERNEL instead so\n'
+              '# MM tags it (ID_MM_QCOM_SOC + ID_MM_PHYSDEV_UID=qcom-soc) and the\n'
+              '# qcom-soc plugin pairs it with the QRTR control port.\n'
+              'SUBSYSTEM=="net", KERNEL=="rmnet_ipa*", GOTO="mm_qcom_soc_process"\n')
+    text = text.replace(anchor, insert + anchor, 1)
+    rule.write_text(text)
+
+
 def install_modem(root):
     """Install ModemManager + LuCI glue so the built-in sdm660 modem is
     controllable from OpenWrt. ModemManager's `qcom-soc` plugin speaks QMI
@@ -268,6 +308,7 @@ def install_modem(root):
     for name in requested:
         install(name)
     patch_ipa_netport(root)
+    patch_qcom_soc_rule(root)
     keep = [p for p in old if p['Package'] != 'kernel' and not p['Package'].startswith('kmod-')]
     status.write_text('\n\n'.join('\n'.join(f'{k}: {v}' for k, v in p.items()) for p in keep + list(added.values())) + '\n\n')
     return [{k: p[k] for k in ('Package', 'Version', 'Filename', 'SHA256sum')} for p in added.values()]
