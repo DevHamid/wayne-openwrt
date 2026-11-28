@@ -4,61 +4,64 @@ Plain-language status of the "phone as a pocket modem" goal: plug the phone in
 over USB, get an LTE data connection on your laptop, managed through
 `mmcli`/LuCI — no special apps.
 
-## Where we are — 🎉 the modem is ALIVE
+## Where we are — 🎉 first full ROM flashed and boots; one gate left
 
-**ModemManager now builds the full modem.** `mmcli -L` shows a real modem:
+**Big milestone (2026-11-29):** the first complete flashable ROM (**v0.12.0**)
+was built by the GitHub Action, flashed from recovery, and **boots cleanly into
+ImmortalWrt 24.10.4** — no bootloop. You can SSH in over the USB cable. The
+modem's own firmware loads and the radio comes up.
 
-```
-/org/freedesktop/ModemManager1/Modem/0 [QUALCOMM INCORPORATED] 0
-  firmware: MPSS.AT.3.1-00777-SDM660_GEN_PACK   (the phone's own modem)
-  ports: qrtr0 (qmi control) + rmnet_ipa0 (network data)
-```
+**But the modem isn't showing up yet.** `mmcli -L` says *"No modems were
+found."* The reason is a **new gate**, not the old one.
 
-The two halves that were blocked for weeks — the **control channel** and the
-**data port** — are now grabbed into **one** modem object. Verified on the
-physical phone (2026-11-28).
-
-## The breakthrough: how the data port was finally paired
+## What we fixed (and it's in the ROM)
 
 The data port (`rmnet_ipa0`) is a *virtual* network device with **no driver
 string**. ModemManager matched data ports by driver, so it never recognised this
-one and kept throwing the modem away ("Failed to find a net port").
+one and kept throwing the modem away.
 
 **The fix is one line** in a udev rule: match the port by its **name**
 (`rmnet_ipa*`) instead of its missing driver. ModemManager has a built-in rule
-reader (it doesn't need the `udev` daemon), so this works on OpenWrt as-is. It
-ships in the ROM — **no kernel rebuild, fully reversible.**
+reader, so this works on OpenWrt as-is — **no kernel rebuild**. We confirmed
+this line is present in the flashed v0.12.0 ROM. ✅
 
-With that line, ModemManager tags the port, pulls it into the same device as the
-control port, and builds the modem with **both ports attached.**
+## The new gate: the control channel (`qrtr0`) isn't appearing
 
-## What still blocks the data connection
+For the modem to build, it needs **two** parts grabbed together:
 
-The modem builds, then reports **`state: failed — sim-missing`**. The SIM is
-physically present and detected, but its internal "provisioning" state machine
-never finishes initializing, so the modem won't register on the network yet.
+- the **control channel** — a device called `qrtr0`
+- the **data port** — `rmnet_ipa0`
 
-**The fix is already built:** a small daemon, `wayne-uim-activate`, that sends
-the one modem command that initializes the SIM (a command the standard `qmicli`
-tool literally cannot send). It's built and wired into the ROM. **Flashing the
-next test image is the step that exercises it.**
+On the phone's own test setup both appeared and the modem built. But on the
+kernel that the automated build produces, **`qrtr0` is never created** — only
+the data port shows up. The phone's modem firmware loads, the radio powers on,
+and all the modem's internal services come alive, but that one control device
+is missing, so ModemManager has nothing to grab as the control half.
 
-## What is verified on hardware
+This is a **kernel-side** difference between the test kernel (where it worked)
+and the automated-build kernel. We're tracking down exactly which setting makes
+`qrtr0` appear. **The one-line data-port fix is still correct** — it just needs
+`qrtr0` to exist first.
 
-- ✅ The modem enumerates fully — all its services are live and visible.
-- ✅ The radio is powered on with real signal; the SIM is present and readable.
-- ✅ **The data port is grabbed — the modem is created with both ports** (new).
-- 🔲 SIM/registration: the `wayne-uim-activate` daemon needs a flash to test.
-- 🔲 Actual LTE data connection.
+## Also on the list
 
-## Bottom line
+- **Screen stays lit** after ~90s sometimes (the auto-blank guard usually works;
+  it's intermittent).
+- **OTA updates reboot-loop** right now. **Use recovery to update for now** —
+  that path works. Making OTA work is a goal, and it likely shares the same
+  root cause as the reboot instability.
 
-The hardest, longest-standing blocker (pairing the data port) is **solved on
-hardware**. One gate remains — SIM/registration — and its fix is already built
-and in the ROM. The next flash tests it.
+## What is verified on hardware (v0.12.0 flash)
+
+- ✅ Full ROM builds via GitHub Action and flashes from recovery.
+- ✅ Boots cleanly into ImmortalWrt 24.10.4, no bootloop; SSH over USB works.
+- ✅ Modem firmware loads; radio powers on with the SIM present.
+- ✅ The one-line data-port rule fix is in the ROM.
+- 🔲 **`qrtr0` control channel appears** ← the current blocker (kernel-side).
+- 🔲 SIM/registration and an actual LTE data connection.
 
 ## Next step
 
-Flash the next `v*` test image (it carries both the data-port fix and the
-`wayne-uim-activate` daemon), then verify the modem registers and a data bearer
-comes up.
+Root-cause why the automated-build kernel doesn't create `qrtr0`, fix it in the
+build, then flash the next `v*` image and confirm the modem builds with **both
+ports**, registers, and brings up a data bearer.
