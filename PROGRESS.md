@@ -37,11 +37,11 @@ modem's *registration* now needs attention — it finds signal but can't finish 
 - The built-in command-line tool *can't* send the one instruction that wakes it up — it trips over its own buggy extra step every time, and there's no option to skip that step.
 - So the fix has to be a tiny custom program that sends that one instruction directly.
 
-**What we built:** `wayne-uim-activate` — a small helper that sends exactly that one "wake up the SIM" instruction to the modem. We were able to **compile it against the real modem-software headers**, so we know it's written correctly (this caught a mistake that would have slipped through if we'd written it blind).
+**What we built:** `wayne-uim-activate` — a small, self-contained helper that sends exactly that one "wake up the SIM" instruction to the modem. We **built it into a working phone program** (a static AArch64 binary — it has zero external dependencies, so it drops straight into our system, the same way our other modem tools do). This is the same build-and-verify level as the tools that already work.
 
-**Where it stands:** the tool is written and verified to compile, and is up as **[PR #8](https://github.com/DevHamid/wayne-openwrt/pull/8)** for review. It is **not yet running on the phone** — next it needs to be built into a test ROM, flashed, and tried. If it works, the SIM wakes up and the phone can finally register, which unlocks the whole "pocket modem" goal.
+**Where it stands:** the tool is **built end-to-end and fully wired into the system** — it now has its own startup script, gets built automatically as part of the ROM, and is set to run at the right moment during boot (after the modem is up, before the rest). It's all up as **[PR #8](https://github.com/DevHamid/wayne-openwrt/pull/8)** for review. The one thing left is to **build a test ROM and flash it on the phone** — then we check whether the SIM wakes up and the phone finally registers. If it does, that unlocks the whole "pocket modem" goal.
 
-**Is it safe?** Yes — it's a small add-on program that only *adds* the missing instruction. It doesn't touch the kernel or the phone's system. Worst case, nothing changes.
+**Is it safe?** Yes — it's a small add-on program that only *adds* the missing instruction. It doesn't touch the kernel or the phone's system, and it's easy to leave out. Worst case, nothing changes.
 
 ---
 
