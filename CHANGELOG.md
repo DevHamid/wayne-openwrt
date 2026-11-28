@@ -6,6 +6,30 @@ where each release also carries the built boot images as downloadable assets.
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## v0.12.0
+
+**2026-11-28** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.11.0...v0.12.0)
+
+### 🩹 Fixes
+
+- 🤖 **ci:** build-2410 provenance guard pins the v2 (sfr-v2) baseline, not v0.9.16 adios ([`6926748`](https://github.com/DevHamid/wayne-openwrt/commit/6926748e0158fb5064ba79bf128aee1317ed38a0))
+- 🏷️ **release:** accept unbracketed changelog heading in release-note extractor ([`723e4d4`](https://github.com/DevHamid/wayne-openwrt/commit/723e4d43c3fe5fe95392a5d22024efe405f9bf96))
+- 🤖 **ci:** revert build-2410 guard to adios baseline (v2 kernel exceeds 32MiB boot) ([`e745c48`](https://github.com/DevHamid/wayne-openwrt/commit/e745c4817a32dbd8962792b99640cb9a0a6e557c))
+- 📡 **modem:** tag driver-less rmnet_ipa0 via KERNEL match in 77-mm-qcom-soc.rules ([`ee73b50`](https://github.com/DevHamid/wayne-openwrt/commit/ee73b500b07dbb6acf2cf04b82eacb003eaa91fe))
+
+### 📖 Documentation
+
+- net-port gate SOLVED — qcom-soc modem ALIVE with both ports ([`f77ea6f`](https://github.com/DevHamid/wayne-openwrt/commit/f77ea6fbeb38451bbf9dcc53334be6b9d91f7e15))
+
+### 🧩 Other
+
+- 🏷️ **Switch:** wayne-uim-activate to static raw-libqrtr; wire into ROM build ([`9089130`](https://github.com/DevHamid/wayne-openwrt/commit/90891307eea469edcc3b749e211ca0714dc88a34))
+
+### ❤️ Contributors
+
+- hermes
+- shifu
+
 ## v0.11.1-test
 
 **2026-11-28** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.11.0...v0.11.1-test)
