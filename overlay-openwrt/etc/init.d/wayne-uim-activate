@@ -1,0 +1,45 @@
+#!/bin/sh /etc/rc.common
+# Activate the UIM primary-GW provisioning session (raw QMI UIM 0x0038) once
+# at boot, so the modem can register.
+#
+# Root-caused fix for 'not-registered-searching' (2026-11-28): the SIM USIM app
+# reaches 'detected' but the UIM provisioning state machine never initializes,
+# so nas-get-home-network returns UimUninitialized (37) and registration stalls.
+# Exhaustive live testing showed qmicli CANNOT send 0x0038 (its
+# change-provisioning-session always fails on a bundled SIM power-off that
+# returns 'Internal', with no flag to skip it), and a SIM power cycle does not
+# initialize the UIM. The only fix is sending raw 0x0038, which
+# /usr/lib/wayne/wayne-uim-activate does over QRTR.
+#
+# One-shot: runs the helper once and exits. Ordered START=98 so it runs AFTER
+# modem-boot-trigger (S97, modem online + qrtr-ns S11 up) and BEFORE
+# wayne-wlan (S99). ModemManager (S70) scans the UIM session and reacts to the
+# ChangeProvisioningSession indication, so activating after MM starts is fine.
+#
+# Safe/reversible: a userspace helper that only ADDS the one missing activation
+# message. It never writes EFS/calibration. Worst case it is a no-op.
+START=98
+STOP=10
+
+UIM_ACTIVATE_BIN=/usr/lib/wayne/wayne-uim-activate
+
+log() { logger -t uim-activate "$*"; }
+
+start_service() {
+	[ -x "$UIM_ACTIVATE_BIN" ] || {
+		log "helper binary missing at $UIM_ACTIVATE_BIN, skipping"
+		return 0
+	}
+	log "activating UIM primary-GW provisioning session (0x0038)..."
+	if "$UIM_ACTIVATE_BIN"; then
+		log "UIM provisioning session activation accepted by modem"
+	else
+		rc=$?
+		log "UIM activation not confirmed (rc=$rc); registration may still stall"
+	fi
+	return 0
+}
+
+stop_service() {
+	return 0
+}

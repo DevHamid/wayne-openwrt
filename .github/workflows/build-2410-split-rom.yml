@@ -153,6 +153,22 @@ jobs:
           ./scripts/build-diagd.sh "$GITHUB_WORKSPACE/build/diagd-out"
           test -x "$GITHUB_WORKSPACE/build/diagd-out/wayne-diagd"
 
+      - name: Build wayne-uim-activate (static aarch64, UIM 0x0038 activation)
+        run: |
+          set -euo pipefail
+          # Root-caused fix for 'not-registered-searching': the UIM provisioning
+          # state machine never initializes, so the modem cannot register. The
+          # only thing that initializes it is the raw QMI UIM
+          # ChangeProvisioningSession (0x0038), which qmicli cannot send (its
+          # change-provisioning-session fails on a bundled SIM power-off).
+          # wayne-uim-activate sends 0x0038 over raw libqrtr (static musl).
+          # assemble-2410.py stages build/uim-activate-out/wayne-uim-activate
+          # into the rootfs ONLY if the binary exists, so this must run BEFORE
+          # assemble. See tools/wayne-uim-activate.c for the full root cause.
+          chmod +x scripts/build-uim-activate.sh
+          ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
+          test -x "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
+
       - name: Assemble ImmortalWrt 24.10.4 system rootfs
         run: |
           set -euo pipefail

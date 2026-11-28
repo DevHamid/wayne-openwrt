@@ -359,6 +359,16 @@ def main():
         # `cat` (best-effort drain) rather than failing the whole assemble.
         *([('build/diagd-out/wayne-diagd', 'usr/lib/wayne/wayne-diagd')]
           if (repo / 'build/diagd-out/wayne-diagd').exists() else []),
+        # wayne-uim-activate: sends the raw QMI UIM ChangeProvisioningSession
+        # (0x0038) once at boot to initialize the UIM provisioning state
+        # machine — the root-caused fix for 'not-registered-searching'
+        # (qmicli cannot send 0x0038; see tools/wayne-uim-activate.c). Built
+        # in CI (build-uim-activate.sh), staged into
+        # build/uim-activate-out/wayne-uim-activate. OPTIONAL: skip if absent
+        # so a rootfs job that skips the build still assembles.
+        *([('build/uim-activate-out/wayne-uim-activate', 'usr/lib/wayne/wayne-uim-activate')]
+          if (repo / 'build/uim-activate-out/wayne-uim-activate').exists() else []),
+        ('overlay-openwrt/etc/init.d/wayne-uim-activate', 'etc/init.d/wayne-uim-activate'),
         ('modem/rmtfs', 'etc/init.d/rmtfs'),
         ('scripts/modem-boot-trigger.init', 'etc/init.d/modem-boot-trigger'),
         ('overlay-openwrt/etc/uci-defaults/90-usb0-lan', 'etc/uci-defaults/90-usb0-lan'),
@@ -401,7 +411,10 @@ def main():
                         ('usb-gadget', 95), ('rmtfs', 95), ('wayne-wlan-fw', 95),
                         ('pd-mapper', 96), ('tqftpserv', 96),
                         ('modem-boot-trigger', 97), ('wayne-wlan', 99),
-                        ('burnin-guard', 99), ('diag-reader', 25)]:
+                        ('burnin-guard', 99), ('diag-reader', 25),
+                        # UIM activation runs after the modem boots (S97) so
+                        # qrtr + the UIM service are up; before wayne-wlan(99).
+                        ('wayne-uim-activate', 98)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)
         link.symlink_to('../init.d/' + name)
