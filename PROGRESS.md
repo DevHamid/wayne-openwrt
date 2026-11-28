@@ -28,6 +28,23 @@ modem's *registration* now needs attention — it finds signal but can't finish 
 
 ---
 
+## 🆕 Latest update (Nov 28, newest) — we found the *real* wall, and wrote the tool to break through it
+
+**The short version:** the phone gets signal, the SIM is detected — but it never actually *registers* on the network. That registration step turns out to be the real thing stopping any internet connection (no registration = no data, no matter what else works).
+
+**What we proved (by trying everything on the live phone):**
+- A SIM power-cycle doesn't wake up the SIM's "provisioning" brain.
+- The built-in command-line tool *can't* send the one instruction that wakes it up — it trips over its own buggy extra step every time, and there's no option to skip that step.
+- So the fix has to be a tiny custom program that sends that one instruction directly.
+
+**What we built:** `wayne-uim-activate` — a small helper that sends exactly that one "wake up the SIM" instruction to the modem. We were able to **compile it against the real modem-software headers**, so we know it's written correctly (this caught a mistake that would have slipped through if we'd written it blind).
+
+**Where it stands:** the tool is written and verified to compile, and is up as **[PR #8](https://github.com/DevHamid/wayne-openwrt/pull/8)** for review. It is **not yet running on the phone** — next it needs to be built into a test ROM, flashed, and tried. If it works, the SIM wakes up and the phone can finally register, which unlocks the whole "pocket modem" goal.
+
+**Is it safe?** Yes — it's a small add-on program that only *adds* the missing instruction. It doesn't touch the kernel or the phone's system. Worst case, nothing changes.
+
+---
+
 ## 🆕 Latest update (Nov 28, later) — the ROM installs cleanly, and we know exactly what's blocking the modem
 
 **The good news first: the flashable image now installs the right way and boots.** We put it on the

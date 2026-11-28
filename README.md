@@ -4,6 +4,24 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
+## Registration gate — ROOT CAUSE CLOSED, fix = `wayne-uim-activate` daemon (2026-11-28, PR #8)
+
+Registration — not the net-port — is now the **true gate** on any data connection: a bearer can't exist until the modem registers, and it can't register while the UIM is uninitialized.
+
+**Cause chain (closed 2026-11-28, established by exhaustive live qmicli testing on device):**
+- Radio power was `shutting-down` → **fixed** (now `online`, GSM signal present). SIM is detected.
+- The SIM USIM application reaches `detected` but the **UIM provisioning state machine never initializes**: `uim-get-card-status` → `Primary GW: session doesn't exist`; `nas-get-home-network` → `UimUninitialized (37)`; `nas-get-serving-system` → `not-registered-searching`.
+- **qmicli cannot send the fix.** `--uim-change-provisioning-session` always fails on its own bundled SIM power-off (`Internal`), even if you pre-power-off the SIM yourself; no `--help-uim` flag skips it (qmicli 1.34.0). `--uim-reset` and a full SIM power cycle do **not** initialize the UIM.
+- → The **only** thing that initializes the UIM is the raw QMI UIM **Change Provisioning Session (`0x0038`)** sent *without* qmicli's broken power-off. On Android this is RIL `CHANGE_UICC_SUBSCRIPTION` → `UIM.ChangeProvisioningSession`.
+
+**Fix: `tools/wayne-uim-activate.c` (PR #8, branch `feat/uim-activate-daemon`).** A small libqmi daemon that sends `0x0038` over `qrtr://0`: Session Change `{PRIMARY_GW_PROVISIONING, activate=TRUE}` + Application Information `{slot=1, empty AID}`. **Compile-validated** against real `libqmi-glib 1.36` headers (clean `-Wall -Wextra`); API usage confirmed from `qmi-uim.h` (caught a real `qmi_device_new_finish` signature bug that blind-coding would have shipped).
+
+**Remaining to ship in a ROM** (tracked on PR #8): cross-compile as a *dynamic* aarch64 binary against the rootfs `libqmi`/`libqrtr`/`glib` (not static — glib static is impractical, so it can't reuse the musl-static `build-diagd.sh` recipe); add an `/etc/init.d/` script to run it once at modem bring-up *before* MM/data; stage it via `assemble-2410.py`; then build a `v*` ROM → OrangeFox flash → verify `uim-get-card-status` / `nas-get-home-network` / `nas-get-serving-system`.
+
+Risk: **low / reversible** — a userspace daemon that only *adds* the one missing activation message. Not a kernel or vendor change. Not yet run on device.
+
+> Supersedes the eudev idea: installing eudev live was moot (no internet to `opkg install`, and root-causing shows MM's exclusion is daemon/kernel-side, not a udev-tagging problem).
+
 
 ## LTE data call (pocket modem) — net-port blocker (2026-11-28, ROOT CAUSE COMPLETE — fix is KERNEL-side)
 
