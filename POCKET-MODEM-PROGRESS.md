@@ -4,51 +4,61 @@ Plain-language status of the "phone as a pocket modem" goal: plug the phone in
 over USB, get an LTE data connection on your laptop, managed through
 `mmcli`/LuCI — no special apps.
 
-## Where we are
+## Where we are — 🎉 the modem is ALIVE
 
-**The modem's control channel works.** ModemManager now sees the modem, builds
-its internal control port, and can enumerate every service the modem offers.
-That is the hard half, and it is verified on the device.
+**ModemManager now builds the full modem.** `mmcli -L` shows a real modem:
 
-**What still blocks the data connection:** ModemManager builds the modem, then
-throws it away because it cannot find the *network* port that carries the
-actual traffic. The interface exists (`rmnet_ipa0`), but it is registered in a
-way (no parent device, no driver string) that ModemManager's matching code
-does not recognise — so it never grabs it as the data port.
+```
+/org/freedesktop/ModemManager1/Modem/0 [QUALCOMM INCORPORATED] 0
+  firmware: MPSS.AT.3.1-00777-SDM660_GEN_PACK   (the phone's own modem)
+  ports: qrtr0 (qmi control) + rmnet_ipa0 (network data)
+```
 
-## The fix (planned)
+The two halves that were blocked for weeks — the **control channel** and the
+**data port** — are now grabbed into **one** modem object. Verified on the
+physical phone (2026-11-28).
 
-Teach ModemManager to recognise that interface by name rather than by its
-missing driver. Small, targeted, and ships as a normal swappable package —
-**no kernel rebuild, fully reversible.**
+## The breakthrough: how the data port was finally paired
+
+The data port (`rmnet_ipa0`) is a *virtual* network device with **no driver
+string**. ModemManager matched data ports by driver, so it never recognised this
+one and kept throwing the modem away ("Failed to find a net port").
+
+**The fix is one line** in a udev rule: match the port by its **name**
+(`rmnet_ipa*`) instead of its missing driver. ModemManager has a built-in rule
+reader (it doesn't need the `udev` daemon), so this works on OpenWrt as-is. It
+ships in the ROM — **no kernel rebuild, fully reversible.**
+
+With that line, ModemManager tags the port, pulls it into the same device as the
+control port, and builds the modem with **both ports attached.**
+
+## What still blocks the data connection
+
+The modem builds, then reports **`state: failed — sim-missing`**. The SIM is
+physically present and detected, but its internal "provisioning" state machine
+never finishes initializing, so the modem won't register on the network yet.
+
+**The fix is already built:** a small daemon, `wayne-uim-activate`, that sends
+the one modem command that initializes the SIM (a command the standard `qmicli`
+tool literally cannot send). It's built and wired into the ROM. **Flashing the
+next test image is the step that exercises it.**
 
 ## What is verified on hardware
 
-- The modem enumerates fully: all its services are live and visible.
-- The control channel is built and working.
-- The only blocker is pairing the data port, one layer we have now pinned.
+- ✅ The modem enumerates fully — all its services are live and visible.
+- ✅ The radio is powered on with real signal; the SIM is present and readable.
+- ✅ **The data port is grabbed — the modem is created with both ports** (new).
+- 🔲 SIM/registration: the `wayne-uim-activate` daemon needs a flash to test.
+- 🔲 Actual LTE data connection.
 
-## Update — the blocker was the radio power state (fixed)
+## Bottom line
 
-The cellular data call was stuck because the **radio was in a `shutting-down`
-power state** — it was turning itself off. That one state caused every symptom:
-not-registered, no bearer, no data port, "no modems found."
-
-**Fixed:** the radio was powered back on and now shows **real signal
-(-92 dBm GSM)**. Antenna and modem hardware are fine. The SIM is in and
-readable.
-
-**The one link still remaining:** the radio has signal but has not yet
-*attached to the network* (it keeps "searching"). With good signal and a
-present SIM that keeps searching, the likely cause is **the SIM not being
-activated on a service plan** — a carrier-side step, not a software fix.
-
-**Validated on hardware:** the data interface (`rmnet_ipa0`) is present but
-registered in a way ModemManager's matching code does not recognise — the
-finding the planned fix targets is now **confirmed on the real device**, not
-just in theory.
+The hardest, longest-standing blocker (pairing the data port) is **solved on
+hardware**. One gate remains — SIM/registration — and its fix is already built
+and in the ROM. The next flash tests it.
 
 ## Next step
 
-Decode how ModemManager admits that interface, author the one-line fix, then
-build the swappable package (operator run) and verify the data call comes up.
+Flash the next `v*` test image (it carries both the data-port fix and the
+`wayne-uim-activate` daemon), then verify the modem registers and a data bearer
+comes up.

@@ -4,6 +4,27 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
+## Net-port gate — SOLVED, modem ALIVE (2026-11-28)
+
+The longest-standing blocker is **closed on hardware**: ModemManager now builds the full qcom-soc modem with **both** the QRTR control port and the IPA data port. `mmcli -L` returns a real modem:
+
+```
+/org/freedesktop/ModemManager1/Modem/0 [QUALCOMM INCORPORATED] 0
+  firmware: MPSS.AT.3.1-00777-SDM660_GEN_PACK   (sdm660 = wayne)
+  ports: qrtr0 (qmi), rmnet_ipa0 (net)
+  state: failed / sim-missing   ← hands off to the UIM gate below
+```
+
+**Root cause (device-confirmed):** the shipped `/lib/udev/rules.d/77-mm-qcom-soc.rules` routes SoC ports to `mm_qcom_soc_process` (which sets `ID_MM_QCOM_SOC=1` + `ID_MM_PHYSDEV_UID=qcom-soc`) by matching `SUBSYSTEM=="net", DRIVERS=="ipa"`. But `rmnet_ipa0` is a **driver-less virtual netdev** (`/sys/devices/virtual/net/rmnet_ipa0`, no driver link), so `DRIVERS=="ipa"` never matches → the tag is never set → the qcom-soc plugin's driver check filters the port → *"Failed to find a net port in the QMI modem"*.
+
+**Fix (one line, ships in the ROM, no kernel rebuild):** `scripts/assemble-2410.py::patch_qcom_soc_rule()` adds a KERNEL-based match before the rule's fallthrough:
+```
+SUBSYSTEM=="net", KERNEL=="rmnet_ipa*", GOTO="mm_qcom_soc_process"
+```
+MM is built `-Dudev=false` but **parses udev rules itself**, so this makes MM tag `rmnet_ipa0`, which **both** allowlists it past the port filter (`port allowed: device is allowlisted by plugin (tag)`) **and** binds it (`ID_MM_PHYSDEV_UID=qcom-soc`) into the same device as the QRTR control port. At boot the cached hotplug event is replayed into MM's device-completion window, and the modem is created with **2 ports** (`net/rmnet_ipa0: net (data)`, `qrtr/qrtr0: qmi`). No `eudev`/`udevd` needed, and no `MM_FILTER_RULE_VIRTUAL` env var — the tag alone does the filter allowlist and the grouping.
+
+**eudev is NOT required (supersedes the earlier Path A plan):** earlier analysis assumed the `ID_MM_QCOM_SOC` tag required a running `udevd` (and eudev isn't in any ImmortalWrt feed). Device testing proved MM's built-in rule parser applies the rule without udevd, so the KERNEL-match line is the whole fix. `scripts/build-uim-activate.sh` + the KERNEL-match rule patch together are the complete modem bring-up.
+
 ## Registration gate — ROOT CAUSE CLOSED, fix = `wayne-uim-activate` daemon (2026-11-28, PR #8)
 
 Registration — not the net-port — is now the **true gate** on any data connection: a bearer can't exist until the modem registers, and it can't register while the UIM is uninitialized.
