@@ -4,13 +4,21 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
-## Net-port gate — rule fix SHIPS, but `qrtr0` gate OPEN on the CI kernel (2026-11-29)
+## Modem gate status — control port SOLVED (QRTR socket); IPA data port is the remaining gate (2026-11-29)
 
-**Update 2026-11-29 (v0.12.0 CI ROM flashed):** the KERNEL-match rule fix below is correct and **ships in the ROM** (confirmed line 7 of `/lib/udev/rules.d/77-mm-qcom-soc.rules` on the flashed device). But on the **CI-built kernel** (`4.19.325-LKGeek-devhamid-remastered`) `mmcli -L` returns *"No modems were found"* — because the **`qrtr0` qmi control netdev is never instantiated** by that kernel. The net-port pairing logic is right; there's just no `qrtr0` port to pair. See "**`qrtr0` gate — OPEN**" below.
+**Update 2026-11-29 (v0.12.0 CI ROM flashed, live on-device debugging):** two long-standing wrong assumptions were **retracted**, and the real picture is now established:
 
-The earlier "modem ALIVE" result below was achieved on the **adios test kernel**, where `qrtr0` DID appear. The CI kernel brings the modem subsystem online and probes SMD-QRTR but does not create the `qrtr0` netdev — a kernel-side difference now under root-cause investigation.
+1. **The `qrtr0` "kernel netdev" was a red herring.** MM 1.22's `qcom-soc` plugin builds the control port straight from the **QRTR socket** via libqrtr-glib — **no kernel netdev needed**. MM debug log: `[qrtr] created new node 0` → all modem services enumerated (DMS/UIM/WDS/NAS/IPA-control on node 0) → `Creating QMI device from QRTR node... port is QMI-capable` → **`modem0 port 'qrtr/qrtr0' grabbed`**. `qrtr0` is libqrtr-glib's name for the QRTR *node*, not a netdev. So the whole "the kernel must instantiate a `qrtr0` netdev" theory (below, now historical) was **wrong** — retracted. `libqrtr-glib.so.0` ships and works. **Fix path #1 (no kernel rebuild for the control port) is viable.**
 
----
+2. **The real root cause was OUR OWN build-time udev rule patch being malformed.** `patch_qcom_soc_rule()` glued its comment inline after a comma: `ACTION!="add|change|move|bind", # sdm660 IPA data netdev...`. MM (built `-Dudev=false`) parses udev rules itself and does **not** honour a mid-line `#`, so it read the comment as a rule token → `Invalid rule item, missing operator` → **the entire rule file aborted** → `rmnet_ipa0` was never tagged → never joined the device → MM discarded the modem with **"Failed to find a net port in the QMI modem."** That — not the driver-less match itself — was the actual "no modem" cause.
+
+**Fix applied on-device + in the build (verified live 2026-11-29):** the rule head is now emitted with the comment on **standalone lines** and the `ACTION!=` opener intact, with the `KERNEL=="rmnet_ipa*"` match at the top of the rule set. Result — parse error gone, and reporting `rmnet_ipa0` to MM now shows the full correct chain: `ID_MM_QCOM_SOC=1` + `ID_MM_PHYSDEV_UID=qcom-soc` + `ID_MM_CANDIDATE=1` → `port allowed: allowlisted by plugin (tag)` → **`port rmnet_ipa0 is first in device qcom-soc`** (joins the `qrtr0` control-port device). Commit `4bc43d5`.
+
+**Remaining gate (IPA data port, userspace/kernel-only, no control-port work left):**
+- **Plugin driver check:** the `qcom-soc` plugin still drops the port with `port rmnet_ipa0 filtered as couldn't retrieve drivers` → `fully ignoring port rmnet_ipa0`. MM "not able to attach to virtual ports, because they have no associated driver." The udev tag admits `rmnet_ipa0` to the device, but the plugin's own driver check can't read a driver for it because `rmnet_ipa0` is a **bare virtual netdev with no sysfs `device`→`driver` link** (`/sys/devices/virtual/net/rmnet_ipa0`; upstream `rmnet_ipa.c` does `alloc_netdev` + `register_netdev` with **no parent device**, so no driver link exists). Under root-cause investigation (kernel IPA fix or MM-side plugin tweak) — delegated.
+- **Boot-time event loss:** `rmnet_ipa0` is created by `modem-boot-trigger` (S97) **before** MM starts; MM's no-udev net discovery (`/etc/hotplug.d/net/25-modemmanager-net` → `events.cache`) misses that add-event (cache only had `ttyHS0`). Even after the driver issue is fixed, `rmnet_ipa0`'s add-event must reach MM (re-report after MM is up, or fix ordering). Nudging `ip link` down/up did **not** regenerate a hotplug add-event.
+
+
 
 ### Historical: net-port gate SOLVED on the adios kernel (2026-11-28)
 
@@ -33,9 +41,11 @@ MM is built `-Dudev=false` but **parses udev rules itself**, so this makes MM ta
 
 **eudev is NOT required (supersedes the earlier Path A plan):** earlier analysis assumed the `ID_MM_QCOM_SOC` tag required a running `udevd` (and eudev isn't in any ImmortalWrt feed). Device testing proved MM's built-in rule parser applies the rule without udevd, so the KERNEL-match line is the whole fix. `scripts/build-uim-activate.sh` + the KERNEL-match rule patch together are the complete modem bring-up.
 
-## `qrtr0` gate — OPEN (2026-11-29, the current modem blocker)
+## `qrtr0` gate — RETRACTED (2026-11-29, superseded — see header above)
 
-**Symptom:** on the v0.12.0 CI ROM, `mmcli -L` → *"No modems were found"*. The net-port rule fix (above) landed and is correct, but ModemManager can't build a modem because the **`qrtr0` qmi control netdev is never created** by the CI-built kernel.
+> **This section is HISTORICAL and its premise is WRONG.** It assumed `qrtr0` was a kernel netdev that the CI kernel failed to create. On-device debugging proved `qrtr0` is libqrtr-glib's name for the QRTR **node**, built from the QRTR **socket** — no kernel netdev. The control port **works** (`modem0 port 'qrtr/qrtr0' grabbed`). The real blockers are the malformed-rule bug (now fixed, commit `4bc43d5`) and the IPA data-port driver link. Kept for the record only; do not act on the "kernel netdev" framing below.
+
+**Symptom (as originally recorded):** on the v0.12.0 CI ROM, `mmcli -L` → *"No modems were found"*. The net-port rule fix (above) landed and is correct, but ModemManager can't build a modem because the **`qrtr0` qmi control netdev is never created** by the CI-built kernel.
 
 **Device evidence (v0.12.0 flash, kernel `4.19.325-LKGeek-devhamid-remastered`):**
 - Modem subsystem comes **online** (`modem-boot modem0: modem subsystem online (fw "modem")`), `qcom_smd_qrtr_probe: SMD QRTR driver probed`, QMI services connect (sysmon-qmi SSCTL, service-notifier 180, `QMI_IPA_INIT_MODEM_DRIVER_REQ`). IPA uC loads. So the modem + SMD-QRTR transport are alive — but no `qrtr0` netdev results.
