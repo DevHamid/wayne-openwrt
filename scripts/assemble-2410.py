@@ -345,7 +345,10 @@ def install_utils(root):
         text = gzip.decompress(fetch(base + 'Packages.gz')).decode()
         for p in package_fields(text):
             index.setdefault(p['Package'], dict(p, _base=base))
-    requested = ['openssh-sftp-server', 'curl', 'wget', 'tcpdump',
+    # NB: no 'wget' — it's a busybox applet on OpenWrt, not a standalone package
+    # (feeds only ship wget-nossl/wget-ssl). Requesting 'wget' fails install_utils
+    # with "Package not found in any feed". busybox wget is already present.
+    requested = ['openssh-sftp-server', 'curl', 'tcpdump',
                  'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
                  'luci-app-sms-manager',
                  'sms-tool']  # sms-manager reads SMS via sms-tool (official feed).
