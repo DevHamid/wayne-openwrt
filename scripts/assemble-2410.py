@@ -33,6 +33,8 @@ PKG_REPOS = {
     'base': BASE,
     'packages': 'https://downloads.immortalwrt.org/releases/24.10.4/packages/aarch64_generic/packages/',
     'luci': 'https://downloads.immortalwrt.org/releases/24.10.4/packages/aarch64_generic/luci/',
+    # Custom feed (third-party pkgs not in official feeds). See DevHamid/wayne-opkg-feed.
+    'wayne': 'https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/master/aarch64_generic/',
 }
 assert VERSION == REQUIRED_ROOTFS, (
     f'ImmortalWrt {REQUIRED_ROOTFS} is the mandatory baseline; refusing to assemble {VERSION}. '
@@ -344,7 +346,8 @@ def install_utils(root):
         for p in package_fields(text):
             index.setdefault(p['Package'], dict(p, _base=base))
     requested = ['openssh-sftp-server', 'curl', 'wget', 'tcpdump',
-                 'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync']
+                 'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
+                 'luci-app-sms-manager']
     added, visiting = {}, set()
 
     def install(name):
