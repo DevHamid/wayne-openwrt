@@ -2,7 +2,23 @@
 
 **Booting a full [ImmortalWrt](https://downloads.immortalwrt.org/) (OpenWrt fork) on the Xiaomi Mi 6X (wayne, SDM660) — on the stock/vendor Linux 4.19 kernel tree.**
 
+> 📱 **Plain-language progress page:** [POCKET-MODEM-PROGRESS.md](POCKET-MODEM-PROGRESS.md) — where the phone-as-pocket-modem goal stands, no kernel traces required.
+
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
+
+## IPA data call — net-port pairing CLOSED; blocker is MM userspace (DPM-before-WDA), VERIFIED (2026-11-29, later)
+
+**Supersedes the "Remaining gate" bullets below.** With the v2 kernel (`733ea7c2`, IPA netdev-parenting fix) on-device, the picture moved again — verified by live `mmcli`/`qmicli` on the phone:
+
+1. **Net-port pairing is CLOSED (was the original `Failed to find a net port`).** The v2 kernel gives `rmnet_ipa0` a real parent device + driver (`device→/sys/devices/platform/soc/soc:qcom,rmnet-ipa`, `DRIVER=rmnet_ipa`). MM now builds the modem with **both** ports: `creating modem with plugin 'qcom-soc' and '2' ports` → `net/rmnet_ipa0` (data) + `qrtr/qrtr0` (qmi). All QMI services register (nas/wds/dms/uim/loc/pdc/voice/dsd/sar); DMS online; SIM present. The kernel side of the data port is **done and proven**.
+2. **Boot-time event loss (the stale "cache only had `ttyHS0`" bullet) is root-caused + worked around.** ImmortalWrt runs **no udevd** and MM links **no libgudev**; net ports reach MM *only* via `/etc/hotplug.d/net/25-modemmanager-net` → `mm_report_event`. `rmnet_ipa0`'s add-uevent fired **before procd/MM were ready**, so it was never processed. `nudge ip link` didn't help because the event fires at modem-boot (S97), not at link up/down. Workaround proven: seed `events.cache` with `add,rmnet_ipa0,net,/sys/devices/platform/soc/soc:qcom,rmnet-ipa/net/rmnet_ipa0` — MM replays the cache on start → port pairing succeeds.
+3. **The real remaining blocker is MM *userspace*, not kernel: MM skips DPM-Open-Port for `rmnet_ipa`.** This IPA firmware requires the **DPM-Open-Port** sequence **before** it will accept any WDA Get/Set Data Format call. Verified directly with `qmicli` (MM stopped):
+   - `qmicli -d qrtr://0 --dpm-open-port="ctrl-ep-type=embedded,ctrl-ep-iface-number=0,ctrl-port-name=rmnet_ipa0,hw-data-ep-type=embedded,hw-data-ep-iface-number=0,hw-data-rx-id=1,hw-data-tx-id=1"` → **"Successfully opened the port"**; then `--wda-get-data-format="ep-type=embedded,ep-iface-number=0"` → **raw-ip**, and `--wda-set-data-format="link-layer-protocol=raw-ip,…,ep-type=embedded,ep-iface-number=0"` → **"Successfully set data format"**.
+   - **Without** DPM-open: WDA fails `InvalidArgument`(48) / `NotSupported`(94) / `InvalidOperation`(70) on **every** endpoint variant (`embedded/0`, `pcie/0`, `pcie/4`, no-endpoint). MM therefore can't open the QMI port → `Couldn't get primary port` → disposes → **respawn loop** (`modem0`→`modem140`).
+   - **Root cause:** MM's `qcom-soc` plugin only runs DPM-Open-Port when it recognises the net driver as `ipa` or `bam-dmux`. Ours is **`rmnet_ipa`** → unrecognised → DPM skipped → WDA rejected. So the earlier "no driver link" theory is **superseded** — the driver link exists (`rmnet_ipa`); the problem is MM not treating that driver as IPA.
+4. **Fix path (userspace, not kernel):** patch MM's `mm-port-qmi.c` to treat `rmnet_ipa` as an IPA driver so `internal_setup_data_format` runs the DPM-Open-Port path (allocate a DPM client + `dpm_open_port` with the embedded/0 endpoint proven above). Based on upstream MR !1452 / the `justinr1234` patch `0001-port-qmi-add-BAM-DMUX-DPM-support-and-fix-QRTR-WDA.patch`, adapted to also match `rmnet_ipa`. **`build-2410-ujail.yml` already runs a full ImmortalWrt 24.10.4 SDK buildroot** (for procd), so compiling a patched `modemmanager` `.ipk` is feasible with the same pattern — `assemble-2410.py` then installs that `.ipk` instead of the feed one. The kernel (`733ea7c2`) stays untouched.
+
+**Status:** control port ✅, net-port pairing ✅, DPM-before-WDA ✅ verified on-device. Remaining: one MM userspace patch (rootfs rebuild). Kanban card `t_7924cc10`.
 
 ## Modem gate status — control port SOLVED (QRTR socket); IPA data port is the remaining gate (2026-11-29)
 
