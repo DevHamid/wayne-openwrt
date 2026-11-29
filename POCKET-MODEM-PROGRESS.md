@@ -4,7 +4,7 @@ Plain-language status of the "phone as a pocket modem" goal: plug the phone in
 over USB, get an LTE data connection on your laptop, managed through
 `mmcli`/LuCI — no special apps.
 
-## Where we are — 🎉 ROM flashed & boots; we cracked two old mysteries; one gate left
+## Where we are — 🎉 ROM boots; modem now builds with BOTH halves; one software step left
 
 **Milestones (2026-11-29):**
 
@@ -21,24 +21,36 @@ over USB, get an LTE data connection on your laptop, managed through
   read, so the reader silently threw away the whole rule file. That's why the
   data port was never recognised. We fixed the formatting on the phone and in the
   build; the data port is now correctly tagged and joins the modem. ✅
+- **The data port now carries a driver name — a kernel fix, done.** The phone's
+  kernel was making the data port as a "bare" device with nothing for the modem
+  manager to read. A small kernel change (already built and running on the phone)
+  gives it a proper name and a proper place in the device tree. The modem manager
+  now grabs **both halves** — control and data — together. That old blocker is
+  closed. ✅
 
-## The one gate left: the data port has no driver name
+## The one gate left: the modem skips a setup step before it configures the data link
 
-For the modem to build, it needs **two** parts grabbed together:
+For a data connection, the modem manager has to do things in order. Before it
+configures the data link, it must first **open a path inside the modem** that
+connects the modem's traffic to the phone's data hardware.
 
-- the **control half** — `qrtr0` → ✅ **working now**
-- the **data half** — `rmnet_ipa0` → ⚠️ the last blocker
+Our data hardware uses an **unusual name** for its driver. The modem manager only
+runs that "open the path" step for a couple of well-known driver names — and it
+doesn't recognise ours. So it skips the step, and then the modem refuses to set
+up the data connection. The modem manager ends up building the modem and throwing
+it away, over and over.
 
-The data port `rmnet_ipa0` is a *virtual* network device with **no driver
-name attached**. The modem manager can't read a driver for a device that
-doesn't have one, so — even though our rule now tags it correctly and pulls it
-into the modem's group — it still throws that one port away at the last step.
-The phone's kernel made this port as a "bare" virtual device, so there's nothing
-for the modem manager to read.
+**We proved this on the real phone.** Running that "open the path" step by hand
+first makes the very next step — setting up the data link — succeed cleanly. So
+we know exactly what's missing. This is a small **modem-manager software fix**,
+not a kernel change.
 
-We're working out the smallest fix (a kernel tweak or a modem-manager tweak) so
-this data port carries a driver name. **This is the only thing between us and a
-modem that builds with both halves.**
+## The fix (planned)
+
+A small update to the modem manager that teaches it our data hardware's name, so
+it runs the "open the path" step before configuring the data link. It ships as a
+normal swappable package and **reuses a build method this project's CI already
+proves works** — **no kernel rebuild, fully reversible.**
 
 ## Also on the list
 
@@ -55,11 +67,14 @@ modem that builds with both halves.**
 - ✅ Modem firmware loads; radio powers on with the SIM present.
 - ✅ The data-port rule fix ships in the ROM and now parses correctly.
 - ✅ The control half (`qrtr0`) is grabbed by the modem manager.
-- 🔲 **Data half (`rmnet_ipa0`) gets a driver name** ← the current blocker.
+- ✅ **Data half (`rmnet_ipa0`) gets a driver name** and is grabbed with the
+  control half — the modem builds with **both halves** now.
+- 🔲 **Modem manager runs its "open the path" step for our data hardware** ← the
+  current blocker (proven on the phone).
 - 🔲 SIM/registration and an actual LTE data connection.
 
 ## Next step
 
-Give the data port a driver name (smallest kernel or modem-manager change), then
-flash the next `v*` image and confirm the modem builds with **both halves**,
-registers, and brings up a data bearer.
+Build the small modem-manager update that runs the "open the path" step for our
+data hardware, then flash the next image and confirm the modem stops being thrown
+away, registers, and brings up a data bearer. The kernel half is already done.
