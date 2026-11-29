@@ -500,6 +500,12 @@ def main():
         *([('build/uim-activate-out/wayne-uim-activate', 'usr/lib/wayne/wayne-uim-activate')]
           if (repo / 'build/uim-activate-out/wayne-uim-activate').exists() else []),
         ('overlay-openwrt/etc/init.d/wayne-uim-activate', 'etc/init.d/wayne-uim-activate'),
+        # wayne-dpm-open: run the IPA "DPM Open Port" QMI sequence once the
+        # modem is online, so ModemManager's WDA Set-Data-Format on rmnet_ipa0
+        # no longer fails with QMI error 48 'InvalidArgument' (kanban #1).
+        # Uses the installed qmicli (qmi-utils); safe/reversible no-op if the
+        # endpoint is already open. Ordered START=98 (after modem-boot S97).
+        ('overlay-openwrt/etc/init.d/wayne-dpm-open', 'etc/init.d/wayne-dpm-open'),
         ('modem/rmtfs', 'etc/init.d/rmtfs'),
         ('scripts/modem-boot-trigger.init', 'etc/init.d/modem-boot-trigger'),
         ('overlay-openwrt/etc/uci-defaults/90-usb0-lan', 'etc/uci-defaults/90-usb0-lan'),
@@ -545,7 +551,12 @@ def main():
                         ('burnin-guard', 99), ('diag-reader', 25),
                         # UIM activation runs after the modem boots (S97) so
                         # qrtr + the UIM service are up; before wayne-wlan(99).
-                        ('wayne-uim-activate', 98)]:
+                        ('wayne-uim-activate', 98),
+                        # DPM-open-port runs after the modem is online (waits
+                        # internally up to 90s) so ModemManager's WDA
+                        # Set-Data-Format on rmnet_ipa0 no longer fails with
+                        # QMI error 48 'InvalidArgument'.
+                        ('wayne-dpm-open', 98)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)
         link.symlink_to('../init.d/' + name)
