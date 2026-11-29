@@ -347,7 +347,12 @@ def install_utils(root):
             index.setdefault(p['Package'], dict(p, _base=base))
     requested = ['openssh-sftp-server', 'curl', 'wget', 'tcpdump',
                  'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
-                 'luci-app-sms-manager']
+                 'luci-app-sms-manager',
+                 'sms-tool']  # sms-manager reads SMS via sms-tool (official feed).
+                 # NOTE: 'modemdata' (koshev-msk/modemfeed) is source-only — NOT in any
+                 # reachable feed; a build here would fail "not found". It belongs in the
+                 # source-build lane (SDK CI), not requested. sms-manager installs and
+                 # reads SMS via sms-tool without it; modemdata is an optional extra.
     added, visiting = {}, set()
 
     def install(name):
