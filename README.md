@@ -2,7 +2,7 @@
 
 **Booting a full [ImmortalWrt](https://downloads.immortalwrt.org/) (OpenWrt fork) on the Xiaomi Mi 6X (wayne, SDM660) — on the stock/vendor Linux 4.19 kernel tree.**
 
-> 📱 **Plain-language progress page:** [POCKET-MODEM-PROGRESS.md](POCKET-MODEM-PROGRESS.md) — where the phone-as-pocket-modem goal stands, no kernel traces required.
+> 📱 **Plain-language progress page:** [PROGRESS.md](PROGRESS.md) — where the phone-as-pocket-modem goal stands, no kernel traces required.
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 

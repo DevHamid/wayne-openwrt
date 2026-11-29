@@ -13,7 +13,7 @@ This page is the plain-English progress report. The technical details live in th
 | Remote access (SSH over the USB cable) | ✅ Working, reliable |
 | **Phone modem stays alive** (no more crash loop) | ✅ **Fixed and verified** |
 | **Modem registered on the cellular network** | 🟡 **Blocked — signal appears but stuck "searching"** |
-| **LTE data connection (internet over the modem)** | 🚧 **Blocked — needs a kernel fix + ROM rebuild** |
+| **LTE data connection (internet over the modem)** | 🚧 **Blocked — fix authored (one-line kernel change), awaiting build + flash** |
 | Full low-level modem control (QMI) from OpenWrt | ✅ Working |
 | Serial debug console over the same USB cable | ✅ Working |
 | ModemManager (the standard Linux modem service) | 🟡 Built into the ROM; pairs control side, blocked on data side |
@@ -22,9 +22,37 @@ This page is the plain-English progress report. The technical details live in th
 
 **The headline:** the flashable ROM now **installs cleanly from recovery and boots** — that is the
 validated baseline. The modem's data connection is still blocked, and we now know *exactly* why: the
-modem's data port is set up in a way the standard Linux software refuses to touch, and the fix has to
-happen in the phone's low-level kernel (a rebuilt image), not in a settings file. Separately, even the
+modem's data hardware uses an unusual driver name, so the standard Linux software skips a required setup
+step — and the fix is a one-line kernel change (now written) that makes it recognise our hardware. Separately, even the
 modem's *registration* now needs attention — it finds signal but can't finish connecting to the network.
+
+---
+
+## 🆕 Latest update (Nov 29, newest) — data port now joins the modem; one small kernel change is the fix
+
+**The short version:** the data half of the modem now has a proper name and joins the modem (a kernel
+fix already built and running on the phone). The one thing still stopping internet is a **setup step the
+modem software skips** for our data hardware — and the fix is a **one-line kernel change**, already
+written and pushed, that needs a build + flash to verify.
+
+**What we proved on the live phone:**
+- The modem now builds with **both halves** — control and data — together. The old "can't find the data
+  port" error is gone. ✅
+- Before it configures the data link, the modem software must **open a path inside the modem** that
+  connects the modem's traffic to the phone's data hardware. Our data hardware uses an **unusual driver
+  name**, so the software doesn't recognise it and **skips that step** — then the modem rejects the data
+  setup and gets thrown away, over and over.
+- **We proved it directly:** running that "open the path" step by hand first makes the very next step
+  succeed cleanly. So we know exactly what's missing.
+
+**The fix (written, needs a build + flash):** rename our data hardware's driver to a **name the modem
+software already recognises**. That's a **one-line change in the phone's kernel** — it makes the modem
+software run its own built-in "open the path" step for us, with no changes to the modem software itself.
+This is smaller than it first looked: we thought it needed rebuilding the modem software, but the
+one-line kernel rename reaches the same result. It's on a review branch awaiting a build.
+
+**Is it safe?** Yes — it's one name change in the kernel, fully reversible, and it only affects how the
+modem software recognises the data hardware.
 
 ---
 
