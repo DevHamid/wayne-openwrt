@@ -1044,6 +1044,14 @@ jobs:
           cp recovery/updater-script build/rom/META-INF/com/google/android/updater-script
           (cd build/rom && zip -qr ../wayne-openwrt-2410-rom.zip .)
           ls -lh build/wayne-openwrt-2410-rom.zip
+          # Generate wayne-sysupgrade.bin: a single-file update image that
+          # wayne-sysupgrade on the device can flash via wayne-ota. Format:
+          # WAYNEUP1 header + boot.img + rootfs.tar.gz concatenated.
+          python3 scripts/make-sysupgrade-bin.py \
+            main-artifact/build/rom-boot.img \
+            build/rom/system/rootfs.tar.gz \
+            build/wayne-sysupgrade.bin
+          ls -lh build/wayne-sysupgrade.bin
 
       - name: Upload ImmortalWrt 24.10.4 test image
         uses: actions/upload-artifact@v4
@@ -1053,6 +1061,7 @@ jobs:
             build/openwrt-2410-boot.img
             build/openwrt-2410-initramfs.cpio.gz
             build/wayne-openwrt-2410-rom.zip
+            build/wayne-sysupgrade.bin
 
   # ---- Tag-triggered Release (NO rebuild) ----------------------------------
   # Push a tag like `git tag v0.9.5 && git push origin v0.9.5`. This job does

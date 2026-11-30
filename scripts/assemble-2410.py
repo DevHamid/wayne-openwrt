@@ -479,6 +479,11 @@ def main():
         ('overlay-common/usb-gadget.sh', 'usr/lib/wayne/usb-gadget.sh'),
         ('overlay-openwrt/usb-gadget.init', 'etc/init.d/usb-gadget'),
         ('overlay-openwrt/usr/sbin/wayne-ota', 'usr/sbin/wayne-ota'),
+        # wayne-sysupgrade: parses wayne-sysupgrade.bin (WAYNEUP1 header +
+        # boot.img + rootfs.tar.gz) and calls wayne-ota to stage + flash.
+        # Lets the user OTA from the running system: sftp the .bin, run
+        # wayne-sysupgrade, done. No PC + sideload needed.
+        ('overlay-openwrt/usr/lib/wayne/wayne-sysupgrade', 'usr/lib/wayne/wayne-sysupgrade'),
         ('scripts/screen.sh', 'root/screen.sh'),
         ('overlay-openwrt/etc/init.d/burnin-guard', 'etc/init.d/burnin-guard'),
         # The modem's diag task starves (dog_hb "Task starvation: diag" ->

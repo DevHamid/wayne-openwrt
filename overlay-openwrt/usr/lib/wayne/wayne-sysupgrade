@@ -1,0 +1,74 @@
+#!/bin/sh
+# wayne-sysupgrade -- parse wayne-sysupgrade.bin and flash via wayne-ota.
+#
+# Parses the WAYNEUP1 header, extracts boot.img + rootfs.tar.gz, generates
+# a MANIFEST, and calls wayne-ota to stage + flash the update.
+#
+# Usage: wayne-sysupgrade <wayne-sysupgrade.bin>
+#
+# Format (see scripts/make-sysupgrade-bin.py):
+#   Offset  0: Magic "WAYNEUP1" (8 bytes)
+#   Offset  8: Version (4 bytes LE)
+#   Offset 12: Boot image size (4 bytes LE)
+#   Offset 16: Rootfs image size (4 bytes LE)
+#   Offset 20: Reserved (4 bytes)
+#   Offset 24: Boot image SHA256 (64 bytes hex)
+#   Offset 88: Rootfs image SHA256 (64 bytes hex)
+#   Offset 152: Boot image data
+#   Offset 152+N: Rootfs image data
+
+set -e
+
+BIN="$1"
+[ -f "$BIN" ] || { echo "wayne-sysupgrade: file not found: $BIN" >&2; exit 1; }
+
+TMPDIR=$(mktemp -d /tmp/wayne-sysupgrade.XXXXXX)
+trap "rm -rf $TMPDIR" EXIT
+
+read_header() {
+    # Magic check
+    magic=$(dd if="$BIN" bs=1 skip=0 count=8 2>/dev/null)
+    [ "$magic" = "WAYNEUP1" ] || { echo "wayne-sysupgrade: bad magic" >&2; exit 1; }
+
+    # Sizes (little-endian 32-bit)
+    boot_size_hex=$(dd if="$BIN" bs=1 skip=12 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    rootfs_size_hex=$(dd if="$BIN" bs=1 skip=16 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
+
+    # Convert LE hex to decimal
+    boot_size=$((0x${boot_size_hex:6:2}${boot_size_hex:4:2}${boot_size_hex:2:2}${boot_size_hex:0:2}))
+    rootfs_size=$((0x${rootfs_size_hex:6:2}${rootfs_size_hex:4:2}${rootfs_size_hex:2:2}${rootfs_size_hex:0:2}))
+
+    [ "$boot_size" -gt 0 ] && [ "$rootfs_size" -gt 0 ] || { echo "wayne-sysupgrade: bad sizes" >&2; exit 1; }
+    echo "wayne-sysupgrade: boot=$boot_size bytes, rootfs=$rootfs_size bytes"
+}
+
+extract_parts() {
+    dd if="$BIN" of="$TMPDIR/boot.img" bs=1 skip=152 count="$boot_size" 2>/dev/null
+    dd if="$BIN" of="$TMPDIR/rootfs.tar.gz" bs=1 skip=$((152 + boot_size)) count="$rootfs_size" 2>/dev/null
+    [ -s "$TMPDIR/boot.img" ] && [ -s "$TMPDIR/rootfs.tar.gz" ] || { echo "wayne-sysupgrade: extract failed" >&2; exit 1; }
+}
+
+verify_sha() {
+    boot_sha_expected=$(dd if="$BIN" bs=1 skip=24 count=64 2>/dev/null)
+    rootfs_sha_expected=$(dd if="$BIN" bs=1 skip=88 count=64 2>/dev/null)
+    boot_sha_actual=$(sha256sum "$TMPDIR/boot.img" | cut -c1-64)
+    rootfs_sha_actual=$(sha256sum "$TMPDIR/rootfs.tar.gz" | cut -c1-64)
+    [ "$boot_sha_expected" = "$boot_sha_actual" ] || { echo "wayne-sysupgrade: boot SHA mismatch" >&2; exit 1; }
+    [ "$rootfs_sha_expected" = "$rootfs_sha_actual" ] || { echo "wayne-sysupgrade: rootfs SHA mismatch" >&2; exit 1; }
+    echo "wayne-sysupgrade: SHA verified"
+}
+
+generate_manifest() {
+    cat > "$TMPDIR/MANIFEST" <<EOF
+boot.img|file://$TMPDIR/boot.img|$boot_sha_actual|$boot_size
+rootfs.tar.gz|file://$TMPDIR/rootfs.tar.gz|$rootfs_sha_actual|$rootfs_size
+EOF
+}
+
+read_header
+extract_parts
+verify_sha
+generate_manifest
+
+echo "wayne-sysupgrade: calling wayne-ota..."
+exec /usr/sbin/wayne-ota "$TMPDIR/MANIFEST"
