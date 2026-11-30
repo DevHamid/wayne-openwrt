@@ -29,12 +29,19 @@ REQUIRED_ROOTFS = '24.10.4'
 # Package repositories searched when injecting extra userspace. modemmanager
 # and friends live in the community `packages` feed, the LuCI protocol handler
 # in `luci`; only `ppp` comes from `base`.
+#
+# ORDER MATTERS: the index merge in install_* uses dict.setdefault, so the
+# FIRST feed that carries a package wins. `wayne` is listed FIRST as a
+# deliberate override feed — it carries the PATCHED modemmanager (IPA/QRTR
+# endpoint fix for WDA error 48) that must shadow the stock `packages` build.
+# Its runtime deps (libqmi/libmbim/libqrtr-glib/ppp/…) are NOT hosted in the
+# wayne feed, so they still resolve from base/packages below.
 PKG_REPOS = {
+    # Override feed first: patched ModemManager + third-party pkgs. See DevHamid/wayne-opkg-feed.
+    'wayne': 'https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/master/aarch64_generic/',
     'base': BASE,
     'packages': 'https://downloads.immortalwrt.org/releases/24.10.4/packages/aarch64_generic/packages/',
     'luci': 'https://downloads.immortalwrt.org/releases/24.10.4/packages/aarch64_generic/luci/',
-    # Custom feed (third-party pkgs not in official feeds). See DevHamid/wayne-opkg-feed.
-    'wayne': 'https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/master/aarch64_generic/',
 }
 assert VERSION == REQUIRED_ROOTFS, (
     f'ImmortalWrt {REQUIRED_ROOTFS} is the mandatory baseline; refusing to assemble {VERSION}. '
