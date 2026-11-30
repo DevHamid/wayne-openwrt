@@ -392,7 +392,11 @@ jobs:
           LEGACY_MAP: "2410=build,CI=ci,README=docs,ota=ota,check-pack=build,wlan=wifi,modem=modem,radio=radio,wifi=wifi,usb-gadget=usb,screen=screen,assembler=build,diag=build,scripts=build,tools=feat,assemble=build,netport=modem,init=modem,uim-activate=modem,dpm-open=modem,sysupgrade=ota,build=build"
         run: |
           set -euo pipefail
-          TAG="$GITHUB_REF_NAME"
+          # TAG must come from the release_tag input, NOT $GITHUB_REF_NAME: on a
+          # workflow_dispatch against a branch, ref_name is the branch ("main"),
+          # which would cut a release under the branch name. inputs.release_tag is
+          # what nightly.yml passes ("nightly"), matching the tag this run pushed.
+          TAG="${{ inputs.release_tag }}"
           BASE=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)
           DATE=$(git log -1 --format=%ad --date=short)
           python3 .github/scripts/changelog_local.py \
