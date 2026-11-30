@@ -56,6 +56,21 @@
 #define WAYNE_UIM_SLOT                    0x01
 #define QMI_TYPE_REQUEST                  0x00
 
+/*
+ * USIM application AID for the active SIM. A UICC (3G/4G/5G USIM) REQUIRES the
+ * application AID in ChangeProvisioningSession's TLV 0x10; sending aid_len=0
+ * (the previous behaviour) is only valid for legacy 2G SIMs and the modem
+ * rejects it with QMI error 12288 (0x3000). Get this from
+ * `qmicli -d qrtr://0 --uim-get-card-status` -> Application[N] "Application ID".
+ * TODO: read the AID dynamically from GetCardStatus (0x002F) instead of
+ * hardcoding, so a SIM swap does not need a rebuild.
+ */
+static const uint8_t WAYNE_UIM_AID[] = {
+    0xA0, 0x00, 0x00, 0x00, 0x87, 0x10, 0x02, 0xF2,
+    0x30, 0xFF, 0x01, 0x89, 0x07, 0x02, 0x00, 0x00,
+};
+#define WAYNE_UIM_AID_LEN  (sizeof(WAYNE_UIM_AID))
+
 #define LOOKUP_TIMEOUT_MS   10000   /* wait up to 10s for the UIM server */
 #define REPLY_TIMEOUT_MS    15000   /* wait up to 15s for the QMI reply */
 #define POLL_STEP_MS        200
@@ -137,7 +152,7 @@ static int find_uim_server(int sock, uint32_t *out_node, uint32_t *out_port)
 static int build_request(uint8_t *out, size_t out_sz, uint16_t txn_id)
 {
 	struct qmi_header hdr;
-	uint8_t payload[8];
+	uint8_t payload[32];
 	int plen = 0;
 
 	/* TLV 0x01 'Session Change': primary-GW provisioning, activate = 1 */
@@ -146,11 +161,17 @@ static int build_request(uint8_t *out, size_t out_sz, uint16_t txn_id)
 	payload[plen++] = 0x00;             /* session_type = 0  (primary-gw) */
 	payload[plen++] = 0x01;             /* activate     = 1              */
 
-	/* TLV 0x10 'Application Information': slot = 1, empty AID */
-	payload[plen++] = 0x10;             /* TLV type          */
-	payload[plen++] = 0x02;             /* TLV length        */
-	payload[plen++] = WAYNE_UIM_SLOT;   /* slot              */
-	payload[plen++] = 0x00;             /* AID length = 0    */
+	/*
+	 * TLV 0x10 'Application Information': slot + AID.
+	 * A UICC/USIM requires the actual application AID here; aid_len=0 is
+	 * only valid for legacy 2G SIMs and the modem rejects it with 12288.
+	 */
+	payload[plen++] = 0x10;                          /* TLV type   */
+	payload[plen++] = (uint8_t)(2 + WAYNE_UIM_AID_LEN); /* TLV length: slot + aid_len + AID */
+	payload[plen++] = WAYNE_UIM_SLOT;                /* slot       */
+	payload[plen++] = (uint8_t)WAYNE_UIM_AID_LEN;    /* AID length */
+	memcpy(payload + plen, WAYNE_UIM_AID, WAYNE_UIM_AID_LEN);
+	plen += WAYNE_UIM_AID_LEN;
 
 	if ((size_t)(sizeof(hdr) + plen) > out_sz) {
 		ERR("output buffer too small");
@@ -201,7 +222,7 @@ int main(int argc, char **argv)
 {
 	int sock;
 	uint32_t uim_node = 0, uim_port = 0;
-	uint8_t msg[sizeof(struct qmi_header) + 8];
+	uint8_t msg[sizeof(struct qmi_header) + 32];
 	int msg_len;
 	uint16_t txn_id = 1;
 	int waited_ms = 0;
