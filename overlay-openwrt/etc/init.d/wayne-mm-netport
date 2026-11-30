@@ -18,22 +18,27 @@
 # Verified on device: firing this event moves MM from '1 port / Failed to find a
 # net port' to 'creating modem ... and 2 ports' (qrtr0 qmi + rmnet_ipa0 net).
 #
-# START=72: AFTER ModemManager (S70) so the event has a live MM to receive it,
-# and BEFORE wayne-dpm-open / wayne-uim-activate (S98) which need the modem up.
-START=72
+# START=98: AFTER modem-boot-trigger (S97) so the modem subsystem is online
+# and qrtr0 exists. The script waits for qrtr0 (up to 60s) before replaying.
+START=98
 STOP=10
 
 MM_NET_HOTPLUG=/etc/hotplug.d/net/25-modemmanager-net
 NET_IFACE=rmnet_ipa0
 DEVPATH=/devices/virtual/net/${NET_IFACE}
-MAX_WAIT_S=30
+# qrtr0 is the modem's control port; it only appears after the modem subsystem
+# finishes booting (~50s after modem-boot-trigger S97). rmnet_ipa0 exists from
+# kernel load, so waiting for it passes immediately. We must wait for qrtr0
+# first so MM has both ports when we replay the net add-event.
+WAIT_IFACE=qrtr0
+MAX_WAIT_S=60
 
 log() { logger -t mm-netport "$*"; }
 
 wait_for_iface() {
 	local waited=0
 	while [ "$waited" -lt "$MAX_WAIT_S" ]; do
-		[ -e "/sys/class/net/${NET_IFACE}" ] && return 0
+		[ -e "/sys/class/net/${WAIT_IFACE}" ] && return 0
 		sleep 1
 		waited=$((waited + 1))
 	done
