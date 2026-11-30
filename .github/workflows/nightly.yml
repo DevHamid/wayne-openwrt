@@ -22,7 +22,10 @@ on:
 
 permissions:
   contents: write
-  actions: read
+  # `gh workflow run` (dispatching build-2410-split-rom.yml) requires
+  # actions:write, not just read. Without it the dispatch step 403s with
+  # "Resource not accessible by integration".
+  actions: write
 
 jobs:
   roll:
