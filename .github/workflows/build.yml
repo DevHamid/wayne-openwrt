@@ -124,6 +124,18 @@ jobs:
           ./scripts/build-diagd.sh "$GITHUB_WORKSPACE/build/diagd-out"
           test -x "$GITHUB_WORKSPACE/build/diagd-out/wayne-diagd"
 
+      - name: Build wayne-uim-activate userspace (static aarch64, UIM 0x0038)
+        run: |
+          # Sends the raw QMI UIM ChangeProvisioningSession (0x0038) over QRTR
+          # to initialize the UIM provisioning state machine (qmicli cannot send
+          # it). Static musl aarch64, no runtime deps. Staged into
+          # build/uim-activate-out/ so assemble-2410.py installs it to
+          # usr/lib/wayne/wayne-uim-activate (the init script is a no-op without
+          # this binary). Carries the USIM AID fix (TLV 0x10).
+          chmod +x scripts/build-uim-activate.sh
+          ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
+          test -x "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
+
       - name: Assemble OpenWrt initramfs (full rootfs)
         run: |
           mkdir -p build/openwrt
@@ -971,6 +983,17 @@ jobs:
           mv tc/bin/busybox.static tc/busybox
           chmod +x tc/busybox
           readelf -h tc/busybox | grep 'Machine:.*AArch64'
+
+      - name: Build wayne-uim-activate userspace (staged for assemble)
+        run: |
+          # assemble-2410.py installs usr/lib/wayne/wayne-uim-activate only if
+          # build/uim-activate-out/wayne-uim-activate exists relative to the
+          # repo. This standalone job does not inherit the build job's build/
+          # dir, so build it here (static musl aarch64) to ship the raw UIM
+          # 0x0038 activator with its USIM AID fix.
+          chmod +x scripts/build-uim-activate.sh
+          ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
+          test -x "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
 
       - name: Assemble ImmortalWrt 24.10.4 initramfs
         run: |
