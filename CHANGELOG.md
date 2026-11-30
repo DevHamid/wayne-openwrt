@@ -6,6 +6,41 @@ where each release also carries the built boot images as downloadable assets.
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## v0.14.1
+
+**2026-11-30** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.14.0...v0.14.1)
+
+### 📦 Build
+
+- incremental 24.10 ROM build off v0.14.0 (USIM AID activation + IPA net-port replay) ([`2eb079b`](https://github.com/DevHamid/wayne-openwrt/commit/2eb079b0cdd93582c2025a79e087502abc966b4e))
+
+### ❤️ Contributors
+
+- shifu
+## v0.14.2
+
+**2026-11-30** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.14.1...v0.14.2)
+
+### 📦 Build
+
+- 🏷️ **assemble:** install wayne-mm-netport init + rc.d S72 ordering ([`d7e5854`](https://github.com/DevHamid/wayne-openwrt/commit/d7e5854a9b61d01da50d08ac684fecdcb10149dc))
+- ship wayne-uim-activate binary in the 2410 ROM ([`f5b4dd1`](https://github.com/DevHamid/wayne-openwrt/commit/f5b4dd106bd75fcb7ba8ca0e00da26eecd0d3035))
+
+### ❤️ Contributors
+
+- shifu
+## v0.14.3
+
+**2026-11-30** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.14.2...v0.14.3)
+
+### 📦 Build
+
+- 🏷️ **assemble:** netport S72->S98, dpm-open/uim-activate 98->99 ([`2401831`](https://github.com/DevHamid/wayne-openwrt/commit/2401831755dab066546d14c9684057c0cc646548))
+
+### ❤️ Contributors
+
+- shifu
+
 ## v0.14.0
 
 **2026-11-30** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.13.0...v0.14.0)
