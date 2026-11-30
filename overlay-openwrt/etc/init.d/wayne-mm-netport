@@ -1,0 +1,68 @@
+#!/bin/sh /etc/rc.common
+# Re-play the IPA net-port add-event to a running ModemManager.
+#
+# Root cause (2026-11-30): ModemManager (S70) builds the qcom-soc modem from the
+# ports it has SEEN. At S70 the IPA netdev rmnet_ipa0 exists but its net add-event
+# was consumed by hotplug BEFORE ModemManager was ready, so MM only has the qrtr0
+# control port and aborts modem creation with:
+#     creating modem with plugin 'qcom-soc' and '1' ports
+#     couldn't create modem ... Failed to find a net port in the QMI modem
+# MM then retries on every subsequent event, so the modem object flaps (it was
+# observed at index 15 after repeated boot cycles).
+#
+# Fix: once rmnet_ipa0 is up, re-fire the net add-event through the stock
+# 25-modemmanager-net hotplug script so the RUNNING ModemManager picks up the
+# data port. This makes the '2 ports' pairing deterministic on every boot instead
+# of depending on IPA-init timing racing MM startup.
+#
+# Verified on device: firing this event moves MM from '1 port / Failed to find a
+# net port' to 'creating modem ... and 2 ports' (qrtr0 qmi + rmnet_ipa0 net).
+#
+# START=72: AFTER ModemManager (S70) so the event has a live MM to receive it,
+# and BEFORE wayne-dpm-open / wayne-uim-activate (S98) which need the modem up.
+START=72
+STOP=10
+
+MM_NET_HOTPLUG=/etc/hotplug.d/net/25-modemmanager-net
+NET_IFACE=rmnet_ipa0
+DEVPATH=/devices/virtual/net/${NET_IFACE}
+MAX_WAIT_S=30
+
+log() { logger -t mm-netport "$*"; }
+
+wait_for_iface() {
+	local waited=0
+	while [ "$waited" -lt "$MAX_WAIT_S" ]; do
+		[ -e "/sys/class/net/${NET_IFACE}" ] && return 0
+		sleep 1
+		waited=$((waited + 1))
+	done
+	return 1
+}
+
+start_service() {
+	# No hotplug script (older rootfs) -> nothing to replay.
+	[ -f "$MM_NET_HOTPLUG" ] || {
+		log "hotplug script $MM_NET_HOTPLUG missing, skipping net-port replay"
+		return 0
+	}
+	# ModemManager must be running to receive the event.
+	[ -x /etc/init.d/modemmanager ] && /etc/init.d/modemmanager running || {
+		log "ModemManager not running, skipping net-port replay"
+		return 0
+	}
+	log "waiting for ${NET_IFACE} (up to ${MAX_WAIT_S}s)..."
+	if ! wait_for_iface; then
+		log "${NET_IFACE} never appeared, skipping net-port replay"
+		return 0
+	fi
+	log "replaying net add-event for ${NET_IFACE} to running ModemManager"
+	ACTION=add INTERFACE=${NET_IFACE} DEVPATH=${DEVPATH} SUBSYSTEM=net \
+		sh "$MM_NET_HOTPLUG"
+	log "net-port replay done (MM should now pair qrtr0 + ${NET_IFACE})"
+	return 0
+}
+
+stop_service() {
+	return 0
+}
