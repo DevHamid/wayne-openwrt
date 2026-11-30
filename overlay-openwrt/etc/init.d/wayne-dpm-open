@@ -81,6 +81,36 @@ start_service() {
 	else
 		log "DPM-open-port did not confirm (rc=${rc}); modem data may still fail"
 	fi
+
+	# --- Gate 1: report the IPA net port to ModemManager during discovery ---
+	# OpenWrt MM is built -Dudev=false; port events reach it only via
+	# mm_report_event() in modemmanager.common. That helper suppresses virtual
+	# netdevs (rmnet_ipa0 lives at /sys/devices/virtual/net/...) unless
+	# allowlisted — the build patches "rmnet_ipa"* into the allowlist, but the
+	# hotplug add-uevent fires at modem-boot (S97) BEFORE MM is ready, so it is
+	# lost. Without the net port, MM pairs only the QMI control port -> "Failed
+	# to find a net port". Re-reporting rmnet_ipa0 in a loop during MM's
+	# discovery window makes it pair BOTH ports (verified on-device: MM then
+	# logs "creating modem ... and '2' ports" + "net/rmnet_ipa0: net (data)").
+	MM_COMMON=/usr/share/ModemManager/modemmanager.common
+	if [ -f "$MM_COMMON" ]; then
+		. "$MM_COMMON"
+		log "reporting rmnet_ipa0 net port to ModemManager (gate-1 loop)..."
+		local n=0
+		while [ "$n" -lt 15 ]; do
+			mm_report_event add rmnet_ipa0 net \
+				/sys/devices/virtual/net/rmnet_ipa0 2>/dev/null
+			# stop early once MM has paired both ports into a modem
+			mmcli -L 2>/dev/null | grep -q '/modem' && {
+				log "ModemManager paired the modem (gate-1 satisfied)"
+				break
+			}
+			sleep 2
+			n=$((n + 1))
+		done
+	else
+		log "modemmanager.common missing; cannot run gate-1 net-port report"
+	fi
 	return 0
 }
 
