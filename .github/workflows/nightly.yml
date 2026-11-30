@@ -1,0 +1,64 @@
+name: Roll nightly prerelease
+
+# A rolling "latest build" entry on the Releases tab — ONE complete, flashable
+# split ROM cut from `main` that is NOT a versioned release. Exactly one
+# `nightly` tag exists and it moves forward each run, so the Releases tab never
+# accumulates nightly noise and the stable v* lane stays the only "stable".
+#
+# Why a NON-v tag: docs.yml's changelog job gates on `startsWith(refs/tags/v)`,
+# so the `nightly` tag never triggers a CHANGELOG.md prepend — the stable
+# CHANGELOG stays a stable-releases-only history. The fancy release body is NOT
+# lost: build-2410-split-rom.yml renders the SAME scoped/compare/contributor
+# block itself (range pinned to the last v* tag) and writes it as the body.
+#
+# All BUILD logic lives in build-2410-split-rom.yml — this file only clears the
+# previous nightly and triggers that workflow, so there is one owner of the
+# assemble recipe and the two never drift.
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # daily 06:00 UTC, after the usual build window
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  roll:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Clear the previous nightly tag + release
+        run: |
+          set -euo pipefail
+          # Drop the previous nightly release + tag so the dispatched
+          # build-2410-split-rom run can create a fresh one under the SAME
+          # `nightly` name. This is what makes it a rolling tag, not a pile.
+          if gh release view nightly --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete nightly --repo "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
+          fi
+          if git ls-remote --exit-code --tags origin refs/tags/nightly >/dev/null 2>&1; then
+            git push origin :refs/tags/nightly
+          fi
+          git tag -d nightly 2>/dev/null || true
+          echo "previous nightly cleared; dispatching the build"
+
+      # The `nightly` tag does NOT match `v*`, so docs.yml's changelog job stays
+      # out of the way and there is no second body owner to race with. The
+      # dispatched run creates the `nightly` tag itself (its dispatch path now
+      # pushes a real tag instead of publishing a plain release).
+      - name: Trigger the nightly build
+        run: |
+          set -euo pipefail
+          gh workflow run build-2410-split-rom.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            -f release_tag=nightly
+          echo "dispatched build-2410-split-rom.yml (release_tag=nightly)"
