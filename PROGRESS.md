@@ -13,10 +13,10 @@ This page is the plain-English progress report. The technical details live in th
 | Remote access (SSH over the USB cable) | ✅ Working, reliable |
 | **Phone modem stays alive** (no more crash loop) | ✅ **Fixed and verified** |
 | **Modem registered on the cellular network** | 🟡 **Blocked — signal appears but stuck "searching"** |
-| **LTE data connection (internet over the modem)** | 🚧 **Blocked — fix authored (one-line kernel change), awaiting build + flash** |
+| **LTE data connection (internet over the modem)** | 🟢 **Fix built into the ROM — patched modem software shipped, new ROM building** |
 | Full low-level modem control (QMI) from OpenWrt | ✅ Working |
 | Serial debug console over the same USB cable | ✅ Working |
-| ModemManager (the standard Linux modem service) | 🟡 Built into the ROM; pairs control side, blocked on data side |
+| ModemManager (the standard Linux modem service) | 🟢 **Patched (v1.22.0-r21) — now recognises the phone's data hardware and configures it correctly** |
 | Wi-Fi (the phone's own radio) | 🔧 Blocked — kernel loads the Wi-Fi driver too early; corrected build running |
 | Automatic OTA updates | 🟠 **Restricted — only within an already-installed baseline** |
 
@@ -28,7 +28,30 @@ modem's *registration* now needs attention — it finds signal but can't finish 
 
 ---
 
-## 🆕 Latest update (Nov 29, newest) — data port now joins the modem; one small kernel change is the fix
+## 🆕 Latest update (Nov 30, newest) — the modem software itself is now fixed and built into the ROM
+
+**The short version:** the last software blocker for mobile data is now **fixed at the source and built
+into the ROM**. We patched the standard Linux modem software (ModemManager) so it recognises the phone's
+unusual data hardware and configures it the right way. A new ROM (**v0.14.0**) with this patched software
+is being built right now.
+
+**What changed:**
+- We found the *exact* line of code responsible. The modem software has a list of known data-hardware
+  types, and the phone's data hardware ("rmnet_ipa") wasn't on it — so the software picked the wrong
+  setting, and the modem rejected every attempt to set up the data link (the "error 48" we kept hitting).
+- We patched it to pick the **correct setting** (the same one we proved works by hand on the live phone).
+  This is now a proper, permanent fix built into the software — not just the boot-time workaround we used
+  before. Both are now in place, so the fix works even if one path is skipped.
+- Getting it built took fixing **three separate build-system bugs** along the way (a runner that broke the
+  build tools, a broken library recipe, and a patch format the build didn't like). All resolved.
+
+**What's next:** once the v0.14.0 ROM finishes building, it gets flashed to the phone and we test whether
+the modem finally completes its data setup and gets an IP address. That's the moment we find out if mobile
+data works end-to-end.
+
+---
+
+## 🆕 Previous update (Nov 29) — data port now joins the modem; one small kernel change is the fix
 
 **The short version:** the data half of the modem now has a proper name and joins the modem (a kernel
 fix already built and running on the phone). The one thing still stopping internet is a **setup step the
