@@ -349,15 +349,21 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ inputs.release_tag }}"
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "::warning::tag $TAG already exists; not retagging (release pipeline already ran or is running)"
+          # Guard on the RELEASE, not the tag: nightly.yml clears both the old
+          # `nightly` release and tag before dispatching, so on the first run
+          # neither exists. Keying off the tag (as an earlier draft did) was a
+          # bug — a stale tag with no release under it made this step skip and
+          # the rolling nightly never got created. Skip only when a release
+          # already published under this tag, meaning the pipeline already ran.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::warning::release $TAG already published; not retagging (pipeline already ran)"
             exit 0
           fi
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -f "$TAG" "$GITHUB_SHA"
           git push origin "refs/tags/$TAG"
-          echo "pushed $TAG; docs.yml will publish the notes, this workflow re-runs on the tag to attach assets"
+          echo "pushed $TAG; docs.yml will publish the notes for a v* tag, or the rolling-nightly step publishes a non-v tag"
       # NON-v TAG (rolling `nightly`): docs.yml's changelog job does NOT fire
       # (it gates on refs/tags/v), so nobody else owns the release body. Publish
       # it here -- but render the SAME scoped/compare/contributor block
