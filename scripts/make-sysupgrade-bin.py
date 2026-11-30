@@ -21,7 +21,7 @@ import sys
 
 MAGIC = b"WAYNEUP1"
 VERSION = 1
-HEADER_SIZE = 148
+HEADER_SIZE = 152
 
 
 def make_sysupgrade_bin(boot_path: str, rootfs_path: str, out_path: str) -> None:
