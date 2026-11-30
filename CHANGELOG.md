@@ -6,6 +6,28 @@ where each release also carries the built boot images as downloadable assets.
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## v0.14.0
+
+**2026-11-30** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.13.0...v0.14.0)
+
+### 🩹 Fixes
+
+- 📡 **modem:** run IPA DPM-Open-Port before ModemManager WDA data-format ([`14a3fdf`](https://github.com/DevHamid/wayne-openwrt/commit/14a3fdf3a4aa7cc985fa4dec8d9e01b02aadf83e))
+
+### 📖 Documentation
+
+- record wayne-dpm-open fix (DPM-before-WDA) in README, root cause locked ([`b008f0a`](https://github.com/DevHamid/wayne-openwrt/commit/b008f0a0a7dd2f6e7f96da83a556f5f3e533f817))
+
+### 🧩 Other
+
+- 🏷️ **wayne-dpm-open:** add gate-1 IPA net-port report loop ([`915bf48`](https://github.com/DevHamid/wayne-openwrt/commit/915bf48fbb431e64d352c7a6e291b4982d2c664c))
+- 🏷️ **assemble:** prefer wayne feed first so patched ModemManager shadows stock ([`d5cd92a`](https://github.com/DevHamid/wayne-openwrt/commit/d5cd92a23086c276f765d7a32969fbd95c0e9b9a))
+
+### ❤️ Contributors
+
+- shifu
+- shifu-agent
+
 ## v0.12.0
 
 **2026-11-28** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.11.0...v0.12.0)
