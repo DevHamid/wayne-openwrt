@@ -513,6 +513,12 @@ def main():
         # Uses the installed qmicli (qmi-utils); safe/reversible no-op if the
         # endpoint is already open. Ordered START=98 (after modem-boot S97).
         ('overlay-openwrt/etc/init.d/wayne-dpm-open', 'etc/init.d/wayne-dpm-open'),
+        # wayne-mm-netport: re-play the IPA net-port (rmnet_ipa0) add-event to a
+        # running ModemManager. MM (S70) races the IPA netdev's add-event and
+        # otherwise aborts modem creation with 'Failed to find a net port',
+        # flapping the modem object. Re-firing the event after MM is up makes
+        # the qrtr0 + rmnet_ipa0 pairing deterministic. Ordered START=72.
+        ('overlay-openwrt/etc/init.d/wayne-mm-netport', 'etc/init.d/wayne-mm-netport'),
         ('modem/rmtfs', 'etc/init.d/rmtfs'),
         ('scripts/modem-boot-trigger.init', 'etc/init.d/modem-boot-trigger'),
         ('overlay-openwrt/etc/uci-defaults/90-usb0-lan', 'etc/uci-defaults/90-usb0-lan'),
@@ -563,7 +569,12 @@ def main():
                         # internally up to 90s) so ModemManager's WDA
                         # Set-Data-Format on rmnet_ipa0 no longer fails with
                         # QMI error 48 'InvalidArgument'.
-                        ('wayne-dpm-open', 98)]:
+                        ('wayne-dpm-open', 98),
+                        # Net-port replay must run AFTER ModemManager (70) is up
+                        # to receive the replayed rmnet_ipa0 add-event, and
+                        # BEFORE dpm-open/uim-activate (98) which need the
+                        # modem (both ports) created.
+                        ('wayne-mm-netport', 72)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)
         link.symlink_to('../init.d/' + name)
