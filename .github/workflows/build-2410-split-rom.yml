@@ -20,7 +20,7 @@ on:
     # workflow directly (GitHub ANDs branches+paths+tags WITHIN one block, but a
     # lone key just matches that ref kind). Kept as ONE `push:` key -- a duplicate
     # `push:` key would silently drop one of them in YAML.
-    tags: ["v*", "nightly"]
+    tags: ["v*"]
 
 permissions:
   contents: write
@@ -259,6 +259,15 @@ jobs:
           cp recovery/update-binary build/rom/META-INF/com/google/android/update-binary
           cp recovery/updater-script build/rom/META-INF/com/google/android/updater-script
           (cd build/rom && zip -qr ../wayne-openwrt-rom.zip .)
+          # Single-file sysupgrade image for wayne-sysupgrade / wayne-ota:
+          # WAYNEUP1 header (152 bytes) + boot.img + rootfs.tar.gz. The on-device
+          # parser (overlay-openwrt/usr/lib/wayne/wayne-sysupgrade) reads data at
+          # offset 152, matching HEADER_SIZE here (the 148->152 fix, 8bf75fe).
+          python3 scripts/make-sysupgrade-bin.py \
+            build/rom-boot.img \
+            build/rom/system/rootfs.tar.gz \
+            build/wayne-sysupgrade.bin
+          ls -lh build/wayne-sysupgrade.bin
           python3 - <<'PY'
           import hashlib, zipfile
           z = zipfile.ZipFile('build/wayne-openwrt-rom.zip')
@@ -305,6 +314,7 @@ jobs:
             build/rom-boot.img
             build/MANIFEST
             build/rom/system/rootfs.tar.gz
+            build/wayne-sysupgrade.bin
             build/bootstrap-initramfs.cpio.gz
 
       # v* TAG push: docs.yml's `changelog` job is the SOLE owner of the release
@@ -326,7 +336,8 @@ jobs:
                 build/wayne-openwrt-rom.zip \
                 build/rom-boot.img \
                 build/MANIFEST \
-                build/rom/system/rootfs.tar.gz
+                build/rom/system/rootfs.tar.gz \
+                build/wayne-sysupgrade.bin
               exit 0
             fi
             echo "[$((i*15))s] release $TAG not created yet (docs.yml owns the body)…"
@@ -366,13 +377,16 @@ jobs:
           echo "pushed $TAG; docs.yml will publish the notes for a v* tag, or the rolling-nightly step publishes a non-v tag"
       # NON-v TAG (rolling `nightly`): docs.yml's changelog job does NOT fire
       # (it gates on refs/tags/v), so nobody else owns the release body. Publish
-      # it here -- but render the SAME scoped/compare/contributor block
-      # docs.yml produces, with the range pinned to the last stable v* tag, so a
+      # it HERE, on the dispatch run itself -- a `nightly` tag does NOT match this
+      # workflow's `push.tags` trigger, so no second run fires and a tag-push hop
+      # can never complete the publish (that dead-end is why the first rollout
+      # produced a tag but no release). Render the SAME scoped/compare/contributor
+      # block docs.yml produces, range pinned to the last stable v* tag, so a
       # nightly gets a real changelog instead of a plain placeholder. The `nightly`
-      # tag never prepends to CHANGELOG.md (docs.yml is out of the way), keeping
-      # the stable CHANGELOG a stable-releases-only history.
-      - name: Publish rolling nightly (non-v tag)
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref_name, 'v')
+      # tag never prepends to CHANGELOG.md, keeping the stable CHANGELOG a
+      # stable-releases-only history.
+      - name: Publish rolling nightly (dispatch, non-v tag)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == 'nightly'
         env:
           GH_TOKEN: ${{ github.token }}
           LEGACY_MAP: "2410=build,CI=ci,README=docs,ota=ota,check-pack=build,wlan=wifi,modem=modem,radio=radio,wifi=wifi,usb-gadget=usb,screen=screen,assembler=build,diag=build,scripts=build,tools=feat,assemble=build,netport=modem,init=modem,uim-activate=modem,dpm-open=modem,sysupgrade=ota,build=build"
@@ -393,4 +407,5 @@ jobs:
               --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            build/wayne-openwrt-rom.zip build/rom-boot.img build/MANIFEST build/rom/system/rootfs.tar.gz
+            build/wayne-openwrt-rom.zip build/rom-boot.img build/MANIFEST build/rom/system/rootfs.tar.gz \
+            build/wayne-sysupgrade.bin
