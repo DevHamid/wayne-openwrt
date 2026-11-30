@@ -562,19 +562,15 @@ def main():
                         ('pd-mapper', 96), ('tqftpserv', 96),
                         ('modem-boot-trigger', 97), ('wayne-wlan', 99),
                         ('burnin-guard', 99), ('diag-reader', 25),
-                        # UIM activation runs after the modem boots (S97) so
-                        # qrtr + the UIM service are up; before wayne-wlan(99).
-                        ('wayne-uim-activate', 98),
-                        # DPM-open-port runs after the modem is online (waits
-                        # internally up to 90s) so ModemManager's WDA
-                        # Set-Data-Format on rmnet_ipa0 no longer fails with
-                        # QMI error 48 'InvalidArgument'.
-                        ('wayne-dpm-open', 98),
-                        # Net-port replay must run AFTER ModemManager (70) is up
-                        # to receive the replayed rmnet_ipa0 add-event, and
-                        # BEFORE dpm-open/uim-activate (98) which need the
-                        # modem (both ports) created.
-                        ('wayne-mm-netport', 72)]:
+                        # UIM activation and DPM-open need the modem (both
+                        # ports) created by netport (S98), so they run at S99.
+                        ('wayne-uim-activate', 99),
+                        ('wayne-dpm-open', 99),
+                        # Net-port replay must run AFTER modem-boot-trigger (97)
+                        # so the modem subsystem is online and qrtr0 exists.
+                        # Previously S72 which fired before the modem booted,
+                        # so the replay was a no-op on cold boot.
+                        ('wayne-mm-netport', 98)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)
         link.symlink_to('../init.d/' + name)
