@@ -262,6 +262,15 @@ jobs:
                  ls -la kernel/drivers/kernelsu; exit 1; }
           echo "KernelSU Kconfig present:"; head -5 kernel/drivers/kernelsu/Kconfig
 
+      # The Wayne build resolves CONFIG_IPA=y with CONFIG_IPA3 unset. The
+      # cloned source still has the parent fix only in the dead IPA3 copy, so
+      # apply and source-check the IPA-v2 fix before any kernel build step.
+      - name: Apply and verify IPA-v2 rmnet netdev parent fix
+        run: |
+          python3 scripts/patch-kernel-ipa-v2-parent.py kernel
+          python3 scripts/test-kernel-ipa-v2-parent.py kernel
+          echo 'ipa_v2_rmnet_parent=ci-applied' | tee -a build/kernel-source.txt
+
       - name: Verify branch-native modem_boot driver
         run: |
           cd kernel

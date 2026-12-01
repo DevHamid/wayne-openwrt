@@ -12,51 +12,101 @@ This page is the plain-English progress report. The technical details live in th
 | OpenWrt boots on the phone | ✅ Working — **clean recovery flash validated** |
 | Remote access (SSH over the USB cable) | ✅ Working, reliable |
 | **Phone modem stays alive** (no more crash loop) | ✅ **Fixed and verified** |
-| **Modem registered on the cellular network** | 🟡 **Blocked — signal appears but stuck "searching"** |
-| **LTE data connection (internet over the modem)** | 🟢 **Fix built into the ROM — patched modem software shipped, new ROM building** |
+| **Modem registered on the cellular network** | ✅ **Working — online, registered at home, signal quality 70, packet service attached** |
+| **LTE data connection (internet over the modem)** | 🟡 **Blocked — no cellular address or default route, so internet traffic is not working** |
 | Full low-level modem control (QMI) from OpenWrt | ✅ Working |
 | Serial debug console over the same USB cable | ✅ Working |
-| ModemManager (the standard Linux modem service) | 🟢 **Patched (v1.22.0-r21) — now recognises the phone's data hardware and configures it correctly** |
-| Wi-Fi (the phone's own radio) | 🔧 Blocked — kernel loads the Wi-Fi driver too early; corrected build running |
-| Automatic OTA updates | 🟠 **Restricted — only within an already-installed baseline** |
+| ModemManager (the standard Linux modem service) | 🟡 **The phone sees both modem ports; a local fix passed five tests, but it is not yet built and installed through the SDK** |
+| Wi-Fi (the phone's own radio) | 🔧 **Still no radio appears; the current image has the driver built in but no separate driver file for the loader** |
+| Automatic OTA updates | ✅ **v0.14.5 OTA installed and booted; rollback, interruption safety and settings retention remain untested** |
 
-**The headline:** the flashable ROM now **installs cleanly from recovery and boots** — that is the
-validated baseline. The modem's data connection is still blocked, and we now know *exactly* why: the
-modem's data hardware uses an unusual driver name, so the standard Linux software skips a required setup
-step — and the fix is a one-line kernel change (now written) that makes it recognise our hardware. Separately, even the
-modem's *registration* now needs attention — it finds signal but can't finish connecting to the network.
+**The headline:** the phone is now running the expected **v0.14.5** image after a successful OTA. The
+modem is online and registered, but it still has no working mobile-internet path. Wi-Fi still has no
+visible radio. The update itself booted successfully; interruption recovery, rollback and settings
+retention still need separate tests.
 
 ---
 
-## 🆕 Latest update (Nov 30, newest) — the modem software itself is now fixed and built into the ROM
+## 🆕 Latest update (Dec 1) — OTA booted; modem registered, data and Wi-Fi still blocked
 
-**The short version:** the last software blocker for mobile data is now **fixed at the source and built
-into the ROM**. We patched the standard Linux modem software (ModemManager) so it recognises the phone's
-unusual data hardware and configures it the right way. A new ROM (**v0.14.0**) with this patched software
-is being built right now.
+- **Update:** the phone completed the v0.14.5 over-the-air update and booted the expected image. This
+  proves installation and boot for this update, not safe recovery from power loss or a failed update.
+- **Modem:** the system sees both the modem's control and data sides. The modem is online, registered
+  on its home network, has signal quality 70, and reports its packet service attached. It still has no
+  cellular internet address or default route, so real mobile data is **not working**.
+- **Why data is still blocked:** the data network device is present as a software-created interface,
+  but it is not connected to the underlying platform device in the way the connection manager needs.
+  A local modem-software fix has passed five tests, but it has not yet been built and installed through
+  the SDK, and it cannot by itself repair that missing low-level connection. A manual sequence once
+  reached a ready SIM application, but we do not yet know which step mattered or whether a cold boot
+  repeats it automatically.
+- **Wi-Fi:** no radio appears yet. The current image contains the Wi-Fi driver inside the kernel, but
+  does not contain the separate driver file that the startup loader looks for; the loader records this
+  as a failure. The normal router Wi-Fi web-interface files are present, so this is not a missing web
+  page. The modem-to-Wi-Fi service connection is visible, but that alone is not proof that firmware is
+  ready or that the radio can recover.
+
+### Code changes included in this status
+
+- **Wi-Fi startup:** the loader no longer removes a successfully loaded driver just because the
+  radio takes longer to appear. It waits and reports a failure honestly if detection times out.
+  Newly discovered radios stay **disabled** until you choose a network name, security and country
+  in the normal router web interface (LuCI). Existing Wi-Fi settings are kept; no open hotspot is
+  created automatically.
+- **SIM activation:** the helper was sending incorrectly formatted messages and misreading the
+  replies. Both are corrected. The old “error 12288” report was a decoding mistake: the reply
+  actually meant “invalid argument” (error 48), **not a vendor lock**. This does not yet prove the
+  SIM activates or the modem registers, and the helper's saved SIM identity still needs checking
+  against the card in the phone.
+- **Updates:** the bundled updater now passes update details in the format its installer expects
+  and reads the package header using tools included in the ROM. The release process also publishes
+  from the requested build instead of waiting for a second build that would never start. These code
+  paths passed offline checks; the successful v0.14.5 phone update is the separate live result above.
+
+**What passed:** 14 Wi-Fi checks, 8 SIM-helper checks, 12 upgrade/release checks, 12 image-assembly
+checks, the existing updater test, and five local ModemManager patch tests. The first groups run on a
+computer with test files and simulated hardware; the OTA boot and modem summary above are live-phone
+observations. None of these proves working Wi-Fi, mobile traffic, or recovery after an interrupted
+update.
+
+**Limits remain:** install a new baseline through recovery first. Updates are only for the same
+baseline, and are not proven safe against power loss. The normal LuCI firmware-upload page is not a
+supported installer for this phone's custom update package.
+
+---
+
+## Earlier updates
+
+These dated entries preserve the project's history, not the phone's current state. References to
+builds running or the phone being offline describe those earlier sessions. The latest update and
+status table above take precedence over earlier diagnoses and predictions.
+
+## 🆕 Previous update (Nov 30) — patched modem software built; phone test still needed
+
+**The short version:** a modem-software fix was built as a package and added to the ROM recipe.
+It selects the data-hardware setting that had worked in a manual phone test. At the time of this
+update, a new ROM (**v0.14.0**) was building; that was not proof of a working mobile-data connection.
 
 **What changed:**
 - We found the *exact* line of code responsible. The modem software has a list of known data-hardware
   types, and the phone's data hardware ("rmnet_ipa") wasn't on it — so the software picked the wrong
   setting, and the modem rejected every attempt to set up the data link (the "error 48" we kept hitting).
 - We patched it to pick the **correct setting** (the same one we proved works by hand on the live phone).
-  This is now a proper, permanent fix built into the software — not just the boot-time workaround we used
-  before. Both are now in place, so the fix works even if one path is skipped.
+  The patched package and the boot-time workaround provide two setup paths. Their presence does
+  not prove the complete connection works on the phone.
 - Getting it built took fixing **three separate build-system bugs** along the way (a runner that broke the
   build tools, a broken library recipe, and a patch format the build didn't like). All resolved.
 
-**What's next:** once the v0.14.0 ROM finishes building, it gets flashed to the phone and we test whether
-the modem finally completes its data setup and gets an IP address. That's the moment we find out if mobile
-data works end-to-end.
+**What remained:** test the assembled ROM on the phone, including registration, an internet address
+and real traffic. No end-to-end mobile-data result was recorded in this update.
 
 ---
 
-## 🆕 Previous update (Nov 29) — data port now joins the modem; one small kernel change is the fix
+## 🆕 Previous update (Nov 29) — data port joins the modem; missing setup step identified
 
 **The short version:** the data half of the modem now has a proper name and joins the modem (a kernel
-fix already built and running on the phone). The one thing still stopping internet is a **setup step the
-modem software skips** for our data hardware — and the fix is a **one-line kernel change**, already
-written and pushed, that needs a build + flash to verify.
+fix already built and running on the phone). Testing also identified a **setup step the modem software
+skips** for our data hardware. Completing that step alone did not prove internet access.
 
 **What we proved on the live phone:**
 - The modem now builds with **both halves** — control and data — together. The old "can't find the data
@@ -68,35 +118,36 @@ written and pushed, that needs a build + flash to verify.
 - **We proved it directly:** running that "open the path" step by hand first makes the very next step
   succeed cleanly. So we know exactly what's missing.
 
-**The fix (written, needs a build + flash):** rename our data hardware's driver to a **name the modem
-software already recognises**. That's a **one-line change in the phone's kernel** — it makes the modem
-software run its own built-in "open the path" step for us, with no changes to the modem software itself.
-This is smaller than it first looked: we thought it needed rebuilding the modem software, but the
-one-line kernel rename reaches the same result. It's on a review branch awaiting a build.
-
-**Is it safe?** Yes — it's one name change in the kernel, fully reversible, and it only affects how the
-modem software recognises the data hardware.
+**Correction to the original plan:** a kernel driver rename was proposed, but it is not the current
+required fix. The later boot-time helper and patched modem-software package address the setup path
+without relying on that rename. They still need an end-to-end phone test.
 
 ---
 
-## 🆕 Latest update (Nov 28, newest) — we found the *real* wall, and wrote the tool to break through it
+## 🆕 Previous update (Nov 28, newest) — we found the *real* wall, and wrote the tool to break through it
 
 **The short version:** the phone gets signal, the SIM is detected — but it never actually *registers* on the network. That registration step turns out to be the real thing stopping any internet connection (no registration = no data, no matter what else works).
 
-**What we proved (by trying everything on the live phone):**
-- A SIM power-cycle doesn't wake up the SIM's "provisioning" brain.
-- The built-in command-line tool *can't* send the one instruction that wakes it up — it trips over its own buggy extra step every time, and there's no option to skip that step.
-- So the fix has to be a tiny custom program that sends that one instruction directly.
+**What was observed, and what we corrected later:**
+- Resetting the SIM did not complete activation in the reported phone tests.
+- We originally blamed an extra shutdown step in the standard tool. Source inspection later showed
+  that step is not part of its activation command, so that explanation was wrong.
+- A custom activation helper was built, but its message-format and reply-decoding bugs were only
+  corrected in the latest update. We have not proved it resolves registration.
 
-**What we built:** `wayne-uim-activate` — a small, self-contained helper that sends exactly that one "wake up the SIM" instruction to the modem. We **built it into a working phone program** (a static AArch64 binary — it has zero external dependencies, so it drops straight into our system, the same way our other modem tools do). This is the same build-and-verify level as the tools that already work.
+**What we built then:** a small, self-contained SIM activation helper that can be included in the
+phone's system without extra libraries. Building it did not prove the modem accepted its message.
 
-**Where it stands:** the tool is **built end-to-end and fully wired into the system** — it now has its own startup script, gets built automatically as part of the ROM, and is set to run at the right moment during boot (after the modem is up, before the rest). It's all up as **[PR #8](https://github.com/DevHamid/wayne-openwrt/pull/8)** for review. The one thing left is to **build a test ROM and flash it on the phone** — then we check whether the SIM wakes up and the phone finally registers. If it does, that unlocks the whole "pocket modem" goal.
+**Where it stood then:** the original helper and its startup integration were prepared in
+[PR #8](https://github.com/DevHamid/wayne-openwrt/pull/8). Its corrected message handling is now
+merged, but successful SIM activation and registration still need a phone test.
 
-**Is it safe?** Yes — it's a small add-on program that only *adds* the missing instruction. It doesn't touch the kernel or the phone's system, and it's easy to leave out. Worst case, nothing changes.
+**What it changes:** this helper asks the modem to change SIM activation state; it is not a read-only
+check. It does not replace the kernel or modem firmware. Its real effect still needs testing.
 
 ---
 
-## 🆕 Latest update (Nov 28, later) — the ROM installs cleanly, and we know exactly what's blocking the modem
+## 🆕 Previous update (Nov 28, later) — the ROM installs cleanly, and we know exactly what's blocking the modem
 
 **The good news first: the flashable image now installs the right way and boots.** We put it on the
 phone through its recovery mode (the same way you'd install a custom system on any old Android phone)
@@ -136,7 +187,7 @@ registration problem is **reproduced and measured** but **not yet solved**.
 
 ---
 
-## 🆕 Latest update (Nov 28) — we found and fixed the thing blocking the LTE data connection
+## 🆕 Previous update (Nov 28) — we found and fixed the thing blocking the LTE data connection
 
 **Where we are:** the phone's modem already boots, stays stable, and registers on the cellular network.
 The one thing left before it works as a real pocket modem is the **LTE data connection** — the link that
@@ -166,7 +217,7 @@ either way.
 
 ---
 
-## 🆕 Latest update (Nov 27, latest) — the modem's diagnostic-drain service is now actually running
+## 🆕 Previous update (Nov 27, latest) — the modem's diagnostic-drain service is now actually running
 
 The modem-crash fix had one loose end. We'd written a small service (`wayne-diagd`) whose whole job is
 to keep the modem's diagnostic stream drained so the modem never chokes on it — but when we checked
@@ -190,7 +241,7 @@ zero crash or starvation events** — the failure mode that used to appear withi
 ---
 
 
-## 🆕 Latest update (Nov 27, later #2) — two root causes found
+## 🆕 Previous update (Nov 27, later #2) — two root causes found
 
 We probed the phone again while it was running (it stayed up 14+ minutes this time). Two clear findings:
 
@@ -210,7 +261,7 @@ has no adb — one of our automated checks mistakenly thought the phone was offl
 
 ---
 
-## 🆕 Latest update (Nov 27, later) — the boot/reconnect bug is FIXED
+## 🆕 Previous update (Nov 27, later) — the boot/reconnect bug is FIXED
 
 **We broke through the biggest day-to-day blocker.** Every time we flashed a new build, the phone
 would come back up but the USB connection would be dead — no SSH, no serial console, and we'd have to
@@ -235,14 +286,14 @@ faster and safer.
 
 ---
 
-## 🆕 Latest update (Nov 27, earlier) — device in recovery, bootloop/USB picocom/SSH pending, WLAN module pending
+## 🆕 Previous update (Nov 27, earlier) — device in recovery, bootloop/USB picocom/SSH pending, WLAN module pending
 
 - **Phone in OrangeFox recovery** — device was wedged after the last flash; no booted OpenWrt system. SSH/picocom unavailable. User must re-seat USB cable and, if screen dark, hold Power to restart into recovery.
 - **Bootloop / USB picocom / SSH issue FIXED** — root cause: /init ran gadget builder in background subshell; switch_root killed incomplete build. Fix (commit 8b2db33): run usb_gadget_up foreground so builder completes before switch_root. CI build 45970126301 in progress.
 - **WLAN status:** qcacld built into vmlinux (=y) on the locked v2 baseline; wlan.ko never loads due to duplicate symbol "__qdf_defer_func". The corrected kernel `debug/wayne-wlan-sfr-v2` (CONFIG_QCA_CLD_WLAN=m) is ready in CI run 45796829337 but not yet flashed. Wi-Fi pending that flash + modem data-call unblock (t_7236fbfd).
 - **Modem:** Registered (CS=PS=serving), SIM readable. ModemManager in ROM, LuCI page present. Data-call blocked by MM `qcom-soc` plugin: `Failed to find a net port in the QMI modem` — no IPA netdev support, rmnet_ipa0 has no parent QMI device. Next: patch plugin or replicate DPM open from tools/wayne-data.c.
 - **Progress:** Build 45885729188 green; release m9-2410-complete-87ef463 published; device in recovery awaiting user re-plug. Board review complete: t_31b6f242 (bootloop investigation, priority 40, ready), t_922f2215 (wifi module registration, ready), t_7236fbfd (modem data call, blocked on IPA netdev), t_ab8e0a26 + t_8d35d152 (WebUI, gated on modem data).
-## 🆕 Latest update (Nov 26) — why Wi-Fi still refuses, and the real fix
+## 🆕 Previous update (Nov 26) — why Wi-Fi still refuses, and the real fix
 
 **Status: corrected CI build completed.** Build `45885729188` finished successfully, using
 `kernel_ref=debug/wayne-wlan-sfr-v2` (tip `f997eb3`). All artifacts built: wayne-openwrt-2410,
@@ -266,8 +317,9 @@ announced, and every stage of the handshake completes cleanly. Nothing in the ra
 The actual cause is a build mistake, and a simple one:
 
 - The Wi-Fi driver was compiled **into** the kernel instead of being built as a separate loadable
-  piece. So it starts about **half a second after boot** — long before the modem wakes up at ~51 s —
-  asks for hardware that is not there yet, gives up, and never tries again.
+  piece. It started about **half a second after boot**, long before the modem appeared at ~51 s.
+  The earlier conclusion that this meant it could never try again was too strong: the driver can
+  remain registered while it waits for the radio firmware. The latest loader fix preserves that wait.
 - The separate driver file shipped in the ROM is then refused by the kernel, because the kernel
   already contains an identical copy of it. Two copies of the same driver cannot coexist.
 
@@ -280,7 +332,7 @@ is ordinary engineering.
 
 ---
 
-## 🆕 Latest update (late Nov 24, #2)
+## 🆕 Previous update (late Nov 24, #2)
 
 - The corrected ROM is **built, verified and published** (release
   `m9-2410-modemmanager-48e7bbc`, build 45505540500): ModemManager + modem web page +
@@ -293,7 +345,7 @@ is ordinary engineering.
   only a power cycle/recovery brings it back). The user has been pinged; the moment it's back,
   the verified installer runs automatically from the bridge.
 
-## 🆕 Latest update (late Nov 24)
+## 🆕 Previous update (late Nov 24)
 
 - The modem software suite (**ModemManager** + a modem page in the router web UI) is **built into
   the ROM** and published as a release.
@@ -323,17 +375,16 @@ is ordinary engineering.
 
 ## 🔜 What's next
 
-1. **Get the modem to finish registering** — it finds a cell signal but stays stuck "searching" and
-   the SIM never finishes activating. This is now the **first gate**: nothing else on the modem works
-   until it actually connects to the network.
-2. **Unblock the LTE data connection (kernel fix + rebuilt image)** — set the modem's data port up
-   properly at the low-level kernel layer so the standard software stops refusing it, then rebuild and
-   reflash. Once registered, this is what turns the phone into a real hotspot.
-3. **Get Wi-Fi up** — flash the corrected kernel so the Wi-Fi driver loads at the right time and a
-   Wi-Fi interface appears.
-4. **Add the dashboard** — a page to see signal, data usage and control the link, once there is a
-   working connection behind it.
-5. **Polish**: kernel tuning, and the automatic update pipeline (kept to same-baseline updates only).
+1. **Fix the modem data path** — make the low-level data interface connect to its platform device,
+   build and install the local modem-software patch through the SDK, then repeat a cold boot.
+2. **Prove mobile internet** — obtain a cellular address and default route, then pass real traffic.
+   Registration and packet attachment are not enough.
+3. **Fix and test Wi-Fi startup** — resolve the built-in-versus-separate-driver mismatch, then verify
+   firmware readiness, radio detection, a secured network in LuCI, and a client connection.
+4. **Confirm SIM readiness automatically** — isolate the manual modem setup steps and verify that a
+   cold boot reaches the ready state without hand intervention.
+5. **Test the updater's safety limits** — same-baseline reboot, rollback, interruption recovery and
+   settings retention. Recovery remains the first-install path.
 
 ---
 

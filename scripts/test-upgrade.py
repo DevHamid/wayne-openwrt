@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Offline upgrade contracts; all device entrypoints are fixture-isolated."""
+import hashlib
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+BASE = Path(__file__).resolve().parents[1]
+
+
+class ContainerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.boot = self.root / 'boot.img'
+        self.rootfs = self.root / 'rootfs.tar.gz'
+        self.image = self.root / 'update.bin'
+        self.boot.write_bytes(b'ANDROID!fixture-boot')
+        self.rootfs.write_bytes(b'fixture-rootfs')
+        subprocess.run([sys.executable, str(BASE / 'scripts/make-sysupgrade-bin.py'),
+                        str(self.boot), str(self.rootfs), str(self.image)],
+                       check=True, capture_output=True)
+
+    def run_wrapper(self):
+        # Use the host's real byte decoder via a BusyBox dispatcher fixture.
+        # Deliberately omit standalone od: production only bundles busybox-static.
+        tools = self.root / 'tools'
+        tools.mkdir()
+        (tools / 'od').write_text('#!/bin/sh\nexit 127\n')
+        (tools / 'od').chmod(0o755)
+        bb = self.root / 'busybox-static'
+        bb.write_text('#!/bin/sh\nexec /usr/bin/"$@"\n')
+        bb.chmod(0o755)
+        ota = self.root / 'ota'
+        ota.write_text('''#!/bin/sh
+set -eu
+cp "$1" "$CAPTURE"
+for key in version boot_url rootfs_url boot_sha256 rootfs_sha256; do
+    grep -q "^$key=." "$1" || exit 40
+done
+for part in boot rootfs; do
+    url=$(sed -n "s/^${part}_url=//p" "$1")
+    sha=$(sed -n "s/^${part}_sha256=//p" "$1")
+    test "$(sha256sum "${url#file://}" | cut -d' ' -f1)" = "$sha"
+done
+exit "${OTA_STATUS:-0}"
+''')
+        ota.chmod(0o755)
+        source = (BASE / 'overlay-openwrt/usr/lib/wayne/wayne-sysupgrade').read_text()
+        source = source.replace('/usr/sbin/wayne-ota', str(ota))
+        busybox = os.environ.get('BB_HOST', str(bb))
+        source = source.replace('/bin/busybox-static', busybox)
+        source = source.replace('/tmp/wayne-sysupgrade.', str(self.root / 'extract.'))
+        wrapper = self.root / 'wrapper'
+        wrapper.write_text(source)
+        env = dict(os.environ, PATH=str(tools) + ':' + os.environ['PATH'],
+                   CAPTURE=str(self.root / 'MANIFEST'))
+        shell = [busybox, 'sh'] if 'BB_HOST' in os.environ else ['sh']
+        return subprocess.run(shell + [str(wrapper), str(self.image)], env=env,
+                              capture_output=True, text=True, timeout=10)
+
+    def test_unsupported_container_versions_never_reach_ota(self):
+        data = bytearray(self.image.read_bytes())
+        struct.pack_into('<I', data, 8, 2)
+        self.image.write_bytes(data)
+        result = self.run_wrapper()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('unsupported version', result.stderr)
+        self.assertFalse((self.root / 'MANIFEST').exists())
+
+    def test_trailing_data_never_reaches_ota(self):
+        self.image.write_bytes(self.image.read_bytes() + b'extra')
+        result = self.run_wrapper()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('length mismatch', result.stderr)
+        self.assertFalse((self.root / 'MANIFEST').exists())
+
+    def test_corrupt_payload_never_reaches_ota(self):
+        data = bytearray(self.image.read_bytes())
+        data[-1] ^= 1
+        self.image.write_bytes(data)
+        result = self.run_wrapper()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('SHA mismatch', result.stderr)
+        self.assertFalse((self.root / 'MANIFEST').exists())
+
+    def test_packer_roundtrip_hands_ota_key_value_manifest(self):
+        result = self.run_wrapper()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        manifest = (self.root / 'MANIFEST').read_text()
+        self.assertIn('boot_sha256=' + hashlib.sha256(self.boot.read_bytes()).hexdigest(), manifest)
+        self.assertEqual(list(self.root.glob('extract.*')), [], 'temporary payload leaked')
+
+
+class OtaTests(unittest.TestCase):
+    def test_backup_preserves_entire_old_boot_when_new_image_is_smaller(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old = root / 'boot'
+            original = b'old-image' * 262144
+            old.write_bytes(original)
+            (root / 'boot.img.new').write_bytes(b'ANDROID!smaller-new-image')
+            sysdir = root / 'sys' / 'boot'
+            sysdir.mkdir(parents=True)
+            (sysdir / 'size').write_text(str(len(original) // 512) + '\n')
+            source = (BASE / 'overlay-openwrt/usr/sbin/wayne-ota').read_text()
+            block = source[source.index('# Never ship'):source.index('log "writing new boot image"')]
+            block = block.replace('/sys/class/block/', str(root / 'sys') + '/')
+            result = subprocess.run(['sh', '-ec', 'log() { :; }; die() { exit 1; };\n' + block],
+                                    env=dict(os.environ, BOOT_DEV=str(old), OTA_DIR=str(root)),
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / 'boot.prev').stat().st_size, len(original), 'old boot backup truncated to NEW image length')
+            self.assertEqual((root / 'boot.prev').read_bytes(), original)
+
+    def test_missing_loader_is_rejected_before_boot_write(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tools = root / 'tools'
+            tools.mkdir()
+            for name, body in {'id': 'echo 0', 'df': "printf 'header\\nfixture 1 1 999999 1%% /\\n'",
+                               'sync': ':', 'reboot': 'exit 0'}.items():
+                p = tools / name
+                p.write_text('#!/bin/sh\n' + body + '\n')
+                p.chmod(0o755)
+            dev = root / 'dev'
+            dev.mkdir()
+            for number, name in ((1, 'boot'), (2, 'system')):
+                sysdir = root / 'sys' / f'mmcblk0p{number}'
+                sysdir.mkdir(parents=True)
+                (sysdir / 'uevent').write_text('PARTNAME=' + name + '\n')
+                (sysdir / 'size').write_text('4096\n')
+                (dev / sysdir.name).write_bytes(b'old-boot' * 1024)
+            boot = root / 'new.img'
+            boot.write_bytes(b'ANDROID!new-boot')
+            payload = root / 'payload'
+            (payload / 'sbin').mkdir(parents=True)
+            (payload / 'etc').mkdir()
+            (payload / 'sbin/init').write_text('#!/bin/sh\n')
+            (payload / 'etc/wayne-build.json').write_text('{}')
+            archive = root / 'rootfs.tar.gz'
+            with tarfile.open(archive, 'w:gz') as tf:
+                tf.add(payload, arcname='.')
+            manifest = root / 'MANIFEST'
+            manifest.write_text('version=test\nboot_url=' + str(boot) + '\nrootfs_url=' + str(archive) +
+                                '\nboot_sha256=' + hashlib.sha256(boot.read_bytes()).hexdigest() +
+                                '\nrootfs_sha256=' + hashlib.sha256(archive.read_bytes()).hexdigest() + '\n')
+            source = (BASE / 'overlay-openwrt/usr/sbin/wayne-ota').read_text()
+            source = source.replace('OTA_DIR=/wayne-ota', 'OTA_DIR=' + str(root / 'stage'))
+            source = source.replace('/sys/class/block/', str(root / 'sys') + '/')
+            source = source.replace("'/dev/%s", "'" + str(dev) + '/%s')
+            source = source.replace('[ -b "$BOOT_DEV" ]', '[ -f "$BOOT_DEV" ]')
+            script = root / 'ota.sh'
+            script.write_text(source)
+            original = (dev / 'mmcblk0p1').read_bytes()
+            result = subprocess.run(['sh', str(script), str(manifest)], capture_output=True,
+                                    text=True, timeout=10,
+                                    env=dict(os.environ, PATH=str(tools) + ':' + os.environ['PATH']))
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('missing ./lib/ld-musl-aarch64.so.1', result.stderr)
+            self.assertEqual((dev / 'mmcblk0p1').read_bytes(), original)
+
+
+class BootstrapOtaTests(unittest.TestCase):
+    def setUp(self):
+        # GitHub Actions /tmp is mounted noexec; wrapper scripts must live on a
+        # regular filesystem. Use a scratch dir under the repo instead.
+        self.temp = tempfile.TemporaryDirectory(dir=str(BASE))
+        self.addCleanup(self.temp.cleanup)
+
+    def run_block(self, root, flag, valid=False):
+        import tarfile
+        source = (BASE / 'overlay-system/init').read_text()
+        block = source[source.index('# --- 3b.'):source.index('[ -x "$MNT/sbin/init" ]')]
+        (root / 'ram').mkdir()
+        mnt = root / 'system'
+        (mnt / 'wayne-ota').mkdir(parents=True)
+        if valid:
+            payload = root / 'payload'
+            for name in ('sbin', 'etc', 'lib'):
+                (payload / name).mkdir(parents=True)
+            (payload / 'sbin/init').write_text('#!/bin/sh\n')
+            (payload / 'sbin/init').chmod(0o755)
+            (payload / 'etc/wayne-build.json').write_text('{}')
+            (payload / 'lib/ld-musl-aarch64.so.1').touch()
+            archive = mnt / 'wayne-ota/rootfs.tar.gz'
+            with tarfile.open(archive, 'w:gz') as tf:
+                tf.add(payload, arcname='.')
+            flag = 'version=test\nrootfs_sha256=' + hashlib.sha256(archive.read_bytes()).hexdigest() + '\n'
+        (mnt / 'wayne-ota/install.flag').write_text(flag)
+        tools = root / 'tools'
+        tools.mkdir()
+        (tools / 'sync').write_text('#!/bin/sh\nexit 127\n')
+        (tools / 'sync').chmod(0o755)
+        bb = root / 'busybox-static'
+        bb.write_text('#!/bin/sh\necho "$*" >> "$STATIC_CALLS"\ntest "$1" = sync\n')
+        bb.chmod(0o755)
+        block = block.replace('/bin/busybox-static', str(bb))
+        block = block.replace('/tmp/', str(root / 'ram') + '/')
+        block = block.replace('/dev/console', str(root / 'console'))
+        return subprocess.run(['sh', '-c', 'bootstrap_fatal() { echo "$*" >&2; exit 3; };\n' + block],
+                              env=dict(os.environ, MNT=str(mnt), STATIC_CALLS=str(root / 'sync-calls'),
+                                       PATH=str(tools) + ':' + os.environ['PATH']),
+                              capture_output=True, text=True, timeout=5)
+
+    def test_install_syncs_with_the_bundled_static_busybox(self):
+        root = Path(self.temp.name)
+        result = self.run_block(root, '', valid=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((root / 'sync-calls').exists(), 'bootstrap lacks a standalone sync applet')
+        self.assertEqual((root / 'sync-calls').read_text().splitlines(), ['sync', 'sync'])
+
+    def test_flag_values_are_not_executed_as_shell(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            marker = root / 'executed'
+            result = self.run_block(root, f'version=$(touch {marker})\nrootfs_sha256=x\n')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(marker.exists(), 'install.flag was executed as root shell code')
+
+
+class WorkflowTests(unittest.TestCase):
+    @staticmethod
+    def step(name):
+        source = (BASE / '.github/workflows/build-2410-split-rom.yml').read_text()
+        block = source.split('      - name: ' + name + '\n', 1)[1].split('\n      - ', 1)[0]
+        return '\n'.join(line[10:] for line in block.split('        run: |\n', 1)[1].splitlines()
+                         if line.startswith('          ') or not line.strip()) + '\n'
+
+    def test_dispatch_refuses_a_tag_owned_by_another_commit(self):
+        block = self.step('Tag release (dispatch with release_tag only)')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            git = root / 'git'
+            git.write_text('#!/bin/sh\ncase "$1" in\n'
+                           'check-ref-format) exit 0;;\n'
+                           'ls-remote) printf "%s\\trefs/tags/v9.9.9\\n" ' + 'b' * 40 + ';;\n'
+                           '*) echo "$*" >> "$MUTATIONS";;\nesac\n')
+            git.chmod(0o755)
+            result = subprocess.run(['bash', '-c', block], capture_output=True, text=True,
+                                    env=dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'],
+                                             RELEASE_TAG='v9.9.9', GITHUB_SHA='a' * 40,
+                                             MUTATIONS=str(root / 'mutations')), timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('points to another commit', result.stdout)
+            self.assertFalse((root / 'mutations').exists())
+
+    def test_missing_release_is_a_failed_attach_not_success(self):
+        block = self.step('Attach ROM to the release (tag push)')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name, body in {'gh': 'exit 1', 'sleep': ':', 'seq': 'echo 1'}.items():
+                command = root / name
+                command.write_text('#!/bin/sh\n' + body + '\n')
+                command.chmod(0o755)
+            result = subprocess.run(['bash', '-c', block], capture_output=True, text=True,
+                                    env=dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'],
+                                             GITHUB_REF_NAME='v9.9.9', GITHUB_REPOSITORY='owner/repo'), timeout=5)
+            self.assertNotEqual(result.returncode, 0, 'release attachment silently succeeded without uploading assets')
+
+    def test_dispatch_offline_does_not_inherit_branch_as_release_tag(self):
+        workflow = (BASE / '.github/workflows/build-2410-split-rom.yml').read_text()
+        self.assertNotIn('inputs.release_tag || github.ref_name', workflow)
+
+    def test_stable_dispatch_publishes_assets_without_token_push_fanout(self):
+        source = (BASE / '.github/workflows/build-2410-split-rom.yml').read_text()
+        # Stable dispatch must itself reach a publish command, rather than rely
+        # on a GITHUB_TOKEN tag push triggering docs/split-ROM (GitHub suppresses it).
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''", source)
+        self.assertIn('- name: Publish release (dispatch)', source)
+        block = self.step('Publish release (dispatch)')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            gh = root / 'gh'
+            gh.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n'
+                          'case "$1 $2" in "release view") exit 1;; esac\n')
+            gh.chmod(0o755)
+            git = root / 'git'
+            git.write_text('#!/bin/sh\ncase "$1" in describe) echo v0.1.0;; log) echo 2026-01-01;; esac\n')
+            git.chmod(0o755)
+            python = root / 'python3'
+            python.write_text('#!/bin/sh\ntouch "$RUNNER_TEMP/notes.md"\n')
+            python.chmod(0o755)
+            result = subprocess.run(['bash', '-c', block], capture_output=True, text=True,
+                                    env=dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'],
+                                             CALLS=str(root / 'calls'), RELEASE_TAG='v9.9.9',
+                                             GITHUB_SHA='a' * 40, GITHUB_REPOSITORY='owner/repo',
+                                             RUNNER_TEMP=str(root), LEGACY_MAP=''), timeout=5)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            calls = (root / 'calls').read_text()
+            self.assertIn('release create v9.9.9', calls)
+            self.assertIn('--target ' + 'a' * 40, calls)
+            self.assertIn('release upload v9.9.9', calls)
+            for asset in ('wayne-openwrt-rom.zip', 'rom-boot.img', 'MANIFEST', 'rootfs.tar.gz', 'wayne-sysupgrade.bin'):
+                self.assertIn(asset, calls)
+
+
+if __name__ == '__main__':
+    unittest.main()

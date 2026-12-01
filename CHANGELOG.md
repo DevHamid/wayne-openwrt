@@ -6,6 +6,36 @@ where each release also carries the built boot images as downloadable assets.
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## v0.14.5
+
+**2026-12-01** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.14.4...v0.14.5)
+
+### 🩹 Fixes
+
+- 🏷️ **init:** dispatch modem boot one-shots through rc.common ([`fe37892`](https://github.com/DevHamid/wayne-openwrt/commit/fe37892d2ac463e545b382ffa8682928797f643e))
+
+### 📖 Documentation
+
+- update README and PROGRESS for merged fixes ([`5be9f82`](https://github.com/DevHamid/wayne-openwrt/commit/5be9f82cf51bdd51a55ca0dde7c7b1681575e376))
+
+### ❤️ Contributors
+
+- shifu
+
+## v0.14.4
+
+**2026-12-01** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/nightly...v0.14.4)
+
+### 🩹 Fixes
+
+- ⬆️ **ota:** repair custom bundle handoff and release dispatch contracts ([`36633bf`](https://github.com/DevHamid/wayne-openwrt/commit/36633bf32c9744615063741fb90893c35684d2e9))
+- 📡 **modem:** encode and decode UIM TLVs with 16-bit lengths ([`77dc4c8`](https://github.com/DevHamid/wayne-openwrt/commit/77dc4c81963ecdc74be6af7df7ccc77edc3760bb))
+- 📶 **wifi:** retain async registration and safe native LuCI defaults ([`a101023`](https://github.com/DevHamid/wayne-openwrt/commit/a1010236e58f4685f135be47b2834608e9eeb15b))
+
+### ❤️ Contributors
+
+- shifu
+
 ## v0.14.1
 
 **2026-11-30** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.14.0...v0.14.1)

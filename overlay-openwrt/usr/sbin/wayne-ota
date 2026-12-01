@@ -78,7 +78,7 @@ GOT_ROOT=$(sha256sum "$OTA_DIR/rootfs.tar.gz.new" | cut -d' ' -f1)
 
 log "verifying rootfs archive contents"
 tar -tzf "$OTA_DIR/rootfs.tar.gz.new" > "$OTA_DIR/list.txt" 2>/dev/null || die "rootfs archive is not readable"
-for e in ./sbin/init ./etc/wayne-build.json; do
+for e in ./sbin/init ./etc/wayne-build.json ./lib/ld-musl-aarch64.so.1; do
     grep -Fxq "$e" "$OTA_DIR/list.txt" || die "rootfs archive missing $e"
 done
 rm -f "$OTA_DIR/list.txt"
@@ -89,8 +89,10 @@ BOOT_PART_BYTES=$(( $(cat "/sys/class/block/$(basename "$BOOT_DEV")/size") * 512
 [ "$BOOT_BYTES" -lt "$BOOT_PART_BYTES" ] || die "boot image ($BOOT_BYTES) does not fit partition ($BOOT_PART_BYTES)"
 
 log "backing up current boot to $OTA_DIR/boot.prev"
-dd if="$BOOT_DEV" of="$OTA_DIR/boot.prev" bs=1M count=$(( BOOT_BYTES / 1048576 + 1 )) 2>/dev/null || die "boot backup failed"
-[ "$(wc -c < "$OTA_DIR/boot.prev")" -ge "$BOOT_BYTES" ] || die "boot backup is short"
+# The previous boot may be larger than this update. Preserve the whole boot
+# partition, not a prefix sized from the NEW image, for an intact rollback.
+dd if="$BOOT_DEV" of="$OTA_DIR/boot.prev" bs=1M 2>/dev/null || die "boot backup failed"
+[ "$(wc -c < "$OTA_DIR/boot.prev")" -eq "$BOOT_PART_BYTES" ] || die "boot backup is short"
 
 log "writing new boot image"
 dd if="$OTA_DIR/boot.img.new" of="$BOOT_DEV" bs=1M conv=fsync 2>/dev/null || die "boot write failed"

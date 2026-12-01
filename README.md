@@ -6,6 +6,32 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
+## Latest update (2026-12-01) — v0.14.5 OTA verified; radio gates remain open
+
+**The v0.14.5 OTA completed and the phone is running the expected image.** This is a live-device result, not just an offline test: `/proc/version` reports the Dec 1 06:49:15 UTC kernel build, and `/etc/wayne-build.json` identifies run `46592876927` from repository revision `f9f25ed`. This verifies that this OTA installed and booted; it does **not** establish interruption safety, rollback behavior, or settings retention.
+
+### Current live radio state
+
+- **Modem control/registration:** ModemManager sees `qrtr0 (qmi)` and `rmnet_ipa0 (net)`. The modem is online, registered on the home network, signal quality 70, and packet service is attached. These are not proof of a data connection: there is **no cellular IPv4 address or default route**, so mobile internet is not working.
+- **Data-port kernel issue:** fresh sysfs inspection confirms `rmnet_ipa0` is still a virtual netdev with no `device`, `driver`, or device/driver link. A platform `rmnet_ipa` device and bound platform driver exist, but the netdev is not parented to them. The local ModemManager patch `34e225b` does not by itself resolve the observed missing netdev link. The running kernel has `CONFIG_IPA=y` and `CONFIG_IPA3` unset; no kernel fix has been completed. The local ModemManager patch is not evidence that cellular traffic works.
+- **Setup sequence:** manually taking DMS online, opening DPM, replaying the net-port event, and restarting ModemManager reached a ready SIM application in the earlier live test. The contribution of each step is not isolated, and cold-boot automatic readiness is unproven. Packet-service attached is not bearer/IP/traffic.
+- **Wi-Fi:** no PHY is registered, `iw dev` is empty, and no native wireless UCI radio is present. The `wlan` module is built into the kernel (`modules.builtin` lists `wlan.ko`); there is no loadable `wlan.ko` file, and `wlan-load.log` explicitly exits with `wlan.ko absent`. This establishes a loader/artifact mismatch for the current image, with a candidate fix in progress—not the final cause of missing PHY. ICNSS reports `QMI Server Connected` at 86.927 s, but there is no FW-ready marker. Firmware aliases, LuCI wireless files, RPC ACL, and mac80211 helper are present; this is not a missing-LuCI-package issue. Neither absent PHY nor absent FW-ready proves firmware is missing or that a built-in driver cannot recover.
+
+### Recent changes and verification boundaries
+
+- **OTA/release (`36633bf`):** the custom `WAYNEUP1` wrapper emits the `key=value` manifest expected by `wayne-ota`, decodes headers with bundled BusyBox `od`, validates container fields/length/hashes, and cleans up after the child returns. The release dispatch publishes from the requested build. The live v0.14.5 boot is verified as above; broader rollback/interruption guarantees are not.
+- **ModemManager (`34e225b`):** a local patch selects the embedded endpoint for QRTR. Five tests were rerun and passed, but there has been no SDK CI build/package install result for this patch. It cannot fix the live missing netdev parent by itself.
+- **UIM (`77dc4c8`):** TLVs use `{type:uint8, length:uint16 LE}`. `02 04 00 01 00 30 00` decodes to **InvalidArgument (48)**, not 12288; the earlier “vendor block” interpretation was a decoder error. The corrected helper's host tests do not prove provisioning or boot-time activation on the phone.
+- **Wi-Fi loader (`a101023`):** it retains successful asynchronous driver registration, waits boundedly for a PHY, uses native wireless configuration, and defaults newly detected radios to disabled. On this image, however, the service stops at the proven missing `wlan.ko` file. See [offline WLAN audit](docs/wifi-native-audit.md).
+
+**Offline regression results:** `python3 scripts/test-wifi.py -v` — 14 passed; `python3 tools/tests/test_uim_activate.py -v` — 8 passed; `python3 scripts/test-upgrade.py -v` — 12 passed; `python3 scripts/test-2410.py -v` — 12 passed; `sh scripts/test-ota.sh` — PASS. Parent reran five ModemManager patch tests successfully. These do not demonstrate cellular data, Wi-Fi operation, or OTA rollback.
+
+**Next:** resolve the built-in WLAN/loadable-file mismatch and investigate ICNSS firmware readiness without treating the QMI connection as FW-ready; fix the IPA netdev-parent relationship and build/test the MM patch in the SDK; then verify cold-boot SIM readiness, cellular IPv4/default route and real traffic, plus secured Wi-Fi client/AP operation. OTA interruption, rollback, and settings retention remain separate live tests. Native `/sbin/sysupgrade` and LuCI firmware upload are **not** Wayne-supported paths; `wayne-sysupgrade.bin` is a custom container, not a native sysupgrade image.
+
+## Historical updates — newer corrections above take precedence
+
+The entries below retain earlier observations and plans. Build-in-progress statements describe their dated sessions, not current build status. Earlier claims that a built-in WLAN driver can never be probed after FW-ready, or that UIM activation is already proven, are superseded by the source/offline findings above.
+
 ## Patched ModemManager 1.22.0-r21 — the MM userspace fix is now a built .ipk (2026-11-30)
 
 **The MM C-level fix is DONE and shipped as a patched package**, complementing the `wayne-dpm-open` init script above. Built in CI ([wayne-opkg-feed](https://github.com/DevHamid/wayne-opkg-feed), `build-modemmanager.yml`) → `modemmanager_1.22.0-r21_aarch64_generic.ipk`, wired into the feed index so the ROM assembles with it.
@@ -84,25 +110,25 @@ MM is built `-Dudev=false` but **parses udev rules itself**, so this makes MM ta
 
 **Note:** ramoops/pstore **is** wired in the CI kernel (`ramoops: attached 0x400000@0xa0000000`), so the next panic/reboot will leave a readable trace in `/sys/fs/pstore` — this is the tool to catch the OTA-bootloop and the intermittent post-boot instability.
 
-## Registration gate — ROOT CAUSE CLOSED, fix = `wayne-uim-activate` daemon (2026-11-28, PR #8)
+## Registration gate — historical UIM helper plan (2026-11-28, corrected 2026-12-01)
 
 Registration — not the net-port — is now the **true gate** on any data connection: a bearer can't exist until the modem registers, and it can't register while the UIM is uninitialized.
 
-**Cause chain (closed 2026-11-28, established by exhaustive live qmicli testing on device):**
+**Earlier device observations (not proof that the activation helper resolves registration):**
 - Radio power was `shutting-down` → **fixed** (now `online`, GSM signal present). SIM is detected.
 - The SIM USIM application reaches `detected` but the **UIM provisioning state machine never initializes**: `uim-get-card-status` → `Primary GW: session doesn't exist`; `nas-get-home-network` → `UimUninitialized (37)`; `nas-get-serving-system` → `not-registered-searching`.
-- **qmicli cannot send the fix.** `--uim-change-provisioning-session` always fails on its own bundled SIM power-off (`Internal`), even if you pre-power-off the SIM yourself; no `--help-uim` flag skips it (qmicli 1.34.0). `--uim-reset` and a full SIM power cycle do **not** initialize the UIM.
-- → The **only** thing that initializes the UIM is the raw QMI UIM **Change Provisioning Session (`0x0038`)** sent *without* qmicli's broken power-off. On Android this is RIL `CHANGE_UICC_SUBSCRIPTION` → `UIM.ChangeProvisioningSession`.
+- **Correction:** upstream qmicli 1.34.0 sends Change Provisioning Session directly; there is no SIM power-off preamble in that path. The earlier attribution of the failure to a bundled power-off was wrong. The reported reset/power-cycle attempts did not establish a provisioning session.
+- **Candidate activation path:** raw QMI UIM **Change Provisioning Session (`0x0038`)**. Sending this message changes provisioning state; successful activation and subsequent registration remain unverified with the corrected helper.
 
-**Fix: `tools/wayne-uim-activate.c` (PR #8, branch `feat/uim-activate-daemon`).** A **static musl aarch64** daemon built on **raw `libqrtr`** (the same static, glib-free, zero-runtime-dep approach as `rmtfs`/`wayne-diagd`) that sends `0x0038` over QRTR: `qmi_header{msg_id=0x0038}` + TLV `0x01` = `{session_type=0x00 primary-gw, activate=0x01}` + TLV `0x10` = `{slot=1, aid_len=0}`. Wire format sourced from the authoritative qmi-go `buildChangeProvisioningSessionTLVs`. Chosen over a libqmi-glib build because ImmortalWrt is **musl** and the repo builds **static, no-buildroot** (glib static is impractical).
+**Helper: `tools/wayne-uim-activate.c` (originally PR #8).** A **static musl aarch64** helper using raw `libqrtr`, sending `0x0038` over QRTR. The corrected wire format follows libqmi 1.34.0: each TLV has a uint8 type and uint16 little-endian length; TLV `0x01` is `{session_type=0x00 primary-gw, activate=0x01}`, and TLV `0x10` is `{slot=1, aid_len, aid bytes}`. The AID is currently hard-coded from a historical card, not dynamically verified for the inserted SIM. Host tests validate encoding/decoding, not modem acceptance.
 
-**Validation:** compiles clean (`-Wall -Wextra`) and **links** against real libqrtr; the full **aarch64 musl static build** (`scripts/build-uim-activate.sh`, same toolchain recipe as `build-rmtfs.sh`) produces a confirmed **STATIC AArch64** binary (no shared libs, no interpreter) — built end-to-end locally, exit 0.
+**Historical build evidence (before the TLV correction):** the original helper compiled and linked as a static AArch64 binary. This is not a new ARM64 build result for the corrected helper; current verification is the host wire-format regression suite listed above.
 
 **ROM integration wired (mirrors `wayne-diagd`):** `scripts/build-uim-activate.sh` (+ a CI step in `build-2410-split-rom.yml` that builds it before assemble); one-shot init `etc/init.d/wayne-uim-activate` at `START=98` (after modem-boot S97, before wayne-wlan S99); `assemble-2410.py` stages the binary (optional) + init + `S98` rc.d.
 
-**Remaining: device test only.** Push a `v*` tag → ROM builds with the daemon → **OrangeFox flash** → verify `uim-get-card-status` (Primary GW leaves "session doesn't exist") / `nas-get-home-network` (clears `UimUninitialized`) / `nas-get-serving-system` (registration progresses). Risk low/reversible — a userspace helper that only *adds* the missing activation message.
+**Remaining:** build an image with the corrected helper, confirm the inserted SIM's AID, then verify on-device `uim-get-card-status` (Primary GW leaves "session doesn't exist"), `nas-get-home-network` (clears `UimUninitialized`), and `nas-get-serving-system` (registration progresses). No new build, flash, or device result is claimed here.
 
-Risk: **low / reversible** — a userspace daemon that only *adds* the one missing activation message. Not a kernel or vendor change. Not yet run on device.
+**Safety boundary:** this is a provisioning-state mutation, not a read-only diagnostic. It does not patch the kernel or modem firmware, but its effect on activation/registration still needs a device test.
 
 > Supersedes the eudev idea: installing eudev live was moot (no internet to `opkg install`, and root-causing shows MM's exclusion is daemon/kernel-side, not a udev-tagging problem).
 
@@ -275,8 +301,9 @@ t_7236fbfd (net-port) and t_9e47eef9 (registration gate).
   `[0.500577] wlan_hdd_state wlan major(502) initialized`, then
   `[123.637215] wlan: exports duplicate symbol __qdf_defer_func (owned by kernel)` on all 3 attempts.
   `grep -w __qdf_defer_func /proc/kallsyms` returns `T` **with no module column** = vmlinux owns it. The
-  built-in driver also probed at 0.5 s, before the modem exists at 51 s, so its one-shot probe is lost and
-  cannot be re-run; the rootfs `wlan.ko` has matching vermagic but is rejected on the duplicate symbol.
+  built-in driver also started at 0.5 s, before the modem appeared at 51 s. That timing alone does not
+  prove a lost probe: ICNSS retains asynchronous registration for later FW-ready. The rootfs `wlan.ko`
+  has matching vermagic but is rejected on the duplicate symbol.
   `/sys/class/ieee80211/` and `iw dev` stay empty.
   **Cause is a branch offset, not a Kconfig edit:** `debug/wayne-icnss-handshake-v1` is `behind_by: 10`
   against `debug/wayne-wlan-sfr-v2` and carries `CONFIG_QCA_CLD_WLAN=y` (defconfig line 666); only sfr-v2
@@ -430,8 +457,8 @@ t_7236fbfd (net-port) and t_9e47eef9 (registration gate).
   dead-ends the WLAN bring-up silently (no PHY, no error). Second gap: `debug/wayne-wlan-sfr-v2` builds
   qcacld as a **module** (`CONFIG_QCA_CLD_WLAN=m`, commit `6f446442d "wayne: build qcacld as a module"`,
   plus the `qdf` initcall fixes a modular qcacld needs) precisely so it can load *after* the modem is
-  up — a built-in wlan driver would have run its one-shot probe at kernel init and could never be
-  re-probed. But nothing in the rootfs loaded `wlan.ko`.
+  up. **Correction:** built-in registration before FW-ready is not inherently unrecoverable; ICNSS
+  retains a callback for later probing. At the time of this entry nothing in the rootfs loaded `wlan.ko`.
   **Fix:** new `init.d/wayne-wlan` (START=99, after `modem-boot-trigger`@97) + `usr/lib/wayne/wlan-load.sh`
   wait for the modem PD and `ICNSS_FW_READY`, then `modprobe wlan` (retry on `-EPROBE_DEFER`, log to
   `/root/wlan-load.log`). `root/wifi-diag.sh` now prints the whole chain top-down
@@ -455,7 +482,7 @@ OrangeFox/TWRP recovery zip
 - **Current Wi-Fi evidence:** the vendor WLAN/ICNSS driver probes during kernel boot, but `/sys/class/ieee80211` is empty and no Wi-Fi PHY exists. The repeated `PR_CAPBSET_DROP(38)` error is real on this image (`cap_last_cap=37`), but the ujail deployment must be tested before using the userspace failure as a Wi-Fi conclusion.
 - **Split-ROM handoff: VERIFIED ON DEVICE.** The `9d06ed8` boot image mounted `PARTNAME=system` (`/dev/mmcblk0p61`), executed PID 1, and reached OpenWrt's procd; SSH came up at `192.168.1.1`. This closes the PID-1 portion of M8-S3.
 - **24.10 split ROM now built on request.** Baseline for the persistent ROM moves from 21.02.7 to ImmortalWrt 24.10.4 (armsr/armv8). `build-2410-split-rom.yml` reuses the device-proven kernel, assembles the 24.10.4 rootfs with `scripts/assemble-2410.py`, adds the persistent USB helper, stages modem/WLAN firmware, packs the corrected PID-1 bootstrap, and emits the same recovery-flashable `wayne-openwrt-rom.zip` layout (boot+system+installer). **Device-verified 2026-11-19:** the 24.10.4 ROM boots on Wayne (`r33602-e717d133ed6d`), SSH works on `192.168.1.1`, screen-off holds.
-- **In-system OTA (`wayne-ota`) added.** The running system downloads a signed-by-checksum boot image and rootfs archive, verifies both, backs up the current boot, writes `PARTNAME=boot`, stages the archive under `/wayne-ota`, and reboots. The bootstrap then verifies the archive in RAM, keeps rollback copies of the previous tree and boot image, swaps the system tree, and drops to a rescue shell if verification fails. Only `boot` and `system` are ever written. `scripts/test-ota.sh` covers the valid, checksum-mismatch, and incomplete-archive paths.
+- **In-system OTA (`wayne-ota`) added.** The running system downloads a boot image and rootfs archive, checks their SHA-256 integrity (not signatures or authenticated release metadata), backs up the current boot, writes `PARTNAME=boot`, stages the archive under `/wayne-ota`, and reboots. The bootstrap verifies the archive in RAM and attempts installation/rollback; the limitations in the OTA section below apply. Only `boot` and `system` are targeted. `scripts/test-ota.sh` covers the valid, checksum-mismatch, and incomplete-archive paths offline.
 - **Debug kernel lane.** `debug/icnss-verbose` branches off `adios-wayne` (which stays untouched) and enables `DEBUG_FS` + `ICNSS_DEBUG`; `build.yml` takes a `kernel_ref` input so instrumented kernels build without moving the stable branch.
 
 - **Screen guard false failure: fixed in source.** The guard runs and the panel turns off, but BusyBox `printf '0\n' > brightness` performs two writes; sysfs rejects the second, so the helper logged `brightness write failed` every 20 s even though brightness 0 applied. On-device: `printf '0'` failed 0/10, newline-only failed 10/10, `echo 0` failed 0/20. `screen.sh` now uses single-write `echo` for brightness and framebuffer blank. A regression test fails on the old form and passes on the fix.
@@ -656,14 +683,15 @@ wayne-ota /tmp/MANIFEST
 ```
 
 `wayne-ota` stages the update and reboots; the bootstrap installs it before the
-normal handoff. Guarantees and limits:
+normal handoff. Source/offline-tested behavior and limits (not live validation of these fixes):
 
 - Writes only `PARTNAME=boot` and `PARTNAME=system` (staging lives in `/wayne-ota` on system).
-- Verifies both SHA-256 hashes and the archive's required entries before touching anything.
-- Keeps `boot.prev` and a compressed copy of the current rootfs in RAM; if the new tree fails verification the old tree and boot image are restored and the bootstrap drops to a rescue shell.
-- A staged-but-unverified update leaves the old system intact; only a verified update is applied.
+- Verifies both SHA-256 hashes and the archive's required entries, including the musl loader, before writing boot. These checks establish integrity, not authenticity.
+- Backs up the complete old boot partition and keeps a compressed old-rootfs copy in RAM during bootstrap installation. Tree-verification failure attempts to restore both; extraction failure restores rootfs but not boot. Restore errors and target RAM capacity are not comprehensively validated.
+- Not atomic/A-B or power-loss safe: boot is written before the install flag is committed, and bootstrap removes the old system tree before extracting the replacement. Reboot, interruption recovery, rollback, and configuration retention still need live tests for the current changes.
 - `MANIFEST` is generated by `scripts/make-manifest.sh <version> <tag> <boot.img> <rootfs.tar.gz>`.
 - Offline install: the manifest argument also accepts `file:///path` or a bare absolute path, so a manifest + payload pushed over the USB link can be installed with no upstream network on the phone.
+- `wayne-sysupgrade.bin` is a custom `WAYNEUP1` bundle consumed only by `/usr/lib/wayne/wayne-sysupgrade`; it is not supported by native `/sbin/sysupgrade` or LuCI firmware upload. Do not use native sysupgrade's `-F` override with it.
 
 ### Prerequisites for OTA
 

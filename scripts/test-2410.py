@@ -155,6 +155,70 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn('usb_gadget_up', gadget)
 
 
+class ModemOneshotDispatchTests(unittest.TestCase):
+    def test_boot_and_start_execute_modem_oneshots(self):
+        import os
+        services = {
+            'wayne-dpm-open': ('dpm -d qrtr://0 --dpm-open-port=', 99),
+            'wayne-uim-activate': ('uim\n', 99),
+            'wayne-mm-netport': (
+                'net add rmnet_ipa0 /devices/virtual/net/rmnet_ipa0 net\n', 98),
+        }
+        for name, (expected, order) in services.items():
+            for action in ('boot', 'start'):
+                with self.subTest(service=name, action=action):
+                    with tempfile.TemporaryDirectory() as temp:
+                        root = Path(temp)
+                        calls = root / 'calls'
+                        calls.touch()
+                        for binary, body in {
+                            'qmicli': 'echo "dpm $*" >> "$FIXTURE/calls"',
+                            'uim': 'echo uim >> "$FIXTURE/calls"',
+                            'modemmanager': '[ "$1" = running ]',
+                            'net-hotplug': (
+                                'echo "net $ACTION $INTERFACE $DEVPATH $SUBSYSTEM" '
+                                '>> "$FIXTURE/calls"'),
+                        }.items():
+                            path = root / binary
+                            path.write_text('#!/bin/sh\n' + body + '\n')
+                            path.chmod(0o755)
+                        common = root / 'mm-common'
+                        common.write_text('mm_report_event() { :; }\n')
+                        source = (BASE / 'overlay-openwrt/etc/init.d' / name).read_text()
+                        source = source.replace(
+                            '/usr/share/ModemManager/modemmanager.common', str(common))
+                        source = source.replace('/etc/init.d/modemmanager',
+                                                str(root / 'modemmanager'))
+                        script = root / 'service.sh'
+                        script.write_text(source)
+                        # rc.common 24.10.4 defaults to no-op start/stop; boot
+                        # calls start. Do not invoke start_service directly: that
+                        # hid the missing USE_PROCD dispatch on cold boots.
+                        harness = '''
+start() { :; }
+stop() { :; }
+boot() { start "$@"; }
+. "$1"
+log() { :; }
+modem_online() { return 0; }
+wait_for_iface() { return 0; }
+mmcli() { echo /modem/0; }
+QMICLI="$FIXTURE/qmicli"
+UIM_ACTIVATE_BIN="$FIXTURE/uim"
+MM_NET_HOTPLUG="$FIXTURE/net-hotplug"
+"$2"
+'''
+                        result = subprocess.run(
+                            ['sh', '-c', harness, 'test', str(script), action],
+                            env=dict(os.environ, FIXTURE=str(root)),
+                            text=True, capture_output=True, timeout=5)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn(expected, calls.read_text())
+                        self.assertIn(f'\nSTART={order}\n', source)
+                        self.assertIn(f"('{name}', {order})",
+                                      (BASE / 'scripts/assemble-2410.py').read_text())
+
+
 class ModemServiceTests(unittest.TestCase):
     def test_existing_automount_image_layout_and_readonly_procd(self):
         with tempfile.TemporaryDirectory() as temp:
