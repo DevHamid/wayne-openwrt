@@ -6,6 +6,22 @@ where each release also carries the built boot images as downloadable assets.
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## v0.14.5
+
+**2026-12-01** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.14.4...v0.14.5)
+
+### 🩹 Fixes
+
+- 🏷️ **init:** dispatch modem boot one-shots through rc.common ([`fe37892`](https://github.com/DevHamid/wayne-openwrt/commit/fe37892d2ac463e545b382ffa8682928797f643e))
+
+### 📖 Documentation
+
+- update README and PROGRESS for merged fixes ([`5be9f82`](https://github.com/DevHamid/wayne-openwrt/commit/5be9f82cf51bdd51a55ca0dde7c7b1681575e376))
+
+### ❤️ Contributors
+
+- shifu
+
 ## v0.14.4
 
 **2026-12-01** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/nightly...v0.14.4)
