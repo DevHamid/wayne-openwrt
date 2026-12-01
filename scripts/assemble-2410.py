@@ -112,6 +112,22 @@ def package_fields(text):
             yield fields
 
 
+def disable_wifi_autostart(root):
+    """Keep native detection/LuCI, but require explicit radio enablement.
+
+    wifi-scripts' ieee80211 hotplug hook can run before wayne-wlan. Patch
+    the generator, not existing UCI configurations or only the late loader.
+    """
+    detector = root / 'lib/wifi/mac80211.uc'
+    text = detector.read_text()
+    enabled = "set ${s}.disabled='0'"
+    disabled = "set ${s}.disabled='1'"
+    if text.count(enabled) == 1 and disabled not in text:
+        detector.write_text(text.replace(enabled, disabled))
+    elif text.count(disabled) != 1 or enabled in text:
+        raise ValueError('Unknown native Wi-Fi default layout; refusing automatic AP enablement')
+
+
 def install_wifi(root):
     status = root / 'usr/lib/opkg/status'
     old = list(package_fields(status.read_text()))
@@ -159,6 +175,8 @@ def install_wifi(root):
 
     for name in requested:
         install(name)
+    # Native ieee80211 hotplug can detect a late PHY before the WLAN loader.
+    disable_wifi_autostart(root)
     # Drop metadata for the removed generic kernel modules: they cannot load
     # into the vendor kernel. This is an overlay assembly, not an opkg upgrade.
     keep = [p for p in old if p['Package'] != 'kernel' and not p['Package'].startswith('kmod-')]
