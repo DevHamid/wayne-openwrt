@@ -82,8 +82,9 @@ mount -t ext4 "$TARGET" "$MNT" 2>/dev/null || \
 OTA_FLAG="$MNT/wayne-ota/install.flag"
 if [ -f "$OTA_FLAG" ]; then
     echo "bootstrap: OTA staged update detected" > /dev/console
-    version=; rootfs_sha256=; boot_sha256=
-    . "$OTA_FLAG"
+    # install.flag is data written from a downloaded manifest, never shell code.
+    version=$(sed -n 's/^version=//p' "$OTA_FLAG" | head -n 1)
+    rootfs_sha256=$(sed -n 's/^rootfs_sha256=//p' "$OTA_FLAG" | head -n 1)
     [ -n "$rootfs_sha256" ] || bootstrap_fatal "OTA: flag has no rootfs_sha256"
     cp "$MNT/wayne-ota/rootfs.tar.gz" /tmp/rootfs.tar.gz || \
         bootstrap_fatal "OTA: cannot copy rootfs to RAM; old system left intact"
@@ -110,10 +111,10 @@ if [ -f "$OTA_FLAG" ]; then
         echo "bootstrap: OTA extraction failed, rolling back" > /dev/console
         rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
         tar -xzf /tmp/prev-rootfs.tar.gz -C "$MNT" 2>/dev/null
-        sync
+        /bin/busybox-static sync
         bootstrap_fatal "OTA extraction failed; previous system restored, reboot required"
     fi
-    sync
+    /bin/busybox-static sync
 
     if [ ! -x "$MNT/sbin/init" ] || [ ! -e "$MNT/lib/ld-musl-aarch64.so.1" ]; then
         echo "bootstrap: OTA verification failed, rolling back" > /dev/console
@@ -128,12 +129,12 @@ if [ -f "$OTA_FLAG" ]; then
             done
             [ -n "$BOOTDEV" ] && dd if=/tmp/boot.prev of="$BOOTDEV" bs=1M conv=fsync 2>/dev/null
         fi
-        sync
+        /bin/busybox-static sync
         bootstrap_fatal "OTA tree invalid; previous system and boot restored, reboot required"
     fi
 
     rm -rf "$MNT/wayne-ota" /tmp/rootfs.tar.gz /tmp/prev-rootfs.tar.gz /tmp/ota.list /tmp/boot.prev
-    sync
+    /bin/busybox-static sync
     echo "bootstrap: OTA $version installed" > /dev/console
 fi
 

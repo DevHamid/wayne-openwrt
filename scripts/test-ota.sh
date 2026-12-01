@@ -20,7 +20,10 @@ awk '/--- 3b\. Staged OTA install/{p=1} /^\[ -x "\$MNT\/sbin\/init" \]/{p=0} p' 
     overlay-system/init > "$WORK/ota-block.sh"
 [ -s "$WORK/ota-block.sh" ] || { echo "FAIL - could not extract OTA block"; exit 1; }
 # /dev/console is root-only on the build host; the block only logs to it.
-sed -i "s#/dev/console#$WORK/console.log#g" "$WORK/ota-block.sh"
+mkdir -p "$WORK/ram"
+sed -i -e "s#/tmp/#$WORK/ram/#g" \
+    -e "s#/dev/console#$WORK/console.log#g" \
+    -e 's#/bin/busybox-static sync#sync#g' "$WORK/ota-block.sh"
 
 make_rootfs() {   # $1 = dir, $2 = marker text
     mkdir -p "$1/sbin" "$1/etc" "$1/lib" "$1/usr/bin"
