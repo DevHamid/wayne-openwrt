@@ -40,9 +40,11 @@ jobs:
       # pushed tag name (refs/tags/vX -> vX) for the OTA manifest + release.
       SOURCE_RUN: ${{ inputs.source_run }}
       SOURCE_SHA: ${{ inputs.source_sha }}
-      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install archive tools
         run: |
@@ -134,6 +136,7 @@ jobs:
       - name: Test assembly helpers
         run: |
           python3 scripts/test-2410.py -v
+          python3 scripts/test-upgrade.py -v
           sh scripts/test-ota.sh
           sh scripts/test-usb-gadget-bringup.sh
 
@@ -343,71 +346,47 @@ jobs:
             echo "[$((i*15))s] release $TAG not created yet (docs.yml owns the body)…"
             sleep 15
           done
-          echo "::warning::release $TAG not found after ~10 min; ROM artifact is still available under this workflow run's artifacts."
-      # workflow_dispatch is NOT a tag push, so docs.yml's changelog job never
-      # runs and publishing here would put a plain hardcoded body on the release
-      # (the old softprops step, whose `$(git rev-parse ...)` never even expanded
-      # because softprops runs no shell). Instead of publishing, create and push
-      # the real tag: that push fans out into the SAME pipeline as a hand-pushed
-      # v* tag -- docs.yml renders the release notes, this workflow re-runs on the
-      # tag ref and attaches the assets. One release path, one body owner.
-      # Guard on the tag ALREADY existing so re-running this dispatch doesn't
-      # re-push a tag and spawn a second build.
+          echo "::error::release $TAG not found after ~10 min; ROM assets were not published (run artifact remains available)."
+          exit 1
+      # GITHUB_TOKEN tag pushes do not trigger other workflows. Dispatch owns
+      # its notes and asset upload directly; external tag pushes still use docs.yml.
       - name: Tag release (dispatch with release_tag only)
         if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="${{ inputs.release_tag }}"
-          # Guard on the RELEASE, not the tag: nightly.yml clears both the old
-          # `nightly` release and tag before dispatching, so on the first run
-          # neither exists. Keying off the tag (as an earlier draft did) was a
-          # bug — a stale tag with no release under it made this step skip and
-          # the rolling nightly never got created. Skip only when a release
-          # already published under this tag, meaning the pipeline already ran.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::warning::release $TAG already published; not retagging (pipeline already ran)"
-            exit 0
+          TAG="$RELEASE_TAG"
+          git check-ref-format "refs/tags/$TAG"
+          # Never attach this build to a pre-existing tag for a different SHA.
+          # Prefer the peeled SHA for annotated tags.
+          REMOTE_SHA=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" |
+            awk '/\^\{\}$/ {peeled=$1} {direct=$1} END {print peeled ? peeled : direct}')
+          if [ -n "$REMOTE_SHA" ]; then
+            [ "$REMOTE_SHA" = "$GITHUB_SHA" ] || { echo "::error::tag $TAG points to another commit"; exit 1; }
+          else
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
           fi
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f "$TAG" "$GITHUB_SHA"
-          git push origin "refs/tags/$TAG"
-          echo "pushed $TAG; docs.yml will publish the notes for a v* tag, or the rolling-nightly step publishes a non-v tag"
-      # NON-v TAG (rolling `nightly`): docs.yml's changelog job does NOT fire
-      # (it gates on refs/tags/v), so nobody else owns the release body. Publish
-      # it HERE, on the dispatch run itself -- a `nightly` tag does NOT match this
-      # workflow's `push.tags` trigger, so no second run fires and a tag-push hop
-      # can never complete the publish (that dead-end is why the first rollout
-      # produced a tag but no release). Render the SAME scoped/compare/contributor
-      # block docs.yml produces, range pinned to the last stable v* tag, so a
-      # nightly gets a real changelog instead of a plain placeholder. The `nightly`
-      # tag never prepends to CHANGELOG.md, keeping the stable CHANGELOG a
-      # stable-releases-only history.
-      - name: Publish rolling nightly (dispatch, non-v tag)
-        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == 'nightly'
+
+      - name: Publish release (dispatch)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           LEGACY_MAP: "2410=build,CI=ci,README=docs,ota=ota,check-pack=build,wlan=wifi,modem=modem,radio=radio,wifi=wifi,usb-gadget=usb,screen=screen,assembler=build,diag=build,scripts=build,tools=feat,assemble=build,netport=modem,init=modem,uim-activate=modem,dpm-open=modem,sysupgrade=ota,build=build"
         run: |
           set -euo pipefail
-          # TAG must come from the release_tag input, NOT $GITHUB_REF_NAME: on a
-          # workflow_dispatch against a branch, ref_name is the branch ("main"),
-          # which would cut a release under the branch name. inputs.release_tag is
-          # what nightly.yml passes ("nightly"), matching the tag this run pushed.
-          TAG="${{ inputs.release_tag }}"
-          BASE=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)
+          TAG="$RELEASE_TAG"
+          PRERELEASE=true
+          case "$TAG" in v[0-9]*) PRERELEASE=false ;; esac
+          BASE=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
           DATE=$(git log -1 --format=%ad --date=short)
           python3 .github/scripts/changelog_local.py \
             --git . --from "$BASE" --to HEAD --version "$TAG" --date "$DATE" \
             --repo "$GITHUB_REPOSITORY" --exclude chore,ci,test --legacy-map "$LEGACY_MAP" \
             --out "$RUNNER_TEMP/notes.md"
-          cat "$RUNNER_TEMP/notes.md"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --notes-file "$RUNNER_TEMP/notes.md"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease="$PRERELEASE" --notes-file "$RUNNER_TEMP/notes.md"
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease="$PRERELEASE" \
               --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \

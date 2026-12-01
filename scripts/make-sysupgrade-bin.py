@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a single-file sysupgrade image for wayne.
+"""Generate a custom WAYNEUP1 bundle (NOT native OpenWrt sysupgrade).
 
 Combines boot.img + rootfs.tar.gz into wayne-sysupgrade.bin with a magic
 header. The device-side wrapper (/usr/lib/wayne/wayne-sysupgrade) parses the
@@ -10,10 +10,11 @@ Format:
   Offset  8: Version (4 bytes LE, currently 1)
   Offset 12: Boot image size (4 bytes LE)
   Offset 16: Rootfs image size (4 bytes LE)
-  Offset 20: Boot image SHA256 (64 bytes hex)
-  Offset 84: Rootfs image SHA256 (64 bytes hex)
-  Offset 148: Boot image data (N bytes)
-  Offset 148+N: Rootfs image data (M bytes)
+  Offset 20: Reserved (4 bytes, zero)
+  Offset 24: Boot image SHA256 (64 bytes hex)
+  Offset 88: Rootfs image SHA256 (64 bytes hex)
+  Offset 152: Boot image data (N bytes)
+  Offset 152+N: Rootfs image data (M bytes)
 """
 import hashlib
 import struct
