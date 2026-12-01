@@ -12,6 +12,33 @@ MAX_ATTEMPTS=3
 say() { echo "$(date '+%H:%M:%S') $*"; }
 phy_present() { [ -n "$(ls /sys/class/ieee80211 2>/dev/null)" ]; }
 fw_ready() { dmesg 2>/dev/null | grep -qE 'WLAN FW is ready|stage=FW_READY'; }
+wlan_module_file() {
+    find /lib/modules -type f -name 'wlan.ko' -print -quit 2>/dev/null
+}
+wlan_builtin() {
+    for manifest in /lib/modules/*/modules.builtin; do
+        [ -f "$manifest" ] || continue
+        grep -qE '(^|/)wlan[.]ko$' "$manifest" && return 0
+    done
+    return 1
+}
+wlan_driver_state() {
+    # Built-in drivers have no loadable .ko. A module already registered in
+    # sysfs also needs no second modprobe; both states must wait for ICNSS.
+    if [ -d /sys/module/wlan ]; then
+        if wlan_builtin; then
+            echo builtin
+        else
+            echo registered
+        fi
+        return 0
+    fi
+    if [ -n "$(wlan_module_file)" ]; then
+        echo module
+        return 0
+    fi
+    return 1
+}
 modem_up() {
     for dir in /sys/bus/msm_subsys/devices/*; do
         [ "$(cat "$dir/name" 2>/dev/null)" = modem ] || continue
@@ -21,7 +48,7 @@ modem_up() {
 }
 modload() {
     modprobe wlan 2>&1 && return 0
-    ko=$(find /lib/modules -name 'wlan.ko' 2>/dev/null | head -1)
+    ko=$(wlan_module_file)
     [ -n "$ko" ] && insmod "$ko" 2>&1
 }
 wifi_devices() {
@@ -53,22 +80,21 @@ configure_wireless() {
 main() {
     say '=== wayne-wlan load start ==='
     if ! phy_present; then
-        if [ -d /sys/module/wlan ]; then
-            # Built-in qcacld and an already-loaded module both export this
-            # sysfs directory; neither requires wlan.ko or another modprobe.
-            say 'wlan driver already present (built-in or loaded)'
-        elif ! find /lib/modules -name 'wlan.ko' 2>/dev/null | grep -q .; then
-            say 'RESULT phy=none: wlan driver absent (no loaded/built-in driver or wlan.ko)'
+        driver=$(wlan_driver_state || true)
+        if [ -z "$driver" ]; then
+            say 'RESULT phy=none: WLAN driver is neither registered nor shipped as wlan.ko'
             return 1
-        else
-            i=0
-            while [ "$i" -lt "$WAIT_MODEM" ] && ! modem_up; do sleep 1; i=$((i+1)); done
-            say "modem_online_observed: $(modem_up && echo yes || echo no) (${i}s)"
-            j=0
-            while [ "$j" -lt "$WAIT_FW" ] && ! fw_ready; do sleep 1; j=$((j+1)); done
-            # dmesg is historical, not a current ICNSS-state API. Continue with
-            # registration even without the marker; ICNSS can probe on FW-ready.
-            say "icnss_fw_ready_marker_seen: $(fw_ready && echo yes || echo no) (${j}s)"
+        fi
+        say "wlan_driver_state: $driver"
+        i=0
+        while [ "$i" -lt "$WAIT_MODEM" ] && ! modem_up; do sleep 1; i=$((i+1)); done
+        say "modem_online_observed: $(modem_up && echo yes || echo no) (${i}s)"
+        j=0
+        while [ "$j" -lt "$WAIT_FW" ] && ! fw_ready; do sleep 1; j=$((j+1)); done
+        # dmesg is historical, not a current ICNSS-state API. Continue with
+        # registration even without the marker; ICNSS can probe on FW-ready.
+        say "icnss_fw_ready_marker_seen: $(fw_ready && echo yes || echo no) (${j}s)"
+        if [ "$driver" = module ]; then
             n=0
             while [ "$n" -lt "$MAX_ATTEMPTS" ]; do
                 say "modprobe wlan (attempt $((n+1)))"
@@ -80,6 +106,8 @@ main() {
                 say 'RESULT phy=none: module registration failed'
                 return 1
             fi
+        else
+            say 'WLAN driver already registered; no module insertion attempted'
         fi
         # Registration may succeed before FW-ready. Do not unregister the
         # callback merely because an asynchronous probe needs more time.

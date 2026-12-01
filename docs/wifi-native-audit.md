@@ -161,7 +161,47 @@ f77e315414f47a421c6020800a9f54d29f68971998b938243bd5f5f337549f50 WLANMDSP.MBN
 7cca2c8296e0c03cef96c57c2f4fd7c20cee4d6fcd1ff855d12f373ed687898d BDWLAN.B0A
 ```
 
-## Precise next read-only device diagnostics (not executed)
+## Remaining ICNSS/WLAN FW-ready gap (2026-12-01)
+
+The current saved live evidence narrows the blocker but does not identify its
+cause. The kernel has ICNSS and qcacld registered: `/sys/module/wlan` exists
+and `modules.builtin` contains `kernel/drivers/staging/qcacld-3.0/wlan.ko`,
+while `/sys/class/ieee80211` is empty. The boot log reaches service-locator
+`wlan_pd` notification/ACK and `icnss_qmi: QMI Server Connected: state: 0x980`
+at about 86.928 s, but contains no `WLAN FW is ready`, PHY, or probe-result
+line. Therefore the absence of `wlan.ko` is a loader classification bug, not
+evidence that the ICNSS QMI handshake completed or that BDF data is wrong.
+
+The pinned ICNSS source makes the next boundary precise. After QMI connection,
+`icnss_driver_event_server_arrive()` synchronously performs IND_REGISTER, MSA
+memory info, MSA_READY, CAP and hardware power-on. The later FW_READY indication
+posts an asynchronous FW_READY event; its worker sets `ICNSS_FW_READY` and calls
+the retained qcacld probe callback. A server-connected line alone proves none of
+those later transitions.
+
+### Smallest read-only live probe
+
+Run the bundled `/root/wifi-diag.sh` once in the same boot after `wlan_pd` is
+online, and retain its complete output with the timestamped dmesg tail. Its
+critical read-only evidence is:
+
+```sh
+cat /sys/kernel/debug/icnss/stats 2>/dev/null || true
+dmesg | grep -aiE 'icnss_qmi|Sending (indication register|MSA|capability)|MSA (Mem|ready)|Capability|Received (FW Ready|MSA Ready)|Processing event: (SERVER_ARRIVE|FW_READY)|Calling driver probe|Driver probe failed|WLAN FW is ready' | tail -80
+cat /sys/kernel/debug/icnss/fw_debug 2>/dev/null || true
+cat /sys/class/ieee80211/*/name 2>/dev/null || true
+iw phy 2>/dev/null || true
+```
+
+Interpret the result in this order: missing `stats` means only that debugfs or
+`CONFIG_ICNSS_DEBUG` is unavailable; nonzero IND_REGISTER/MSA/CAP error
+counters or a missing response identify the QMI stage; successful CAP with no
+FW_READY event leaves the remote FW_READY indication as the next unobserved
+transition; FW_READY with a failed probe identifies qcacld; and a processed
+probe with no PHY requires the qcacld probe/BDF request log. Do not change
+firmware aliases, DTS, GPIOs, or calibration until one of those observations
+selects that layer.
+
 
 The parent should collect these in one authorized observation window. Do not
 run the old wifi-diag script's suggested modprobe/rebuild actions. Its terminal
