@@ -12,23 +12,41 @@ This page is the plain-English progress report. The technical details live in th
 | OpenWrt boots on the phone | ✅ Working — **clean recovery flash validated** |
 | Remote access (SSH over the USB cable) | ✅ Working, reliable |
 | **Phone modem stays alive** (no more crash loop) | ✅ **Fixed and verified** |
-| **Modem registered on the cellular network** | 🟡 **Blocked — signal appears but stuck "searching"** |
-| **LTE data connection (internet over the modem)** | 🟡 **Not yet proven — software fixes still need an end-to-end phone test** |
+| **Modem registered on the cellular network** | ✅ **Working — online, registered at home, signal quality 70, packet service attached** |
+| **LTE data connection (internet over the modem)** | 🟡 **Blocked — no cellular address or default route, so internet traffic is not working** |
 | Full low-level modem control (QMI) from OpenWrt | ✅ Working |
 | Serial debug console over the same USB cable | ✅ Working |
-| ModemManager (the standard Linux modem service) | 🟡 **Patched package built previously; full data setup on the phone still unverified** |
-| Wi-Fi (the phone's own radio) | 🔧 **Startup and safe setup defaults corrected; not yet verified on the phone** |
-| Automatic OTA updates | 🟠 **Updater and release handoff corrected in offline tests; same-baseline restriction remains** |
+| ModemManager (the standard Linux modem service) | 🟡 **The phone sees both modem ports; a local fix passed five tests, but it is not yet built and installed through the SDK** |
+| Wi-Fi (the phone's own radio) | 🔧 **Still no radio appears; the current image has the driver built in but no separate driver file for the loader** |
+| Automatic OTA updates | ✅ **v0.14.5 OTA installed and booted; rollback, interruption safety and settings retention remain untested** |
 
-**The headline:** the flashable ROM now **installs cleanly from recovery and boots** — that is the
-validated baseline from earlier phone tests. Three more software fixes are now merged: Wi-Fi startup,
-the SIM activation helper, and the updater/release handoff. **These latest fixes have passed offline
-tests only — none has been verified on the live phone.** Network registration, mobile internet,
-Wi-Fi operation, and the updated install/reboot path still need real-device checks.
+**The headline:** the phone is now running the expected **v0.14.5** image after a successful OTA. The
+modem is online and registered, but it still has no working mobile-internet path. Wi-Fi still has no
+visible radio. The update itself booted successfully; interruption recovery, rollback and settings
+retention still need separate tests.
 
 ---
 
-## 🆕 Latest update (Dec 1) — three software fixes, still awaiting phone tests
+## 🆕 Latest update (Dec 1) — OTA booted; modem registered, data and Wi-Fi still blocked
+
+- **Update:** the phone completed the v0.14.5 over-the-air update and booted the expected image. This
+  proves installation and boot for this update, not safe recovery from power loss or a failed update.
+- **Modem:** the system sees both the modem's control and data sides. The modem is online, registered
+  on its home network, has signal quality 70, and reports its packet service attached. It still has no
+  cellular internet address or default route, so real mobile data is **not working**.
+- **Why data is still blocked:** the data network device is present as a software-created interface,
+  but it is not connected to the underlying platform device in the way the connection manager needs.
+  A local modem-software fix has passed five tests, but it has not yet been built and installed through
+  the SDK, and it cannot by itself repair that missing low-level connection. A manual sequence once
+  reached a ready SIM application, but we do not yet know which step mattered or whether a cold boot
+  repeats it automatically.
+- **Wi-Fi:** no radio appears yet. The current image contains the Wi-Fi driver inside the kernel, but
+  does not contain the separate driver file that the startup loader looks for; the loader records this
+  as a failure. The normal router Wi-Fi web-interface files are present, so this is not a missing web
+  page. The modem-to-Wi-Fi service connection is visible, but that alone is not proof that firmware is
+  ready or that the radio can recover.
+
+### Code changes included in this status
 
 - **Wi-Fi startup:** the loader no longer removes a successfully loaded driver just because the
   radio takes longer to appear. It waits and reports a failure honestly if detection times out.
@@ -42,13 +60,14 @@ Wi-Fi operation, and the updated install/reboot path still need real-device chec
   against the card in the phone.
 - **Updates:** the bundled updater now passes update details in the format its installer expects
   and reads the package header using tools included in the ROM. The release process also publishes
-  from the requested build instead of waiting for a second build that would never start. These
-  paths passed offline checks; no new release or successful phone update is claimed here.
+  from the requested build instead of waiting for a second build that would never start. These code
+  paths passed offline checks; the successful v0.14.5 phone update is the separate live result above.
 
 **What passed:** 14 Wi-Fi checks, 8 SIM-helper checks, 12 upgrade/release checks, 12 image-assembly
-checks, and the existing updater test. These run on a computer with test files and simulated hardware,
-not on the phone. They do **not** demonstrate working Wi-Fi, mobile data, a successful update reboot,
-or recovery after an interrupted update.
+checks, the existing updater test, and five local ModemManager patch tests. The first groups run on a
+computer with test files and simulated hardware; the OTA boot and modem summary above are live-phone
+observations. None of these proves working Wi-Fi, mobile traffic, or recovery after an interrupted
+update.
 
 **Limits remain:** install a new baseline through recovery first. Updates are only for the same
 baseline, and are not proven safe against power loss. The normal LuCI firmware-upload page is not a
@@ -356,16 +375,16 @@ is ordinary engineering.
 
 ## 🔜 What's next
 
-1. **Test SIM activation and network registration on the phone** — check the inserted SIM matches
-   the helper's saved identity, then see whether the corrected helper lets registration complete.
-2. **Prove mobile internet** — test the modem setup fixes, getting an internet address and passing
-   real traffic. A patched package or a visible modem is not enough.
-3. **Test Wi-Fi through the normal router interface** — verify the radio appears, set a secured
-   network in LuCI, and check that a client can connect. The loader fix alone does not prove this.
-4. **Add the dashboard** — a page to see signal, data usage and control the link, once there is a
-   working connection behind it.
-5. **Test the corrected updater on the phone** — same-baseline install, reboot, rollback and settings
-   retention. Recovery remains the first-install path; power-loss safety is not established.
+1. **Fix the modem data path** — make the low-level data interface connect to its platform device,
+   build and install the local modem-software patch through the SDK, then repeat a cold boot.
+2. **Prove mobile internet** — obtain a cellular address and default route, then pass real traffic.
+   Registration and packet attachment are not enough.
+3. **Fix and test Wi-Fi startup** — resolve the built-in-versus-separate-driver mismatch, then verify
+   firmware readiness, radio detection, a secured network in LuCI, and a client connection.
+4. **Confirm SIM readiness automatically** — isolate the manual modem setup steps and verify that a
+   cold boot reaches the ready state without hand intervention.
+5. **Test the updater's safety limits** — same-baseline reboot, rollback, interruption recovery and
+   settings retention. Recovery remains the first-install path.
 
 ---
 
