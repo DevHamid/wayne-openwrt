@@ -16,52 +16,32 @@ This page is the plain-English progress report. The technical details live in th
 | **LTE data connection (internet over the modem)** | 🟡 **Blocked — no cellular address or default route, so internet traffic is not working** |
 | Full low-level modem control (QMI) from OpenWrt | ✅ Working |
 | Serial debug console over the same USB cable | ✅ Working |
-| ModemManager (the standard Linux modem service) | 🟡 **The phone sees both modem ports; a local fix passed five tests, but it is not yet built and installed through the SDK** |
-| Wi-Fi (the phone's own radio) | 🔧 **Still no radio appears; the current image has the driver built in but no separate driver file for the loader** |
-| Automatic OTA updates | ✅ **v0.14.5 OTA installed and booted; rollback, interruption safety and settings retention remain untested** |
+| ModemManager (the standard Linux modem service) | 🟡 **The v0.14.6 24.10 assembly stages the patched package; device-side data-call verification is still pending** |
+| Wi-Fi (the phone's own radio) | 🔧 **Hardware check pending; v0.14.6 now fixes the loader's built-in-driver mistake, but no radio/AP result is verified yet** |
+| Automatic OTA updates | ✅ **v0.14.6 published and release-verified; phone installation is pending bridge access** |
 
-**The headline:** the phone is now running the expected **v0.14.5** image after a successful OTA. The
-modem is online and registered, but it still has no working mobile-internet path. Wi-Fi still has no
-visible radio. The update itself booted successfully; interruption recovery, rollback and settings
-retention still need separate tests.
+**The headline:** v0.14.6 is now published with the two important fixes we were waiting for: the low-level cellular data interface is properly parented, and the Wi-Fi loader understands a driver built into the kernel. The phone has not yet been re-read on v0.14.6, so LTE internet and Wi-Fi are still **unverified**, not declared working.
 
 ---
 
-## 🆕 Latest update (Dec 1) — OTA booted; modem registered, data and Wi-Fi still blocked
+## 🆕 Latest update (Dec 1) — v0.14.6 published; phone test is next
 
-- **Update:** the phone completed the v0.14.5 over-the-air update and booted the expected image. This
-  proves installation and boot for this update, not safe recovery from power loss or a failed update.
-- **Modem:** the system sees both the modem's control and data sides. The modem is online, registered
-  on its home network, has signal quality 70, and reports its packet service attached. It still has no
-  cellular internet address or default route, so real mobile data is **not working**.
-- **Why data is still blocked:** the data network device is present as a software-created interface,
-  but it is not connected to the underlying platform device in the way the connection manager needs.
-  A local modem-software fix has passed five tests, but it has not yet been built and installed through
-  the SDK, and it cannot by itself repair that missing low-level connection. A manual sequence once
-  reached a ready SIM application, but we do not yet know which step mattered or whether a cold boot
-  repeats it automatically.
-- **Wi-Fi:** no radio appears yet. The current image contains the Wi-Fi driver inside the kernel, but
-  does not contain the separate driver file that the startup loader looks for; the loader records this
-  as a failure. The normal router Wi-Fi web-interface files are present, so this is not a missing web
-  page. The modem-to-Wi-Fi service connection is visible, but that alone is not proof that firmware is
-  ready or that the radio can recover.
+- **Release:** v0.14.6 completed successfully from tested `main` commit `a69eafea903d9da7301f48a32b374098087205d6` (release run `46647367145`, reusing passed kernel run `46638456665`). It includes the IPA-v2 netdev-parent fix and the built-in-WLAN loader fix. The release has the OTA file, recovery ROM, boot image, root filesystem and manifest.
+- **Phone status:** the last verified phone image was v0.14.5. The v0.14.6 update has not been installed yet because the existing PC-to-phone bridge needs its SSH access restored.
+- **Cellular data:** the previous phone test reached an online, registered modem with signal and packet service, but no cellular IP address or default route. After the update, we must check the netdev's parent/driver link, SIM/UIM readiness, registration, bearer creation, IPv4 address, default route and real traffic separately.
+- **Wi-Fi:** the previous image incorrectly treated its built-in WLAN driver as missing because there was no separate `wlan.ko` file. v0.14.6 corrects that loader behavior. The actual radio still must pass the full chain: modem transport, firmware-ready, radio/PHY appears, scan, and a secured AP/client test.
 
-### Code changes included in this status
+### What the new release changes
 
-- **Wi-Fi startup:** the loader no longer removes a successfully loaded driver just because the
-  radio takes longer to appear. It waits and reports a failure honestly if detection times out.
-  Newly discovered radios stay **disabled** until you choose a network name, security and country
-  in the normal router web interface (LuCI). Existing Wi-Fi settings are kept; no open hotspot is
-  created automatically.
-- **SIM activation:** the helper was sending incorrectly formatted messages and misreading the
-  replies. Both are corrected. The old “error 12288” report was a decoding mistake: the reply
-  actually meant “invalid argument” (error 48), **not a vendor lock**. This does not yet prove the
-  SIM activates or the modem registers, and the helper's saved SIM identity still needs checking
-  against the card in the phone.
-- **Updates:** the bundled updater now passes update details in the format its installer expects
-  and reads the package header using tools included in the ROM. The release process also publishes
-  from the requested build instead of waiting for a second build that would never start. These code
-  paths passed offline checks; the successful v0.14.5 phone update is the separate live result above.
+- The cellular interface now carries the device relationship ModemManager needs; this is a fix for the previously measured low-level failure, not proof that an LTE bearer will automatically work.
+- The Wi-Fi startup code now accepts a driver built into the kernel instead of requiring a separate module file. LuCI's wireless pages already exist; a working page still depends on a real radio appearing.
+- CI completed the kernel, image, OTG and 23.05/24.10 test gates. Those are computer/build checks, not a substitute for the phone test.
+
+**Next:** restore bridge authentication, install v0.14.6 through the reversible OTA path with a boot backup/readback, then run one bounded hardware check. The finish line remains: cellular IP and real internet traffic, plus a visible Wi-Fi radio that can run a secured AP and is controllable from LuCI.
+
+---
+
+## Previous live update (Dec 1) — v0.14.5 booted; modem registered, data and Wi-Fi blocked
 
 **What passed:** 14 Wi-Fi checks, 8 SIM-helper checks, 12 upgrade/release checks, 12 image-assembly
 checks, the existing updater test, and five local ModemManager patch tests. The first groups run on a
