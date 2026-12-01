@@ -10,17 +10,20 @@
 #
 #   (A) the modem is UP and the QRTR transport works
 #   (B) the in-kernel QRTR service registry delivers the WLFW service (id 69)
-#   (C) icnss (built-in) sees the WLFW service arrive, sets ICNSS_FW_READY,
+#   (C) icnss (built-in) completes the QMI handshake and receives FW_READY,
 #       then calls the qcacld driver's probe registrant
-#   (D) qcacld (wlan.ko) is LOADED and registers with icnss
+#   (D) qcacld is either built into vmlinux or registered as wlan.ko
 #   (E) qcacld probes -> a wiphy appears in /sys/class/ieee80211
 #   (F) hostapd/wpad brings the AP up
 #
-# icnss is =y (built-in) and pends "FW is not ready yet" until (B) happens, so
-# a boot without the registry silently dead-ends at (B) -- no PHY, no error.
-# And even with the registry, wlan.ko must be modprobe'd after icnss is up;
-# nothing in the base rootfs does that. This script prints each layer so the
-# break point is unambiguous.
+# A QMI server connection is only the start of (C). When CONFIG_ICNSS_DEBUG is
+# present, /sys/kernel/debug/icnss/stats records IND_REGISTER, MSA and CAP
+# counters plus FW_READY/driver-probe event processing. This script only reads
+# those files and logs; it never loads modules, writes debugfs, or changes UCI.
+#
+# icnss can retain an early qcacld registration until FW_READY, so a built-in
+# driver with no wlan.ko is not itself a failure. The first missing transition
+# must be established before diagnosing firmware, board data, or hardware.
 echo "===== wifi-diag (wayne WCN3990 bring-up) ====="
 
 echo "--- [A] modem QRTR transport ---"
@@ -32,25 +35,47 @@ echo "--- [B] QRTR service registry + WLFW service arrival ---"
 echo -n "  registry present? "; \
   { grep -aq 'qrtr_svc_record' /proc/kallsyms 2>/dev/null && echo yes || echo "NO (kernel lacks the in-kernel service registry)"; }
 echo -n "  WLFW service (id 69) announced? "; \
-  { dmesg 2>/dev/null | grep -aqiE 'WLFW server arrive|wlfw.*arrive' && echo yes || echo "NOT seen in dmesg"; }
-dmesg 2>/dev/null | grep -aiE 'WLFW server arrive|qmi.*WLFW' | tail -10 || true
+  { dmesg 2>/dev/null | grep -aqiE 'WLFW server arrive|wlfw.*arrive|service[^[:alnum:]]+69' && echo yes || echo "NOT seen in dmesg"; }
+dmesg 2>/dev/null | grep -aiE 'WLFW server arrive|wlfw.*arrive|service[^[:alnum:]]+69' | tail -10 || true
 
-echo "--- [C] icnss state (built-in; waits for WLFW) ---"
-ls -d /sys/bus/platform/drivers/icnss* 2>/dev/null || echo "  (no icnss driver dir)"
-dmesg 2>/dev/null | grep -aiE 'ICNSS-TRACE|icnss|WLAN FW is ready|FW is not ready|Platform driver probed|Driver probe failed' | tail -25 || true
+echo "--- [C] ICNSS state + QMI handshake evidence (read-only) ---"
+if [ -r /sys/kernel/debug/icnss/stats ]; then
+    echo "  /sys/kernel/debug/icnss/stats:"
+    cat /sys/kernel/debug/icnss/stats
+else
+    echo "  ICNSS stats unavailable (debugfs not mounted or CONFIG_ICNSS_DEBUG is off)"
+fi
+if [ -r /sys/kernel/debug/icnss/fw_debug ]; then
+    echo "  /sys/kernel/debug/icnss/fw_debug:"
+    cat /sys/kernel/debug/icnss/fw_debug
+fi
+echo "  ICNSS/QMI transition log:"
+dmesg 2>/dev/null | grep -aiE 'icnss_qmi|Sending (indication register|MSA|capability)|MSA (Mem|ready)|Capability|Received (FW Ready|MSA Ready)|Processing event: (SERVER_ARRIVE|FW_READY)|Calling driver probe|Driver probe failed|WLAN FW is ready' | tail -80 || true
 
-echo "--- [D] qcacld module (wlan.ko) loaded? ---"
+echo "--- [D] qcacld registration contract ---"
 if lsmod 2>/dev/null | grep -q '^wlan '; then
     echo "  wlan.ko: LOADED"; lsmod | grep -E '^wlan |^cfg80211|^mac80211|^compat'
 else
     echo "  wlan.ko: NOT LOADED"
-    ko=$(find /lib/modules -name 'wlan.ko' 2>/dev/null | head -1)
-    if [ -n "$ko" ]; then
-        echo "  shipped at: $ko  (run: modprobe wlan)"
+    ko=$(find /lib/modules -type f -name 'wlan.ko' -print -quit 2>/dev/null)
+    builtin=no
+    for manifest in /lib/modules/*/modules.builtin; do
+        [ -f "$manifest" ] || continue
+        if grep -qE '(^|/)wlan[.]ko$' "$manifest"; then
+            builtin=yes
+            break
+        fi
+    done
+    if [ -d /sys/module/wlan ] && [ "$builtin" = yes ]; then
+        echo "  wlan driver: BUILT-IN and registered (modules.builtin confirms it)"
+    elif [ -d /sys/module/wlan ]; then
+        echo "  wlan driver: REGISTERED (sysfs confirms it; built-in manifest unavailable)"
+    elif [ -n "$ko" ]; then
+        echo "  wlan driver: not registered; module shipped at $ko"
     else
-        echo "  NOT shipped in /lib/modules (kernel built qcacld =y, or not at all)"
+        echo "  wlan driver: neither registered nor shipped as wlan.ko"
     fi
-    dmesg 2>/dev/null | grep -aiE 'wlan_hdd_state|wlan major|qcacld' | tail -10 || true
+    dmesg 2>/dev/null | grep -aiE 'wlan_hdd_state|wlan major|qcacld|duplicate symbol|probe failed' | tail -20 || true
 fi
 
 echo "--- [E] wiphy / PHY ---"
@@ -70,9 +95,12 @@ echo "--- wlan firmware files (expected /lib/firmware/wlan/qca_cld/) ---"
 ls -la /lib/firmware/wlan/qca_cld/ 2>/dev/null || echo "  MISSING: /lib/firmware/wlan/qca_cld/"
 find /lib/firmware -maxdepth 3 \( -iname '*wlan*' -o -iname '*bdwlan*' \) 2>/dev/null | head -20
 
+echo "READ TOP-DOWN -- use the first missing transition, not a guessed cause:"
+echo "  stats unavailable       -> rerun with debugfs mounted or use a kernel with CONFIG_ICNSS_DEBUG"
+echo "  QMI connected only     -> IND_REGISTER/MSA/CAP counters and event stats are required"
+echo "  CAP success, no READY -> WLFW FW_READY indication is still unobserved; do not blame BDF yet"
+echo "  FW READY, no PROBED    -> capture the ICNSS driver-probe return/error"
+echo "  DRIVER PROBED, no PHY  -> capture qcacld wiphy/probe failure and requested BDF"
+echo "  PHY present            -> continue with native wireless inventory and AP checks"
+
 echo "=================================================="
-echo "READ TOP-DOWN -- the first layer that is not ok is the blocker:"
-echo "  B 'NO registry'        -> build with kernel_ref=debug/wayne-wlan-sfr-v2"
-echo "  D 'NOT LOADED'         -> the wlan loader has not run; modprobe wlan"
-echo "  C 'FW is not ready yet'-> WLFW service (id 69) never arrived on QRTR"
-echo "  E no PHY, A-D ok       -> qcacld probed but firmware/BDF mismatch"

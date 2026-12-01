@@ -9,11 +9,13 @@ import unittest
 
 BASE = Path(__file__).resolve().parents[1]
 LOADER = BASE / 'overlay-openwrt/usr/lib/wayne/wlan-load.sh'
+DIAG = BASE / 'scripts/wifi-diag.sh'
 
 
 class LoaderTests(unittest.TestCase):
     def run_loader(self, *, phy_after=8, existing=False, module_failure=False,
-                   config_failure=False, configured=False, modem_online=True):
+                   config_failure=False, configured=False, modem_online=True,
+                   builtin=False, module_present=True):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             phy = root / 'sys/class/ieee80211'
@@ -26,7 +28,13 @@ class LoaderTests(unittest.TestCase):
             (root / 'sys/bus/msm_subsys/devices/subsys1/state').write_text('ONLINE\n')
             mods = root / 'lib/modules/test'
             mods.mkdir(parents=True)
-            (mods / 'wlan.ko').touch()
+            if module_present:
+                (mods / 'wlan.ko').touch()
+            if builtin:
+                (root / 'sys/module/wlan').mkdir(parents=True)
+                (mods / 'modules.builtin').write_text(
+                    'kernel/drivers/staging/qcacld-3.0/wlan.ko\n')
+                (root / 'registered').touch()
             if existing:
                 (phy / 'phy0').mkdir()
             (root / 'tick').write_text('0')
@@ -100,6 +108,14 @@ esac''',
         self.assertEqual(result.returncode, 0, log)
         self.assertIn('RESULT phy=phy0', log)
 
+    def test_builtin_driver_waits_for_phy_without_module_insertion(self):
+        result, calls, settings, log = self.run_loader(builtin=True)
+        self.assertEqual(result.returncode, 0, log)
+        self.assertIn('wlan_driver_state: builtin', log)
+        self.assertIn('WLAN driver already registered; no module insertion attempted', log)
+        self.assertNotIn('modprobe wlan', calls, log)
+        self.assertIn('RESULT phy=phy0', log)
+
     def test_late_phy_gets_native_configuration_before_reload(self):
         result, calls, settings, log = self.run_loader(phy_after=1)
         self.assertEqual(result.returncode, 0, log)
@@ -127,6 +143,12 @@ esac''',
         self.assertNotIn('rmmod', calls)
         self.assertNotIn('wifi config', calls)
         self.assertIn('RESULT phy=none', log)
+
+    def test_missing_driver_reports_failure_without_modprobe(self):
+        result, calls, settings, log = self.run_loader(module_present=False)
+        self.assertNotEqual(result.returncode, 0, log)
+        self.assertNotIn('modprobe wlan', calls)
+        self.assertIn('neither registered nor shipped as wlan.ko', log)
 
     def test_failed_module_load_reports_failure(self):
         result, calls, settings, log = self.run_loader(module_failure=True)
