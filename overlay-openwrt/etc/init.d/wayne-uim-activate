@@ -11,21 +11,22 @@
 # initialize the UIM. The only fix is sending raw 0x0038, which
 # /usr/lib/wayne/wayne-uim-activate does over QRTR.
 #
-# One-shot: runs the helper once and exits. Ordered START=98 so it runs AFTER
-# modem-boot-trigger (S97, modem online + qrtr-ns S11 up) and BEFORE
+# One-shot: runs the helper once and exits. Ordered START=99 so it runs AFTER
+# modem-boot-trigger (S97), net-port replay (S98), qrtr-ns (S11) and BEFORE
 # wayne-wlan (S99). ModemManager (S70) scans the UIM session and reacts to the
 # ChangeProvisioningSession indication, so activating after MM starts is fine.
 #
 # Safe/reversible: a userspace helper that only ADDS the one missing activation
 # message. It never writes EFS/calibration. Worst case it is a no-op.
-START=98
+START=99
 STOP=10
 
 UIM_ACTIVATE_BIN=/usr/lib/wayne/wayne-uim-activate
 
 log() { logger -t uim-activate "$*"; }
 
-start_service() {
+# Synchronous one-shot: rc.common boot dispatches start(), not start_service().
+start() {
 	[ -x "$UIM_ACTIVATE_BIN" ] || {
 		log "helper binary missing at $UIM_ACTIVATE_BIN, skipping"
 		return 0
@@ -40,6 +41,6 @@ start_service() {
 	return 0
 }
 
-stop_service() {
+stop() {
 	return 0
 }

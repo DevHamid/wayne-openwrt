@@ -45,7 +45,8 @@ wait_for_iface() {
 	return 1
 }
 
-start_service() {
+# Synchronous one-shot: rc.common boot dispatches start(), not start_service().
+start() {
 	# No hotplug script (older rootfs) -> nothing to replay.
 	[ -f "$MM_NET_HOTPLUG" ] || {
 		log "hotplug script $MM_NET_HOTPLUG missing, skipping net-port replay"
@@ -68,6 +69,6 @@ start_service() {
 	return 0
 }
 
-stop_service() {
+stop() {
 	return 0
 }

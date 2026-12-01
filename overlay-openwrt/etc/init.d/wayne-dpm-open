@@ -20,9 +20,9 @@
 # (the step MM was supposed to do). It writes no EFS/calibration. Worst
 # case it is a no-op if the endpoint is already open.
 #
-# Ordered START=98: AFTER modem-boot-trigger (S97, modem online + qrtr-ns
-# S11 up) and alongside wayne-uim-activate (S98), BEFORE wayne-wlan (S99).
-START=98
+# Ordered START=99: AFTER modem-boot-trigger (S97), net-port replay (S98)
+# and qrtr-ns (S11), alongside wayne-uim-activate and BEFORE wayne-wlan (S99).
+START=99
 STOP=10
 
 QMICLI=/usr/bin/qmicli
@@ -46,7 +46,8 @@ modem_online() {
 	[ -c /dev/qrtr ] || [ -e /proc/net/qrtr ]
 }
 
-start_service() {
+# Synchronous one-shot: rc.common boot dispatches start(), not start_service().
+start() {
 	[ -x "$QMICLI" ] || {
 		log "qmicli missing ($QMICLI); cannot run DPM-open-port"
 		return 0
@@ -114,6 +115,6 @@ start_service() {
 	return 0
 }
 
-stop_service() {
+stop() {
 	return 0
 }
