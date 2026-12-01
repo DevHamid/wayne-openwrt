@@ -13,7 +13,8 @@ LOADER = BASE / 'overlay-openwrt/usr/lib/wayne/wlan-load.sh'
 
 class LoaderTests(unittest.TestCase):
     def run_loader(self, *, phy_after=8, existing=False, module_failure=False,
-                   config_failure=False, configured=False, modem_online=True):
+                   config_failure=False, configured=False, modem_online=True,
+                   module_present=True, builtin=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             phy = root / 'sys/class/ieee80211'
@@ -26,7 +27,10 @@ class LoaderTests(unittest.TestCase):
             (root / 'sys/bus/msm_subsys/devices/subsys1/state').write_text('ONLINE\n')
             mods = root / 'lib/modules/test'
             mods.mkdir(parents=True)
-            (mods / 'wlan.ko').touch()
+            if module_present:
+                (mods / 'wlan.ko').touch()
+            if builtin:
+                (root / 'sys/module/wlan').mkdir(parents=True)
             if existing:
                 (phy / 'phy0').mkdir()
             (root / 'tick').write_text('0')
@@ -38,7 +42,7 @@ class LoaderTests(unittest.TestCase):
             commands = {
                 'dmesg': 'echo "WLAN FW is ready"',
                 'sleep': '''n=$(cat "$FIXTURE/tick"); n=$((n+$1)); echo "$n" > "$FIXTURE/tick"
-if [ -f "$FIXTURE/registered" ] && [ "$n" -ge "$PHY_AFTER" ]; then
+if ([ -f "$FIXTURE/registered" ] || [ "$BUILTIN" = 1 ]) && [ "$n" -ge "$PHY_AFTER" ]; then
     mkdir -p "$FIXTURE/sys/class/ieee80211/phy0"
 fi''',
                 'modprobe': '''echo "modprobe $*" >> "$FIXTURE/calls"
@@ -82,6 +86,7 @@ esac''',
             env = dict(os.environ, FIXTURE=str(root), PHY_AFTER=str(phy_after),
                        MODULE_FAILURE=str(int(module_failure)),
                        CONFIG_FAILURE=str(int(config_failure)),
+                       BUILTIN=str(int(builtin)),
                        PATH=str(bin_dir) + ':' + os.environ['PATH'])
             result = subprocess.run(['sh', str(script)], env=env,
                                     text=True, capture_output=True, timeout=10)
@@ -92,6 +97,21 @@ esac''',
     def test_other_online_subsystem_is_not_reported_as_modem_online(self):
         result, calls, settings, log = self.run_loader(modem_online=False)
         self.assertIn('modem_online_observed: no', log)
+
+    def test_builtin_wlan_without_module_artifact_waits_for_phy(self):
+        result, calls, settings, log = self.run_loader(
+            phy_after=999, module_present=False, builtin=True)
+        self.assertNotEqual(result.returncode, 0, log)
+        self.assertNotIn('wlan.ko absent', log)
+        self.assertIn('timed out; driver retained', log)
+        self.assertNotIn('modprobe wlan', calls)
+
+    def test_builtin_wlan_waits_for_and_uses_late_phy(self):
+        result, calls, settings, log = self.run_loader(
+            phy_after=1, module_present=False, builtin=True)
+        self.assertEqual(result.returncode, 0, log)
+        self.assertNotIn('modprobe', calls)
+        self.assertIn('RESULT phy=phy0', log)
 
     def test_successful_registration_is_retained_for_delayed_phy(self):
         result, calls, settings, log = self.run_loader()

@@ -53,28 +53,33 @@ configure_wireless() {
 main() {
     say '=== wayne-wlan load start ==='
     if ! phy_present; then
-        if ! find /lib/modules -name 'wlan.ko' 2>/dev/null | grep -q .; then
-            say 'RESULT phy=none: wlan.ko absent; check the resolved kernel config and module artifact'
+        if [ -d /sys/module/wlan ]; then
+            # Built-in qcacld and an already-loaded module both export this
+            # sysfs directory; neither requires wlan.ko or another modprobe.
+            say 'wlan driver already present (built-in or loaded)'
+        elif ! find /lib/modules -name 'wlan.ko' 2>/dev/null | grep -q .; then
+            say 'RESULT phy=none: wlan driver absent (no loaded/built-in driver or wlan.ko)'
             return 1
-        fi
-        i=0
-        while [ "$i" -lt "$WAIT_MODEM" ] && ! modem_up; do sleep 1; i=$((i+1)); done
-        say "modem_online_observed: $(modem_up && echo yes || echo no) (${i}s)"
-        j=0
-        while [ "$j" -lt "$WAIT_FW" ] && ! fw_ready; do sleep 1; j=$((j+1)); done
-        # dmesg is historical, not a current ICNSS-state API. Continue with
-        # registration even without the marker; ICNSS can probe on FW-ready.
-        say "icnss_fw_ready_marker_seen: $(fw_ready && echo yes || echo no) (${j}s)"
-        n=0
-        while [ "$n" -lt "$MAX_ATTEMPTS" ]; do
-            say "modprobe wlan (attempt $((n+1)))"
-            modload && break
-            n=$((n+1))
-            [ "$n" -lt "$MAX_ATTEMPTS" ] && sleep 1
-        done
-        if [ "$n" -eq "$MAX_ATTEMPTS" ]; then
-            say 'RESULT phy=none: module registration failed'
-            return 1
+        else
+            i=0
+            while [ "$i" -lt "$WAIT_MODEM" ] && ! modem_up; do sleep 1; i=$((i+1)); done
+            say "modem_online_observed: $(modem_up && echo yes || echo no) (${i}s)"
+            j=0
+            while [ "$j" -lt "$WAIT_FW" ] && ! fw_ready; do sleep 1; j=$((j+1)); done
+            # dmesg is historical, not a current ICNSS-state API. Continue with
+            # registration even without the marker; ICNSS can probe on FW-ready.
+            say "icnss_fw_ready_marker_seen: $(fw_ready && echo yes || echo no) (${j}s)"
+            n=0
+            while [ "$n" -lt "$MAX_ATTEMPTS" ]; do
+                say "modprobe wlan (attempt $((n+1)))"
+                modload && break
+                n=$((n+1))
+                [ "$n" -lt "$MAX_ATTEMPTS" ] && sleep 1
+            done
+            if [ "$n" -eq "$MAX_ATTEMPTS" ]; then
+                say 'RESULT phy=none: module registration failed'
+                return 1
+            fi
         fi
         # Registration may succeed before FW-ready. Do not unregister the
         # callback merely because an asynchronous probe needs more time.
