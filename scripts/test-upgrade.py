@@ -168,6 +168,12 @@ class OtaTests(unittest.TestCase):
 
 
 class BootstrapOtaTests(unittest.TestCase):
+    def setUp(self):
+        # GitHub Actions /tmp is mounted noexec; wrapper scripts must live on a
+        # regular filesystem. Use a scratch dir under the repo instead.
+        self.temp = tempfile.TemporaryDirectory(dir=str(BASE))
+        self.addCleanup(self.temp.cleanup)
+
     def run_block(self, root, flag, valid=False):
         import tarfile
         source = (BASE / 'overlay-system/init').read_text()
@@ -204,12 +210,11 @@ class BootstrapOtaTests(unittest.TestCase):
                               capture_output=True, text=True, timeout=5)
 
     def test_install_syncs_with_the_bundled_static_busybox(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            result = self.run_block(root, '', valid=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertTrue((root / 'sync-calls').exists(), 'bootstrap lacks a standalone sync applet')
-            self.assertEqual((root / 'sync-calls').read_text().splitlines(), ['sync', 'sync'])
+        root = Path(self.temp.name)
+        result = self.run_block(root, '', valid=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((root / 'sync-calls').exists(), 'bootstrap lacks a standalone sync applet')
+        self.assertEqual((root / 'sync-calls').read_text().splitlines(), ['sync', 'sync'])
 
     def test_flag_values_are_not_executed_as_shell(self):
         with tempfile.TemporaryDirectory() as temp:
