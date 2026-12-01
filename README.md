@@ -6,27 +6,30 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
-## Latest update (2026-12-01) — v0.14.5 OTA verified; radio gates remain open
+## Latest update (2026-12-01) — v0.14.6 published; hardware verification pending
 
-**The v0.14.5 OTA completed and the phone is running the expected image.** This is a live-device result, not just an offline test: `/proc/version` reports the Dec 1 06:49:15 UTC kernel build, and `/etc/wayne-build.json` identifies run `46592876927` from repository revision `f9f25ed`. This verifies that this OTA installed and booted; it does **not** establish interruption safety, rollback behavior, or settings retention.
+**v0.14.6 is published from `a69eafea903d9da7301f48a32b374098087205d6`.** The release workflow completed successfully as run `46647367145`, reusing the exact passed kernel build `46638456665`. The release contains `wayne-sysupgrade.bin`, `rom-boot.img`, `rootfs.tar.gz`, `wayne-openwrt-rom.zip`, and `MANIFEST`.
 
-### Current live radio state
+This is a CI/release result, not a new device result. The last independently verified phone state is v0.14.5 from run `46592876927` / revision `f9f25ed`; the v0.14.6 OTA has not yet been applied because the authorized PC-to-phone bridge currently needs authentication.
 
-- **Modem control/registration:** ModemManager sees `qrtr0 (qmi)` and `rmnet_ipa0 (net)`. The modem is online, registered on the home network, signal quality 70, and packet service is attached. These are not proof of a data connection: there is **no cellular IPv4 address or default route**, so mobile internet is not working.
-- **Data-port kernel issue:** fresh sysfs inspection confirms `rmnet_ipa0` is still a virtual netdev with no `device`, `driver`, or device/driver link. A platform `rmnet_ipa` device and bound platform driver exist, but the netdev is not parented to them. The local ModemManager patch `34e225b` does not by itself resolve the observed missing netdev link. The running kernel has `CONFIG_IPA=y` and `CONFIG_IPA3` unset; no kernel fix has been completed. The local ModemManager patch is not evidence that cellular traffic works.
-- **Setup sequence:** manually taking DMS online, opening DPM, replaying the net-port event, and restarting ModemManager reached a ready SIM application in the earlier live test. The contribution of each step is not isolated, and cold-boot automatic readiness is unproven. Packet-service attached is not bearer/IP/traffic.
-- **Wi-Fi:** no PHY is registered, `iw dev` is empty, and no native wireless UCI radio is present. The `wlan` module is built into the kernel (`modules.builtin` lists `wlan.ko`); there is no loadable `wlan.ko` file, and `wlan-load.log` explicitly exits with `wlan.ko absent`. This establishes a loader/artifact mismatch for the current image, with a candidate fix in progress—not the final cause of missing PHY. ICNSS reports `QMI Server Connected` at 86.927 s, but there is no FW-ready marker. Firmware aliases, LuCI wireless files, RPC ACL, and mac80211 helper are present; this is not a missing-LuCI-package issue. Neither absent PHY nor absent FW-ready proves firmware is missing or that a built-in driver cannot recover.
+### What v0.14.6 changes
 
-### Recent changes and verification boundaries
+- **IPA-v2 netdev parenting:** the active `ipa_v2/rmnet_ipa.c` creator now attaches `rmnet_ipa0` to its platform device before registration. This is intended to remove the observed null `device`/`driver` relationship that caused ModemManager's unsupported-driver failure. Device confirmation still requires a fresh sysfs read and a real bearer/IP test.
+- **Built-in WLAN handling:** the loader recognizes a built-in `wlan` driver through `/sys/module/wlan`/`modules.builtin` and does not incorrectly fail merely because no separate `wlan.ko` file exists. This fixes a proven loader/artifact mismatch; it does not by itself prove WLFW readiness, PHY registration, scanning, or AP operation.
+- **Release provenance:** the tag is verified to point to `a69eafea903d9da7301f48a32b374098087205d6`; the split-ROM workflow completed with success. The release is not a hardware acceptance result.
 
-- **OTA/release (`36633bf`):** the custom `WAYNEUP1` wrapper emits the `key=value` manifest expected by `wayne-ota`, decodes headers with bundled BusyBox `od`, validates container fields/length/hashes, and cleans up after the child returns. The release dispatch publishes from the requested build. The live v0.14.5 boot is verified as above; broader rollback/interruption guarantees are not.
-- **ModemManager (`34e225b`):** a local patch selects the embedded endpoint for QRTR. Five tests were rerun and passed, but there has been no SDK CI build/package install result for this patch. It cannot fix the live missing netdev parent by itself.
-- **UIM (`77dc4c8`):** TLVs use `{type:uint8, length:uint16 LE}`. `02 04 00 01 00 30 00` decodes to **InvalidArgument (48)**, not 12288; the earlier “vendor block” interpretation was a decoder error. The corrected helper's host tests do not prove provisioning or boot-time activation on the phone.
-- **Wi-Fi loader (`a101023`):** it retains successful asynchronous driver registration, waits boundedly for a PHY, uses native wireless configuration, and defaults newly detected radios to disabled. On this image, however, the service stops at the proven missing `wlan.ko` file. See [offline WLAN audit](docs/wifi-native-audit.md).
+### Last verified hardware state (v0.14.5)
 
-**Offline regression results:** `python3 scripts/test-wifi.py -v` — 14 passed; `python3 tools/tests/test_uim_activate.py -v` — 8 passed; `python3 scripts/test-upgrade.py -v` — 12 passed; `python3 scripts/test-2410.py -v` — 12 passed; `sh scripts/test-ota.sh` — PASS. Parent reran five ModemManager patch tests successfully. These do not demonstrate cellular data, Wi-Fi operation, or OTA rollback.
+- **Modem control/registration:** ModemManager saw `qrtr0 (qmi)` and `rmnet_ipa0 (net)`; the modem was online, registered at home, with signal around 70% and packet service attached.
+- **Cellular data:** no cellular IPv4 address or default route was observed, so mobile internet was not working. The prior failure was `Unsupported QMI kernel driver for 'net/rmnet_ipa0': (null)`; v0.14.6 is the first release carrying the kernel-side parent fix.
+- **SIM/UIM:** the application reached `detected` but the provisioning session remained uninitialized. The next bounded probe is DPM-open followed by card-status/provisioning reads; success must be separated from registration and data-call success.
+- **Wi-Fi:** no PHY was observed. The previous loader failure was invalid for a built-in driver; after OTA, the required sequence is modem/QRTR transport → WLFW/ICNSS readiness → PHY → scan → secured AP/client test.
 
-**Next:** resolve the built-in WLAN/loadable-file mismatch and investigate ICNSS firmware readiness without treating the QMI connection as FW-ready; fix the IPA netdev-parent relationship and build/test the MM patch in the SDK; then verify cold-boot SIM readiness, cellular IPv4/default route and real traffic, plus secured Wi-Fi client/AP operation. OTA interruption, rollback, and settings retention remain separate live tests. Native `/sbin/sysupgrade` and LuCI firmware upload are **not** Wayne-supported paths; `wayne-sysupgrade.bin` is a custom container, not a native sysupgrade image.
+### Verification boundaries and tests
+
+Offline tests and image assembly passed in CI, including the IPA-v2 parenting check, WLAN diagnostics, 23.05/24.10 image tests, M5, and OTG gates. These tests do not demonstrate cellular traffic, Wi-Fi operation, SIM provisioning, OTA rollback, interruption recovery, or settings retention.
+
+**Next:** authenticate the existing bridge, apply v0.14.6 with boot backup and readback, then run one consolidated read-only hardware check. The acceptance gates are: parent/driver link present; DPM and UIM state; network registration; bearer with IPv4/default route and real traffic; ICNSS/WLFW readiness; PHY; and a secured LuCI/native AP test. Native `/sbin/sysupgrade` and LuCI firmware upload remain unsupported for this custom Wayne container; use `wayne-sysupgrade.bin` or the recovery ROM path.
 
 ## Historical updates — newer corrections above take precedence
 
