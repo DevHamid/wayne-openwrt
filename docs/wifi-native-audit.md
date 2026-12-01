@@ -11,6 +11,15 @@ compile, flash, release, or protected-storage access was performed.
   The loader now retries only failed module loads, leaves successful registration
   intact, waits a bounded interval for the PHY, and reports failures with a
   nonzero exit status. It does not unload or rebind WLAN or restart the modem.
+- The loader previously required a `wlan.ko` file before doing anything when
+  no PHY was present. The 2026-12-01 read-only capture showed this ROM has
+  qcacld built in (`modules.builtin` contains `.../qcacld-3.0/wlan.ko`;
+  `/sys/module/wlan` exists) and no installed `wlan.ko`; the loader therefore
+  exited before waiting for PHY. It now treats `/sys/module/wlan` as evidence
+  that the driver is already registered, skips `modprobe`, and follows the same
+  bounded PHY wait/native detection path. Host fixtures cover both delayed PHY
+  success and timeout. This explains the loader's early exit only; it does not
+  explain why ICNSS has not produced FW-ready or a PHY.
 - A boot-node's existence or an unrelated online ADSP is not modem readiness.
   Removed that fallback and match the subsystem's exported `name=modem`;
   modem-online and FW-ready log observations remain explicitly observations,
@@ -38,6 +47,28 @@ compile, flash, release, or protected-storage access was performed.
   fabricates MAC/calibration data.
 
 ## Evidence and limits
+
+### Latest read-only WLAN observation (2026-12-01)
+
+The supplied live captures show `/sys/module/wlan`, no `wlan.ko` under
+`/lib/modules`, no `/sys/class/ieee80211` PHY, empty wireless UCI, and the
+native LuCI/rpcd/mac80211 files present. dmesg records the WLAN driver load,
+the `wlan_pd` indication and ACK, then `icnss_qmi: QMI Server Connected`; the
+capture contains no FW-ready message. In this kernel source, server-connected
+is emitted immediately after `kernel_connect()`. The driver then issues
+indication-registration, MSA-info, MSA-ready and capability requests, sets up
+power, and waits for the FW-ready indication. The connection log alone does
+not prove those transactions succeeded. No QMI failure or first missing
+transaction can be identified from this capture, and no BDF/firmware/kernel
+cause is established.
+
+For the next read-only observation, capture `cat /sys/kernel/debug/icnss/stats`
+if that debugfs file already exists (it reports the ICNSS state, per-QMI request/
+response/error counters, and event posted/processed counts), plus
+`dmesg | grep -aiE 'icnss|wlfw|wlan|firmware|probe failed|timeout|error'` and
+`cat /root/wlan-load.log`. Do not write any ICNSS debugfs controls. If the stats
+file is absent, report that and retain the dmesg/log capture; do not mount or
+enable debugfs as part of this probe.
 
 ### Native integration is already packaged
 
