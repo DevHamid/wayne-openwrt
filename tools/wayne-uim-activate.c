@@ -7,26 +7,16 @@
  * Same build philosophy as rmtfs / wayne-diagd: link everything static so it
  * drops onto any aarch64 OpenWrt rootfs.
  *
- * WHY THIS EXISTS
- * ---------------
- * The SIM USIM application reaches 'detected' but the UIM provisioning state
- * machine never initializes, so the modem stays 'not-registered-searching'
- * and nas-get-home-network returns UimUninitialized (37). Exhaustive live
- * qmicli testing (2026-11-28) proved qmicli CANNOT send the fix:
- *   - --uim-change-provisioning-session always fails on its own bundled SIM
- *     power-off ('Internal'), even if you pre-power-off the SIM yourself;
- *     no --help-uim flag skips it (qmicli 1.34.0).
- *   - --uim-reset and a full SIM power cycle do NOT initialize the UIM.
- * The only thing that initializes the UIM is the raw QMI UIM
- * 'Change Provisioning Session' (0x0038) sent WITHOUT qmicli's broken
- * power-off preamble. On Android this is RIL CHANGE_UICC_SUBSCRIPTION ->
- * UIM.ChangeProvisioningSession.
+ * This sends a provisioning-state change, not a read-only diagnostic. Its
+ * ability to resolve the observed registration failure is not established.
+ * Upstream qmicli 1.34.0 also sends this message directly; it has no SIM
+ * power-off preamble in the change-provisioning-session path.
  *
- * WIRE FORMAT (authoritative: qmi-go pkg/qmi/uim.go,
- *              buildChangeProvisioningSessionTLVs, verified 2026-11-28)
+ * WIRE FORMAT (libqmi 1.34.0 data/qmi-service-uim.json and qmi-message.c)
  *   qmi_header { type=0(req), txn_id, msg_id=0x0038, msg_len }   (LE, packed)
+ *   Every TLV header is { type:uint8, length:uint16 LE }.
  *   TLV 0x01 Session Change : [session_type=0x00 primary-gw][activate=0x01]
- *   TLV 0x10 App Information: [slot=0x01][aid_len=0x00]
+ *   TLV 0x10 App Information: [slot=0x01][aid_len:uint8][aid bytes]
  * SessionType is uint8 on the wire (PrimaryGWProvisioning = 0).
  *
  * QMI SERVICE: UIM = 0x0B. Service node/port discovered via QRTR name-service
@@ -55,12 +45,11 @@
 #define QMI_MSG_CHANGE_PROVISIONING_SESSION 0x0038
 #define WAYNE_UIM_SLOT                    0x01
 #define QMI_TYPE_REQUEST                  0x00
+#define QMI_TYPE_RESPONSE                 0x02
 
 /*
- * USIM application AID for the active SIM. A UICC (3G/4G/5G USIM) REQUIRES the
- * application AID in ChangeProvisioningSession's TLV 0x10; sending aid_len=0
- * (the previous behaviour) is only valid for legacy 2G SIMs and the modem
- * rejects it with QMI error 12288 (0x3000). Get this from
+ * Historical USIM application AID; not dynamically verified against the
+ * currently inserted card. Get the current value from
  * `qmicli -d qrtr://0 --uim-get-card-status` -> Application[N] "Application ID".
  * TODO: read the AID dynamically from GetCardStatus (0x002F) instead of
  * hardcoding, so a SIM swap does not need a rebuild.
@@ -147,7 +136,7 @@ static int find_uim_server(int sock, uint32_t *out_node, uint32_t *out_port)
 /*
  * Build the ChangeProvisioningSession (0x0038) request into out[].
  * Returns the total message size (qmi_header + payload), or -1.
- * Payload (8 bytes): TLV 0x01 {session_type, activate}, TLV 0x10 {slot, aid_len}.
+ * TLV 0x01 {session_type, activate}, TLV 0x10 {slot, aid_len, aid bytes}.
  */
 static int build_request(uint8_t *out, size_t out_sz, uint16_t txn_id)
 {
@@ -157,17 +146,15 @@ static int build_request(uint8_t *out, size_t out_sz, uint16_t txn_id)
 
 	/* TLV 0x01 'Session Change': primary-GW provisioning, activate = 1 */
 	payload[plen++] = 0x01;             /* TLV type          */
-	payload[plen++] = 0x02;             /* TLV length        */
+	payload[plen++] = 0x02;             /* TLV length, low   */
+	payload[plen++] = 0x00;             /* TLV length, high  */
 	payload[plen++] = 0x00;             /* session_type = 0  (primary-gw) */
 	payload[plen++] = 0x01;             /* activate     = 1              */
 
-	/*
-	 * TLV 0x10 'Application Information': slot + AID.
-	 * A UICC/USIM requires the actual application AID here; aid_len=0 is
-	 * only valid for legacy 2G SIMs and the modem rejects it with 12288.
-	 */
+	/* TLV 0x10 'Application Information': slot + AID. */
 	payload[plen++] = 0x10;                          /* TLV type   */
 	payload[plen++] = (uint8_t)(2 + WAYNE_UIM_AID_LEN); /* TLV length: slot + aid_len + AID */
+	payload[plen++] = 0x00;                          /* length high byte */
 	payload[plen++] = WAYNE_UIM_SLOT;                /* slot       */
 	payload[plen++] = (uint8_t)WAYNE_UIM_AID_LEN;    /* AID length */
 	memcpy(payload + plen, WAYNE_UIM_AID, WAYNE_UIM_AID_LEN);
@@ -199,14 +186,21 @@ static int parse_result_tlv(const uint8_t *payload, int payload_len, uint16_t *q
 {
 	int i = 0;
 
-	while (i + 2 <= payload_len) {
+	*qmi_err = 0xffff;
+	while (i + 3 <= payload_len) {
 		uint8_t  type = payload[i];
-		uint8_t  len  = payload[i + 1];
-		int      hdr  = 2;
+		uint16_t len = (uint16_t)payload[i + 1] |
+		               ((uint16_t)payload[i + 2] << 8);
+		int      hdr  = 3;
+		if (len > payload_len - i - hdr)
+			return -1;
 
-		if (type == 0x02 && len >= 4 && i + hdr + 4 <= payload_len) {
-			uint16_t status = le16toh(*(const uint16_t *)(payload + i + hdr));
-			uint16_t error  = le16toh(*(const uint16_t *)(payload + i + hdr + 2));
+		if (type == 0x02) {
+			if (len != 4)
+				return -1;
+			const uint8_t *value = payload + i + hdr;
+			uint16_t status = (uint16_t)value[0] | ((uint16_t)value[1] << 8);
+			uint16_t error  = (uint16_t)value[2] | ((uint16_t)value[3] << 8);
 			*qmi_err = error;
 			return (status == 0) ? 0 : -1;
 		}
@@ -281,6 +275,9 @@ int main(int argc, char **argv)
 			continue;
 
 		struct qmi_header *rh = (struct qmi_header *)rbuf;
+		if (rh->type != QMI_TYPE_RESPONSE ||
+		    le16toh(rh->msg_len) != (size_t)n - sizeof(*rh))
+			continue;
 		if (le16toh(rh->msg_id) != QMI_MSG_CHANGE_PROVISIONING_SESSION)
 			continue;
 		if (le16toh(rh->txn_id) != txn_id)
