@@ -9,45 +9,67 @@ This page is the plain-English progress report. The technical details live in th
 
 | Area | Status |
 |---|---|
-| OpenWrt boots on the phone | ✅ Working — **clean recovery flash validated** |
-| Remote access (SSH over the USB cable) | ✅ Working, reliable |
-| **Phone modem stays alive** (no more crash loop) | ✅ **Fixed and verified** |
-| **Modem registered on the cellular network** | ✅ **Working — online, registered at home, signal quality 70, packet service attached** |
-| **LTE data connection (internet over the modem)** | 🟡 **Blocked — no cellular address or default route, so internet traffic is not working** |
-| Full low-level modem control (QMI) from OpenWrt | ✅ Working |
-| Serial debug console over the same USB cable | ✅ Working |
-| ModemManager (the standard Linux modem service) | 🟡 **The v0.14.6 24.10 assembly stages the patched package; device-side data-call verification is still pending** |
-| Wi-Fi (the phone's own radio) | 🔧 **Hardware check pending; v0.14.6 now fixes the loader's built-in-driver mistake, but no radio/AP result is verified yet** |
-| Automatic OTA updates | ✅ **v0.14.6 published and release-verified; phone installation is pending bridge access** |
+| OpenWrt boots on the phone | ✅ Working — clean recovery install validated |
+| Remote access over the USB cable | ✅ Working |
+| **Modem hardware** | ✅ **Running with no crashes in the latest device check** |
+| **SIM card** | ✅ **Ready in slot 1; its PIN lock is disabled** |
+| Cellular radio / network connection | 🟡 Radio is off; a bounded radio-on test is authorized, not yet reported |
+| **Mobile internet** | 🟡 **Not proven — still needs a network connection, internet address and real traffic** |
+| Direct modem control from OpenWrt | ✅ Working |
+| Serial debug console over the USB cable | ✅ Working |
+| Standard modem software | ✅ Data-port fix proven on the phone; setup fixes ship, but internet testing remains |
+| Wi-Fi | 🔧 Blocked by missing service discovery; the crash-trigger fix has passed its build, not its phone test |
+| Update packages | ✅ Stable and experimental recovery downloads exist; updater safety checks remain |
 
-**The headline:** v0.14.6 is now published with the two important fixes we were waiting for: the low-level cellular data interface is properly parented, and the Wi-Fi loader understands a driver built into the kernel. The phone has not yet been re-read on v0.14.6, so LTE internet and Wi-Fi are still **unverified**, not declared working.
+**The headline:** the modem hardware and SIM are proven working. The next cellular step is reversible:
+turn the radio on for a bounded test. That is a step toward a live connection, not a promise that
+internet traffic will immediately work. Wi-Fi now has a specific software cause and a built fix to test.
 
 ---
 
-## 🆕 Latest update (Dec 1) — v0.14.6 published; phone test is next
+## 🆕 Latest update (December 2, 2026) — modem and SIM ready; Wi-Fi crash trigger isolated
 
-- **Release:** v0.14.6 completed successfully from tested `main` commit `a69eafea903d9da7301f48a32b374098087205d6` (release run `46647367145`, reusing passed kernel run `46638456665`). It includes the IPA-v2 netdev-parent fix and the built-in-WLAN loader fix. The release has the OTA file, recovery ROM, boot image, root filesystem and manifest.
-- **Phone status:** the last verified phone image was v0.14.5. The v0.14.6 update has not been installed yet because the existing PC-to-phone bridge needs its SSH access restored.
-- **Cellular data:** the previous phone test reached an online, registered modem with signal and packet service, but no cellular IP address or default route. After the update, we must check the netdev's parent/driver link, SIM/UIM readiness, registration, bearer creation, IPv4 address, default route and real traffic separately.
-- **Wi-Fi:** the previous image incorrectly treated its built-in WLAN driver as missing because there was no separate `wlan.ko` file. v0.14.6 corrects that loader behavior. The actual radio still must pass the full chain: modem transport, firmware-ready, radio/PHY appears, scan, and a secured AP/client test.
+- **The phone has passed the hardware checks that were still open before.** On the December 1
+  installed image, the modem is running with no recorded crashes and the SIM is ready. The earlier
+  report that the SIM never became ready is out of date. The fix that connects the modem's control
+  and data sides has also been proven on the phone; the remaining setup fixes ship with the software.
+- **The cellular radio is currently switched off.** Turning it on for a short, controlled test was
+  authorized on December 2. We still need to see it join the network, obtain an internet address
+  and carry real traffic. Earlier successful registration does not prove it is connected now.
+- **Wi-Fi lost an internal service directory.** The December 1 image is missing the directory that
+  lets the Wi-Fi driver find the modem's Wi-Fi service. Earlier test images had it. We traced the
+  crash that held that version back to a specific startup exchange: a greeting made the kernel
+  send the modem its entire service list, and that unsolicited list crashed the modem.
+- **The candidate fix keeps the directory but disables that unsolicited startup push by default.**
+  It still answers requests to find services. The setting can be switched back for comparison;
+  whether it keeps the modem alive while Wi-Fi starts must still be tested on the phone.
+- **The new kernel build has now passed on GitHub.** It was in flight at the start of this update;
+  the result is now a successful build, not yet a verified phone image. We still need a matching
+  recovery package and a test showing mobile service and Wi-Fi working together.
+- **The Wi-Fi loader fix is already available.** Both the stable v0.14.6 release (December 1) and
+  experimental nightly download (December 2) include it. Nightly's newer label does not mean it
+  contains the fresh kernel: it reuses an older one. The fresh main-branch recovery-package build
+  also finished, but its kernel still lacks the service directory. Neither download closes the
+  Wi-Fi test by itself. Exact build evidence is in the [technical README](README.md#releases-and-kernel-provenance).
 
-### What the new release changes
+### What the computer checks prove — and do not prove
 
-- The cellular interface now carries the device relationship ModemManager needs; this is a fix for the previously measured low-level failure, not proof that an LTE bearer will automatically work.
-- The Wi-Fi startup code now accepts a driver built into the kernel instead of requiring a separate module file. LuCI's wireless pages already exist; a working page still depends on a real radio appearing.
-- CI completed the kernel, image, OTG and 23.05/24.10 test gates. Those are computer/build checks, not a substitute for the phone test.
+A passing build means the candidate software compiled; the published downloads also contain the
+loader fix. Those are useful milestones. They do not prove that the phone can share mobile internet,
+start a secured Wi-Fi network or recover safely from an interrupted update.
 
-**Next:** restore bridge authentication, install v0.14.6 through the reversible OTA path with a boot backup/readback, then run one bounded hardware check. The finish line remains: cellular IP and real internet traffic, plus a visible Wi-Fi radio that can run a secured AP and is controllable from LuCI.
+**Next:** test radio-on on the known baseline, then test the matching kernel/recovery package with
+backup and readback precautions. A working pocket modem needs both radios on the same image,
+real internet traffic and settings that survive a restart. There is no verified completion date yet.
 
 ---
 
 ## Previous live update (Dec 1) — v0.14.5 booted; modem registered, data and Wi-Fi blocked
 
-**What passed:** 14 Wi-Fi checks, 8 SIM-helper checks, 12 upgrade/release checks, 12 image-assembly
-checks, the existing updater test, and five local ModemManager patch tests. The first groups run on a
-computer with test files and simulated hardware; the OTA boot and modem summary above are live-phone
-observations. None of these proves working Wi-Fi, mobile traffic, or recovery after an interrupted
-update.
+That earlier session saw cellular registration, but no working internet connection or Wi-Fi.
+Later device checks supersede its SIM and radio state: the SIM is ready, while the radio is currently
+off. The computer-run checks recorded then were software checks, not proof of mobile traffic,
+working Wi-Fi or recovery after an interrupted update.
 
 **Limits remain:** install a new baseline through recovery first. Updates are only for the same
 baseline, and are not proven safe against power loss. The normal LuCI firmware-upload page is not a
@@ -266,26 +288,26 @@ faster and safer.
 
 ---
 
-## 🆕 Previous update (Nov 27, earlier) — device in recovery, bootloop/USB picocom/SSH pending, WLAN module pending
+## 🆕 Previous update (Nov 27, earlier) — recovery access and Wi-Fi work still pending
 
-- **Phone in OrangeFox recovery** — device was wedged after the last flash; no booted OpenWrt system. SSH/picocom unavailable. User must re-seat USB cable and, if screen dark, hold Power to restart into recovery.
-- **Bootloop / USB picocom / SSH issue FIXED** — root cause: /init ran gadget builder in background subshell; switch_root killed incomplete build. Fix (commit 8b2db33): run usb_gadget_up foreground so builder completes before switch_root. CI build 45970126301 in progress.
-- **WLAN status:** qcacld built into vmlinux (=y) on the locked v2 baseline; wlan.ko never loads due to duplicate symbol "__qdf_defer_func". The corrected kernel `debug/wayne-wlan-sfr-v2` (CONFIG_QCA_CLD_WLAN=m) is ready in CI run 45796829337 but not yet flashed. Wi-Fi pending that flash + modem data-call unblock (t_7236fbfd).
-- **Modem:** Registered (CS=PS=serving), SIM readable. ModemManager in ROM, LuCI page present. Data-call blocked by MM `qcom-soc` plugin: `Failed to find a net port in the QMI modem` — no IPA netdev support, rmnet_ipa0 has no parent QMI device. Next: patch plugin or replicate DPM open from tools/wayne-data.c.
-- **Progress:** Build 45885729188 green; release m9-2410-complete-87ef463 published; device in recovery awaiting user re-plug. Board review complete: t_31b6f242 (bootloop investigation, priority 40, ready), t_922f2215 (wifi module registration, ready), t_7236fbfd (modem data call, blocked on IPA netdev), t_ab8e0a26 + t_8d35d152 (WebUI, gated on modem data).
+- The phone was in recovery after a failed boot, so remote access was unavailable in that session.
+- We traced the USB reconnect failure to startup work being cut off during the system handover.
+  The fix was to finish USB setup before handing over; the later November 27 entry records its phone test.
+- The Wi-Fi build needed the intended loadable driver, and the modem software still could not pair
+  the control and data sides. These were separate gates; the latest update records which are now closed.
+- The image build had passed, but installation and radio testing were still pending. Build evidence
+  and the original investigation are retained in the [technical README](README.md).
+
 ## 🆕 Previous update (Nov 26) — why Wi-Fi still refuses, and the real fix
 
-**Status: corrected CI build completed.** Build `45885729188` finished successfully, using
-`kernel_ref=debug/wayne-wlan-sfr-v2` (tip `f997eb3`). All artifacts built: wayne-openwrt-2410,
-wayne-openwrt-2305, wayne-openwrt. The 2410 rootfs now ships wlan.ko as a loadable module
-(CONFIG_QCA_CLD_WLAN=m). Watch it at
-https://github.com/DevHamid/wayne-openwrt/actions/runs/45885729188.
+**Status then: the corrected build had completed.** It used the intended kernel branch with a
+separately loadable Wi-Fi driver. An earlier published image had used a different kernel, which
+explained why the separate driver could not load. This was a build correction, not a working-radio result.
 
-**Important distinction:** run `45796829337` did build `debug/wayne-wlan-sfr-v2` and produced
-`wlan.ko` as a module — but that was a test build, not the ROM that ships. The ROM that ships
-came from run `45857710376`, which used `fix/ipa-ssr-race-20261126` (card #2) instead of
-`debug/wayne-wlan-sfr-v2` (card #1). So the published ROM still has qcacld built-in (`=y`) and
-wlan.ko can never load. Build `45885729188` is the one that should ship the module-based ROM.
+**Later correction (December 2):** that was not the whole Wi-Fi problem. The loader fix now ships,
+but the December 1 integrated image lacks service discovery. The latest update explains the
+separate startup exchange that crashes the registry-bearing kernel and the candidate fix being tested.
+Exact kernel versions and build records remain in the [technical README](README.md).
 
 For a while we believed Wi-Fi was stuck in the modem firmware: the theory was that the phone never
 handed the Wi-Fi service over to the system, and that a timing fix would unlock it.
@@ -303,9 +325,9 @@ The actual cause is a build mistake, and a simple one:
 - The separate driver file shipped in the ROM is then refused by the kernel, because the kernel
   already contains an identical copy of it. Two copies of the same driver cannot coexist.
 
-The fix is to rebuild from the branch that was always meant to ship it as a loadable module — the
-one that also carries the modem stability fixes. **That build is running now.** If it behaves, Wi-Fi
-should appear for the first time.
+The intended loadable-driver build completed in CI, but that did not prove working Wi-Fi on the
+phone. The later missing-directory and modem-startup findings supersede the expectation that
+this build correction alone would make the radio appear.
 
 **What this means:** the scary theory (broken firmware, broken modem) is off the table. What is left
 is ordinary engineering.
@@ -341,11 +363,12 @@ is ordinary engineering.
 ## 🔧 What we did to get here
 
 1. **Made the phone reachable** — a reliable network link over the USB cable, plus a serial console.
-2. **Stopped the modem crash loop** — the modem's diagnostic log stream needs something on the
-   OpenWrt side reading it continuously. We added that tiny reader as a boot service.
-3. **Proved the kernel was never the problem** — we compared a working phone and the broken one
-   side by side (kernel config, threads, device tree): identical. The difference was the software
-   *around* the modem.
+2. **Fixed one modem-crash cause** — the modem needs its diagnostic output read continuously.
+   We added a small reader that starts with the system. The later Wi-Fi-related startup crash
+   is a separate issue, described in the latest update.
+3. **Separated healthy hardware from software faults** — the modem hardware and SIM are now proven
+   working. That does not clear every kernel path: the Wi-Fi investigation found a specific startup
+   exchange that crashes the modem, and the candidate fix targets that exchange.
 4. **Got full modem control** — we can now talk to the modem directly (signal, registration, SIM,
    capabilities) from OpenWrt.
 5. **Chose the modem software stack** — ModemManager with its `qcom-soc` plugin, which is made
@@ -355,25 +378,31 @@ is ordinary engineering.
 
 ## 🔜 What's next
 
-1. **Fix the modem data path** — make the low-level data interface connect to its platform device,
-   build and install the local modem-software patch through the SDK, then repeat a cold boot.
-2. **Prove mobile internet** — obtain a cellular address and default route, then pass real traffic.
-   Registration and packet attachment are not enough.
-3. **Fix and test Wi-Fi startup** — resolve the built-in-versus-separate-driver mismatch, then verify
-   firmware readiness, radio detection, a secured network in LuCI, and a client connection.
-4. **Confirm SIM readiness automatically** — isolate the manual modem setup steps and verify that a
-   cold boot reaches the ready state without hand intervention.
-5. **Test the updater's safety limits** — same-baseline reboot, rollback, interruption recovery and
-   settings retention. Recovery remains the first-install path.
+1. **Test the radio-on step, then mobile internet.** The modem and SIM are ready. Run the authorized
+   bounded test; then require a network connection, internet address and actual traffic.
+2. **Install the matching candidate package with a backup.** The new kernel passed its build;
+   confirm the recovery package really contains it rather than the older nightly kernel.
+3. **Prove Wi-Fi while the modem stays alive.** The phone must find its Wi-Fi radio, start a secured
+   network from the web interface, and connect a client without crashing the modem.
+4. **Repeat after restarting.** Confirm that modem setup, SIM readiness, mobile traffic and Wi-Fi
+   return without manual repairs, and that saved settings remain.
+5. **Close the v1.0 installation and recovery gates.** The TWRP/OrangeFox package must install the
+   router system on the phone's SYSTEM partition, keep only the kernel and tiny starter in the
+   32 MiB boot partition, and keep settings on userdata through the filesystem configuration.
+   Verify the final package boots, preserves those settings and has a tested recovery path.
+   Updates are not yet proven safe against power loss.
 
 ---
 
 ## 📦 Try it / flash it
 
-- **Builds:** GitHub Actions builds the kernel and the ROM automatically on every push.
-- **Install:** put `wayne-openwrt-rom.zip` on the phone in recovery mode (TWRP/OrangeFox) and install
-  it — it writes the boot partition and the OpenWrt system partition.
-- **Safety:** the phone's IMEI, modem calibration and SIM data partitions are never touched.
+- **Downloads:** stable v0.14.6 and experimental nightly both have recovery packages. These are
+  development images, not a finished mobile hotspot; read the current limits above first.
+- **Install:** the recovery ZIP is installed from TWRP/OrangeFox on the phone. It writes the boot
+  partition and puts the router system on SYSTEM; a new baseline starts with this recovery path.
+- **Safety:** keep a verified boot backup and a recovery route. The installer targets boot and SYSTEM,
+  not modem identity or calibration. The December 1 boot backup exists; check its identity before use.
+  The normal web-interface firmware-upload page is not a supported installer for this custom package.
 
 ---
 
