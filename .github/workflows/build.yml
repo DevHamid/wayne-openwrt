@@ -262,19 +262,15 @@ jobs:
                  ls -la kernel/drivers/kernelsu; exit 1; }
           echo "KernelSU Kconfig present:"; head -5 kernel/drivers/kernelsu/Kconfig
 
-      # Pre-push qualification: build the unpublished kernel delta from the
-      # pinned live-device base. Only this disposable kit branch is published.
-      - name: Apply and regression-test IPA WAN status diagnostics
+      # Source branch was pushed before dispatch; assert its exact identity.
+      - name: Verify published IPA live-state source
         run: |
           set -o pipefail
-          test "$(git -C kernel rev-parse HEAD)" = e72ba86b4de751e16d8ed7b8eb927cf01ce29766
-          git -C kernel apply --check ../patches/ipa-wan-status.patch
-          git -C kernel apply ../patches/ipa-wan-status.patch
+          test "$(git -C kernel rev-parse HEAD)" = ad7c6ea646fc92265745672f78f19ec1352c8ef3
           git -C kernel diff --check
           python3 scripts/test-qmi-new-server-dedupe.py kernel | tee build/qmi-dedupe-tests.txt
-          sha256sum patches/ipa-wan-status.patch | tee -a build/kernel-source.txt
           git -C kernel hash-object drivers/soc/qcom/qmi_interface.c | tee build/qmi-source-blob.txt
-          sha256sum kernel/drivers/platform/msm/ipa/ipa_v2/{rmnet_ipa,ipa_dp,ipa_qmi_service}.c | tee build/ipa-wan-source-sha256.txt
+          sha256sum kernel/drivers/platform/msm/ipa/ipa_v2/{ipa,rmnet_ipa,ipa_dp,ipa_qmi_service}.c | tee build/ipa-wan-source-sha256.txt
 
       # The Wayne build resolves CONFIG_IPA=y with CONFIG_IPA3 unset. The
       # cloned source still has the parent fix only in the dead IPA3 copy, so
