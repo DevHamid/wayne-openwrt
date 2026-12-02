@@ -264,15 +264,17 @@ jobs:
 
       # Pre-push qualification: build the unpublished kernel delta from the
       # pinned live-device base. Only this disposable kit branch is published.
-      - name: Apply and regression-test QMI NEW_SERVER dedupe
+      - name: Apply and regression-test IPA WAN status diagnostics
         run: |
-          test "$(git -C kernel rev-parse HEAD)" = 351be85781b46f612765875e00832287289c12ce
-          git -C kernel apply --check ../patches/qmi-new-server-dedupe.patch
-          git -C kernel apply ../patches/qmi-new-server-dedupe.patch
+          set -o pipefail
+          test "$(git -C kernel rev-parse HEAD)" = e72ba86b4de751e16d8ed7b8eb927cf01ce29766
+          git -C kernel apply --check ../patches/ipa-wan-status.patch
+          git -C kernel apply ../patches/ipa-wan-status.patch
           git -C kernel diff --check
           python3 scripts/test-qmi-new-server-dedupe.py kernel | tee build/qmi-dedupe-tests.txt
-          sha256sum patches/qmi-new-server-dedupe.patch | tee -a build/kernel-source.txt
+          sha256sum patches/ipa-wan-status.patch | tee -a build/kernel-source.txt
           git -C kernel hash-object drivers/soc/qcom/qmi_interface.c | tee build/qmi-source-blob.txt
+          sha256sum kernel/drivers/platform/msm/ipa/ipa_v2/{rmnet_ipa,ipa_dp,ipa_qmi_service}.c | tee build/ipa-wan-source-sha256.txt
 
       # The Wayne build resolves CONFIG_IPA=y with CONFIG_IPA3 unset. The
       # cloned source still has the parent fix only in the dead IPA3 copy, so
@@ -437,6 +439,8 @@ jobs:
           cp kernel/drivers/soc/qcom/qmi_interface.c build/qmi_interface.c
           cp kernel/out/.config build/qmi-resolved-config.txt
           sha256sum kernel/out/drivers/soc/qcom/qmi_interface.o kernel/out/arch/arm64/boot/Image.gz-dtb | tee build/qmi-compiled-sha256.txt
+          python3 -c "import pathlib,zlib; k=zlib.decompressobj(31).decompress(pathlib.Path('kernel/out/arch/arm64/boot/Image.gz-dtb').read_bytes()); assert b'ipa-wan-dp: src=' in k; assert b'unsupported evt=%u' in k; assert b'ipa-wan-dp: modem filter request' in k; print('PASS: all IPA WAN diagnostic markers present')"
+          sha256sum kernel/out/drivers/platform/msm/ipa/ipa_v2/{rmnet_ipa,ipa_dp,ipa_qmi_service}.o | tee build/ipa-wan-object-sha256.txt
 
       - name: Upload QMI dedupe verification evidence
         uses: actions/upload-artifact@v4
@@ -449,6 +453,8 @@ jobs:
             build/qmi-resolved-config.txt
             build/qmi-compiled-sha256.txt
             build/kernel-source.txt
+            build/ipa-wan-source-sha256.txt
+            build/ipa-wan-object-sha256.txt
             kernel/out/drivers/soc/qcom/qmi_interface.o
           if-no-files-found: error
 

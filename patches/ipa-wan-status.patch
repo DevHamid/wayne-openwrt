@@ -1,0 +1,55 @@
+diff --git a/drivers/platform/msm/ipa/ipa_v2/ipa_dp.c b/drivers/platform/msm/ipa/ipa_v2/ipa_dp.c
+index 6cc2f2c..9836924 100644
+--- a/drivers/platform/msm/ipa/ipa_v2/ipa_dp.c
++++ b/drivers/platform/msm/ipa/ipa_v2/ipa_dp.c
+@@ -2941,6 +2941,12 @@ void ipa_lan_rx_cb(void *priv, enum ipa_dp_evt_type evt, unsigned long data)
+ 			metadata, *(u32 *)rx_skb->cb);
+ 	IPADBG_LOW("ucp: %d\n", *(u8 *)(rx_skb->cb + 4));
+ 
++	if (ep->client == IPA_CLIENT_APPS_LAN_WAN_PROD)
++		pr_info_ratelimited("ipa-wan-dp: src=%u dst=%u exception=%#x mask=%#x len=%u meta=%#x rt_local=%u rt_idx=%u rt_match=%u\n",
++			src_pipe, status->endp_dest_idx, status->exception,
++			status->status_mask, status->pkt_len, metadata,
++			status->route_local, status->route_tbl_idx,
++			status->route_match);
+ 	ep->client_notify(ep->priv, IPA_RECEIVE, (unsigned long)(rx_skb));
+ }
+ 
+diff --git a/drivers/platform/msm/ipa/ipa_v2/ipa_qmi_service.c b/drivers/platform/msm/ipa/ipa_v2/ipa_qmi_service.c
+index 26e3a0f..0b0025c 100644
+--- a/drivers/platform/msm/ipa/ipa_v2/ipa_qmi_service.c
++++ b/drivers/platform/msm/ipa/ipa_v2/ipa_qmi_service.c
+@@ -116,6 +116,9 @@ static void handle_install_filter_rule_req(struct qmi_handle *qmi_handle,
+ 	int rc = 0, i;
+ 
+ 	rule_req = (struct ipa_install_fltr_rule_req_msg_v01 *)decoded_msg;
++	pr_info("ipa-wan-dp: modem filter request valid=%u count=%u\n",
++		rule_req->filter_spec_list_valid,
++		rule_req->filter_spec_list_len);
+ 	memset(rule_hdl, 0, sizeof(rule_hdl));
+ 	memset(&resp, 0, sizeof(struct ipa_install_fltr_rule_resp_msg_v01));
+ 	IPAWANDBG("Received install filter Request\n");
+diff --git a/drivers/platform/msm/ipa/ipa_v2/rmnet_ipa.c b/drivers/platform/msm/ipa/ipa_v2/rmnet_ipa.c
+index af07dd7..e0c99d5 100644
+--- a/drivers/platform/msm/ipa/ipa_v2/rmnet_ipa.c
++++ b/drivers/platform/msm/ipa/ipa_v2/rmnet_ipa.c
+@@ -1178,7 +1178,8 @@ static void apps_ipa_tx_complete_notify(void *priv,
+ 	}
+ 
+ 	if (evt != IPA_WRITE_DONE) {
+-		IPAWANERR("unsupported evt on Tx callback, Drop the packet\n");
++		IPAWANERR("unsupported evt=%u on Tx callback, caller=%pS\n",
++			  evt, __builtin_return_address(0));
+ 		dev_kfree_skb_any(skb);
+ 		dev->stats.tx_dropped++;
+ 		return;
+@@ -1606,6 +1607,9 @@ static int ipa_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
+ 			if (rc)
+ 				IPAWANERR("failed to config egress endpoint\n");
+ 
++			pr_info("ipa-wan-dp: egress rc=%d rules=%d modem_flt=%d\n",
++				rc, num_q6_rule, ipa_qmi_ctx ?
++				ipa_qmi_ctx->modem_cfg_emb_pipe_flt : -1);
+ 			if (num_q6_rule != 0) {
+ 				/* already got Q6 UL filter rules*/
+ 				if (ipa_qmi_ctx &&
