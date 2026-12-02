@@ -6,48 +6,33 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
-## Latest update (2026-12-02) — modem/SIM proven; QRTR HELLO-gating kernel built, hardware gates open
+## Latest update (2026-12-02 late) — recovered baseline; matched-pair candidate in progress
 
-**`main` is at `fff301b`. The WLAN-loader fix is already shipped, not waiting for its first image.** The remaining Wi-Fi blocker is the missing in-kernel QRTR service registry on the December 1 integrated image; the registry-bearing kernel needs a separate modem-safety fix. Source, kernel build, assembled ROM, published download and installed phone state are distinct checkpoints.
+Source changes, kernel artifacts, assembled recovery ZIPs, published releases, and installed-phone behavior are separate checkpoints. A green kernel build is not a paired ROM or a device pass.
 
-### Releases and kernel provenance
+### Phone state and independent radio gates
 
-- **Latest stable: [v0.14.6](https://github.com/DevHamid/wayne-openwrt/releases/tag/v0.14.6), published 2026-12-01**, tag `a69eafea903d`. Its recovery ZIP includes the built-in-WLAN loader fix. The release notes also identify that fix; it did not first appear with the later reconcile merge.
-- **[nightly](https://github.com/DevHamid/wayne-openwrt/releases/tag/nightly), prerelease published 2026-12-02**, points at `fff301b` but embeds the older kernel from [run `44445539855`](https://github.com/DevHamid/wayne-openwrt/actions/runs/44445539855), source `7b24eac` (2026-11-19). It is **not** a clean `fff301b`-kernel/split-ROM pairing.
-- **Fresh `fff301b` builds completed successfully:** kernel [run `46744862253`](https://github.com/DevHamid/wayne-openwrt/actions/runs/46744862253) and `build-2410-split-rom.yml` [run `46782688688`](https://github.com/DevHamid/wayne-openwrt/actions/runs/46782688688). The split-ROM artifact is `wayne-openwrt-2410-rom` (351 MB; artifact `15558251299`, expires 2027-03-02). Its annotation explicitly warns: **"source kernel has no in-kernel QRTR service registry."** This ROM carries the loader fix but cannot close the Wi-Fi PHY gate without the registry.
+- **Recovered baseline (on-device readback, 2026-12-02):** the phone is stable on the [v0.14.5 release](https://github.com/DevHamid/wayne-openwrt/releases/tag/v0.14.5), running ImmortalWrt 24.10.4 / Linux 4.19.325 with SSH reachable. The serial-console `login.sh` fix is [commit `fe37892`](https://github.com/DevHamid/wayne-openwrt/commit/fe37892d2ac463e545b382ffa8682928797f643e). This is the known-good baseline, not validation of the candidate kernel.
+- **Modem hardware and SIM are proven on-device.** SIM readiness does not close the separate UIM provisioning gate: the device's QMI `ChangeProvisioningSession` probe still reports result `12288` (2026-12-02). Registration, bearer, IP/default route, and real traffic remain unproven. This provisioning issue is independent of Wi-Fi; the helper source is [`tools/wayne-uim-activate.c`](tools/wayne-uim-activate.c).
+- **Wi-Fi root cause is isolated:** the in-kernel QRTR registry's unsolicited service-table push on modem `HELLO` crashes the sdm660 modem. [Source commit `351be85781b4`](https://github.com/DevHamid/LKGeek_sdm660/commit/351be85781b46f612765875e00832287289c12ce) places that push behind `qrtr_push_on_hello`, default **OFF**, while retaining lookup answers. The gate is reversible; its on-device effect is not yet tested.
 
-Both downloaded recovery ZIPs contain identical `wlan-load.sh` handling for `/sys/module/wlan` and `modules.builtin`. Their recorded SHA-256 values distinguish the ZIPs, not the loader:
+### Kernel artifact and matched-ROM build
 
-| Recovery ZIP | SHA-256 |
-|---|---|
-| v0.14.6 `wayne-openwrt-rom.zip` | `c11370dba9dbcbeaec57b587a136ba7148e32c024bc084930862e70174de8687` |
-| nightly `wayne-openwrt-rom.zip` | `409f578a3740eb0621f752e28cf765ec2ad5dcc58da111f8dfaaecf4fdf2a1cd` |
+- [Kernel_Action run `46818085386`](https://github.com/DevHamid/Kernel_Action/actions/runs/46818085386) completed successfully for branch `debug/wayne-qrtr-gate-hello` / source `351be85781b4`. The downloaded and checked `boot.img` has `ANDROID!` magic, is **17,866,752 bytes**, and has SHA-256 prefix **`8cb1feba…`**. This verifies the standalone kernel boot artifact only—not the matched system rootfs or a phone boot.
+- The candidate matched-ROM build is now in progress in [repo build run `46941668624`](https://github.com/DevHamid/wayne-openwrt/actions/runs/46941668624), dispatched with `kernel_ref=debug/wayne-qrtr-gate-hello`. It is intended to produce the paired recovery ROM; no completed pair or candidate-phone result is claimed yet.
+- **Hard pairing rule:** the kernel is built into the boot image. Its kernel + tiny system-bootstrap initramfs and the OpenWrt `SYSTEM` rootfs must be built together as a matched pair. Flashing a standalone Kernel_Action/dev `boot.img` onto a different OpenWrt rootfs can fall back to recovery or fail at the serial `login.sh` console. The only known clean route is the repository's own [`build-2410-split-rom.yml`](.github/workflows/build-2410-split-rom.yml), which packages the paired boot image and rootfs together. The build recipe's boot/rootfs assembly and 32 MiB size gate are in [`build.yml`](.github/workflows/build.yml).
 
-### Last verified device state and remaining radio gates
+### v1.0 acceptance gates
 
-The live December 1 image is Linux **4.19.325 remastered**. Do not infer its kernel contents from the newest release tag.
-
-- **Modem hardware and SIM are proven:** modem subsystem `ONLINE`, `crash_count=0`; slot-1 USIM `READY`, PIN1 disabled. The old `detected`/never-`ready` snapshot is superseded.
-- **IPA net-port parenting is proven on-device:** KERNEL v2 `733ea7c2` gives `rmnet_ipa0` its platform parent and lets ModemManager pair control and data ports. The patched `modemmanager_1.22.0-r21_aarch64_generic.ipk` and `wayne-dpm-open` init service ship the DPM-open fix on `main`; neither is still awaiting implementation. This does not prove a live data call.
-- **The immediate cellular blocker is radio-off:** DMS operating mode is `shutting-down`, even though the modem subsystem is online. A bounded radio-on test (`--dms-set-operating-mode=online`) was authorized on 2026-12-02; no result is claimed here. Then verify registration, bearer, IPv4/default route and real traffic. Earlier registration/signal observations are historical, not proof of the current radio state.
-- **Wi-Fi regressed at service discovery:** `REGISTRY_ANY=0` on the December 1 integrated image. ICNSS never receives WLFW service **69**, never sends `IND_REGISTER`, and no PHY appears. The November 22–23 sfr-v2 test images had the registry. Fixing the loader alone cannot restore the missing service discovery.
-- **The registry-bearing kernel's crash trigger is isolated:** its QRTR `HELLO` service-table push causes modem `ERR_FATAL` around 69 seconds. This is separate from the IPA use-after-free, already fixed on sfr-v2 (`f997eb3`). Removing the registry avoids that exchange but also blocks Wi-Fi discovery.
-
-### Unifying-kernel candidate — CI passed, phone validation pending
-
-[Kernel source `351be85781b4`](https://github.com/DevHamid/LKGeek_sdm660/commit/351be85781b46f612765875e00832287289c12ce), branch `debug/wayne-qrtr-gate-hello`, gates the unsolicited HELLO table-push behind module parameter `qrtr_push_on_hello`, **default OFF**. Lookup-answering stays enabled for Wi-Fi. The switch is reversible; modem survival with the registry is still a device acceptance gate, not a result inferred from the default.
-
-The dispatched [Kernel_Action run `46818085386`](https://github.com/DevHamid/Kernel_Action/actions/runs/46818085386) has now **completed successfully**; its log identifies that branch and compiled version `351be857`. The run's workflow-head SHA belongs to the build recipe, not the kernel source. This is the candidate intended to combine the registry, loadable `wlan.ko` and modem stability. A matched split-ROM and on-device modem/Wi-Fi test remain unverified.
-
-**Next:** run the authorized bounded radio-on check on the known baseline; separately pair the candidate kernel with the split-ROM and retain the loader fix. With backup/readback precautions, verify no modem crash loop, WLFW discovery → `IND_REGISTER` → PHY → scan → secured AP/client operation in LuCI, then repeat cellular data and cold-boot checks. The December 1 boot backup exists (SHA-256 `e898b0e8` prefix); check the full digest before reuse.
-
-### Verification boundaries and v1.0
-
-CI success and the shipped loader/DPM fixes are real milestones, but do not prove mobile traffic, a Wi-Fi radio, or update safety. The v1.0 product remains a **TWRP/OrangeFox recovery ZIP**: `rootfs.tar.gz` on **SYSTEM (ext4)**; the **32 MiB boot partition** holds only the kernel + tiny initramfs; persistent configuration/overlay lives on userdata via the rootfs fstab. Final acceptance still needs the matched image to boot through recovery, both radios to work together, configuration to survive reboot, and rollback/interruption behavior to be tested. OTA is not atomic or proven power-loss safe. Native `/sbin/sysupgrade` and LuCI firmware upload remain unsupported for the custom Wayne bundle.
+- **Product layout is fixed:** TWRP/OrangeFox recovery ZIP; `rootfs.tar.gz` installed on **SYSTEM (ext4)**; the **32 MiB boot partition** holds only kernel + tiny bootstrap; persistent configuration/overlay is on userdata via fstab.
+- **Candidate ROM/device gate:** finish and inspect the matched artifact, install it through recovery with a verified backup, then verify SYSTEM mount, bootstrap handoff, SSH, and repeatable cold boot. Do not substitute a standalone boot image.
+- **Wi-Fi gate:** with the HELLO table-push disabled, prove the modem remains alive and service discovery reaches WLFW → `IND_REGISTER` → PHY → scan → secured AP/client operation.
+- **Independent cellular gate:** resolve the SIM provisioning result, then prove registration, bearer, IP/default route, and real traffic; repeat with Wi-Fi enabled.
+- **Persistence/recovery gate:** verify settings across reboot and test recovery/rollback and interruption behavior. OTA is not atomic or proven power-loss safe. Native `/sbin/sysupgrade` and LuCI firmware upload remain unsupported for the custom Wayne bundle.
 
 ## Historical updates — newer corrections above take precedence
 
-The entries below retain earlier observations and plans, including superseded diagnoses. Build-in-progress statements describe their dated sessions, not current build status. The December 2 update above takes precedence: the loader fix is shipped, the v2 net-port fix and SIM readiness are device-proven, and the immediate gates are radio-on and a registry-bearing kernel that keeps the modem alive.
+The entries below retain earlier observations and plans, including superseded diagnoses. They describe their dated sessions, not the current phone state. The December 2 late update above takes precedence: the phone is recovered on v0.14.5, the HELLO table-push gate has built, the paired ROM is in progress, and the separate SIM-provisioning gate remains open.
 
 ## Patched ModemManager 1.22.0-r21 — the MM userspace fix is now a built .ipk (2026-11-30)
 
@@ -525,7 +510,7 @@ Activity and tagged builds are rendered from this repo's own history by `.github
   <img src="docs/diagrams/timeline.svg" width="960" alt="Release milestones from v0.9.12 to v0.9.16">
 </picture>
 
-**Overall state:** M1–M7 recorded below; M8 active. Recovery installation and boot have passed on an earlier baseline; M9 still needs acceptance of the final matched kernel/rootfs, both radios and persistent configuration.
+**Overall state:** M1–M7 remain closed. M8 is active: the phone has been recovered to its stable v0.14.5 baseline, the modem-safe Wi-Fi kernel passed its standalone build, and the matched recovery image is still building. M9/v1.0 is not accepted until that paired ROM boots and both radio paths, persistence, and recovery are proven.
 
 ```
 YOU ARE HERE
@@ -549,13 +534,13 @@ YOU ARE HERE
 
 - **M5:** ONE configfs gadget (`g1`) = ACM serial (`ttyGS0`↔`ttyACM0`) + RNDIS ethernet (`usb0`↔PC). DHCP + dropbear → `ssh root@192.168.42.1`. Dropbear duplicate-`Interface` bug fixed (normalize to single `usb0` each boot). *Closeout:* flash v0.9.6 installer-boot → zero-touch SSH; re-test on a good USB port (PC port 3-1.2 is a bad Acer hub, not the phone).
 
-### 🔜 Next — structure-first execution
+### 🔜 Next — matched image, then device acceptance
 
-1. **Check the radio-on gate on the known baseline.** The modem subsystem and SIM are ready; use the authorized bounded test, then require registration, bearer, IPv4/default route and real traffic.
-2. **Pair the CI-built HELLO-gating kernel with the split-ROM.** Verify the kernel source and module provenance explicitly; neither nightly's tag nor the registry-less `fff301b` artifact proves that pairing.
-3. **Prove Wi-Fi without losing the modem.** Require registry lookup answers → WLFW/ICNSS readiness → PHY → scan → secured AP/client test, with no modem crash loop.
-4. **Repeat cold-boot and runtime checks.** Re-read the net-port parent/driver, DPM setup, SIM readiness and cellular traffic; check installed userspace package versions rather than assuming a new source commit updated the phone.
-5. **Close the v1.0 recovery and persistence gates.** Install the final paired ZIP through TWRP/OrangeFox: 32 MiB boot = kernel + tiny initramfs, SYSTEM ext4 = `rootfs.tar.gz`, userdata = config/overlay via fstab. Verify mount/handoff markers, SSH after reboot, settings retention and the backup/rollback path; extraction alone is insufficient.
+1. **Finish and inspect the matched ROM build.** The in-progress build uses the HELLO-gated kernel; confirm the boot image and SYSTEM rootfs came from the same build before flashing.
+2. **Install only the matched recovery ZIP.** With a verified backup, use TWRP/OrangeFox and check SYSTEM mount, bootstrap handoff, SSH, and cold boot. A standalone developer `boot.img` is not a valid substitute for the pair.
+3. **Prove Wi-Fi without losing the modem.** Keep the unsolicited table push disabled; require modem survival, WLFW discovery → `IND_REGISTER` → PHY → scan → secured AP/client operation.
+4. **Close the separate cellular/SIM gate.** Resolve the outstanding SIM provisioning result, then verify registration, bearer, IPv4/default route, and real traffic. Repeat cellular checks with Wi-Fi enabled; neither historical radio observations nor SIM readiness proves a live connection.
+5. **Close v1.0 persistence and recovery gates.** The ZIP must install `rootfs.tar.gz` to SYSTEM (ext4), keep only kernel + tiny bootstrap on the 32 MiB boot partition, and store persistent configuration on userdata. Verify saved settings, recovery/rollback, and interruption behavior.
 
 #### Historical closeout notes
 
@@ -570,16 +555,16 @@ YOU ARE HERE
   - **Kernel audit 2026-10-17 (v0.9.10).** The vendor defconfig already had `CGROUPS`, `CGROUP_SCHED`, `CGROUP_CPUACCT`, `NAMESPACES`, `NET_NS`, `OVERLAY_FS`, `BRIDGE`, `NF_NAT`, `NETFILTER_XT_TARGET_MASQUERADE`. Missing and now added to the fragment: `MEMCG`, `MEMCG_SWAP`, `CGROUP_DEVICE`, `CGROUP_FREEZER`, `CGROUP_PIDS`, `VETH`, `BRIDGE_NETFILTER`. Without `MEMCG` dockerd aborts with "kernel does not support memory limit capabilities"; without `VETH` containers get no network. `USER_NS` stays OFF (vendor default) — dockerd does not need it, only rootless mode does.
   - **Probe shipped (v0.9.10):** `scripts/m7-docker-probe.sh` → `/root/m7.sh`. One line: `sh /root/m7.sh`. It reads `/proc/cgroups`, mounts memory/freezer/pids/devices, opens a fresh net namespace (`unshare -n`), does a REAL overlay mount with copy-up write on the actual root filesystem, creates a veth pair + bridge, and pushes a MASQUERADE rule. Verdict line: `M7=YES` / `M7=DEGRADED` / `M7=NO`. Log: `/root/m7.log`. Read-only apart from temp objects it deletes; touches no USB, display or partition.
   - **Still unknown until booted:** whether `overlay2` works on this f2fs/ext4 rootfs, whether dockerd starts under 4.19 without a seccomp profile fight, and real memory headroom (3 GB RAM, OpenWrt base is ~50 MB). Those are answered by the probe, not by reading config.
-- **M8 — Full OpenWrt experience on 21.02/24.10 (active, structure-first).** The RAM-only image is a test vehicle; the product is the split boot/system ROM.
-  - **M8-S0 — Base runtime. ✅ Baseline verified.** OpenWrt boots with shell/SSH. The December 1 image has modem subsystem `ONLINE`, `crash_count=0` and a ready SIM, but lacks the Wi-Fi service registry. Stability of the new registry-bearing kernel still needs a phone test.
+- **M8 — Full OpenWrt experience (active, split-ROM product path).** The current phone baseline has been recovered on the v0.14.5 release; the candidate kernel and matched recovery image are separate pending checkpoints.
+  - **M8-S0 — Base runtime. ✅ Stable baseline restored.** On-device readback: ImmortalWrt 24.10.4, Linux 4.19.325, SSH reachable; the `login.sh` console fix is included in v0.14.5. This does not validate the new kernel.
   - **M8-S1 — ujail compatibility. ✅ CI / ⏳ final-image readback.** Run `44397558231` built `procd-ujail` from the pinned 24.10 SDK. Check the installed package version and `/sbin/ujail` hash on the final image; do not reuse an older phone-version snapshot as current evidence.
-  - **M8-S2 — Split boot/system product structure. ▶ Final acceptance.** The 32 MiB boot partition holds kernel + tiny static bootstrap; `system` is ext4 and receives `rootfs.tar.gz`; userdata carries persistent config/overlay selected by the rootfs fstab. No full OpenWrt rootfs belongs in the product boot image.
-  - **M8-S3 — Runtime handoff. ✅ Earlier recovery baseline / ⏳ final pairing.** Repeat partition discovery, ext4 mount, `/sbin/init`, `switch_root` and post-handoff SSH checks on the final matched image. Recovery extraction alone is not a boot result.
-  - **M8-S4 — Wi-Fi. ⏳ Blocked at registry/WLFW discovery.** The shipped loader fix is not the missing registry. HELLO-gating kernel CI passed; device acceptance requires modem survival, WLFW service 69, `IND_REGISTER`, PHY, scan and secured AP/client operation.
-  - **M8-S5 — Cellular data. ⏳ Radio-on, then traffic.** v2 net-port parenting and SIM readiness are device-proven; DPM fixes ship on `main`. DMS is currently `shutting-down`. Complete the authorized bounded radio-on check, then verify registration, bearer, IPv4/default route and real traffic. No calibration/EFS writes.
+  - **M8-S2 — Split boot/system product structure. ▶ Candidate pairing in progress.** The 32 MiB boot partition holds only the built-in kernel + tiny static bootstrap; SYSTEM is ext4 and receives `rootfs.tar.gz`; userdata carries persistent config/overlay selected by fstab. Kernel/bootstrap and rootfs must be produced as a matched pair; a standalone dev `boot.img` is not a product image.
+  - **M8-S3 — Runtime handoff. ✅ v0.14.5 recovery baseline / ⏳ candidate pair.** The release baseline boots with SSH. Repeat SYSTEM discovery, ext4 mount, `/sbin/init`, `switch_root` and post-handoff SSH checks on the candidate pair; a successful standalone kernel build or ZIP extraction is not a boot result.
+  - **M8-S4 — Wi-Fi. ⏳ Root cause fixed in source; matched image and device acceptance pending.** The QRTR HELLO table push crashes the modem; the candidate leaves lookup answers available and gates the unsolicited push OFF by default. Verify modem survival, WLFW service 69, `IND_REGISTER`, PHY, scan, and secured AP/client operation on the matched ROM.
+  - **M8-S5 — Cellular/SIM. ⏳ Separate UIM provisioning gate.** Modem hardware and SIM readiness are proven, but on-device `ChangeProvisioningSession` still reports `12288`. This is independent of the Wi-Fi fix. Registration, bearer, IPv4/default route, and real traffic remain unproven; resolve provisioning, then verify those states and test coexistence with Wi-Fi.
   - **M8-S6 — Services and polish. ⏳ Pending.** LuCI, firewall/NAT zones, native services, feeds, and reboot-persistent configuration. Docker remains out of v1.0 because M7 is closed NO.
-  *Done when:* the matched split ROM boots from recovery-installed system, SSH and native services survive reboot, and cellular traffic plus secured Wi-Fi work together.
-- **M9★ — Polish + recovery-flashable ROM → v1.0.** Recovery installation/boot has passed on an earlier baseline; the final pairing is not accepted yet. The ZIP installs rootfs to **SYSTEM (ext4)** and kernel + tiny initramfs to **boot (32 MiB)**; configuration/overlay lives on userdata via fstab. *Done when:* the final ZIP boots from TWRP/OrangeFox, both radios pass, settings survive reboot, rollback/recovery behavior is verified, and `v1.0` is published.
+  *Done when:* the matched split ROM boots from recovery-installed SYSTEM, SSH and native services survive reboot, and cellular traffic plus secured Wi-Fi work together.
+- **M9★ — Polish + recovery-flashable ROM → v1.0.** Recovery install/boot is proven on v0.14.5, but the candidate pairing is not accepted yet. The ZIP installs rootfs to **SYSTEM (ext4)** and only kernel + tiny bootstrap to **boot (32 MiB)**; configuration/overlay lives on userdata via fstab. *Done when:* the final paired ZIP boots from TWRP/OrangeFox, the modem survives and Wi-Fi works, SIM provisioning and cellular traffic pass, settings survive reboot, recovery/rollback behavior is verified, and `v1.0` is published.
 
 ### 🔮 Future track (parked, post-v1.0)
 

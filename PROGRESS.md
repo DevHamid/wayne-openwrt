@@ -1,7 +1,7 @@
 # Wayne Pocket Modem — Progress
 
 **Project:** turn an old Xiaomi Mi 6X phone into a **pocket LTE modem + Wi-Fi router** running OpenWrt.
-This page is the plain-English progress report. The technical details live in the [main README](README.md).
+This page is the plain-English progress report. The technical details and evidence links live in the [main README](README.md).
 
 ---
 
@@ -9,58 +9,37 @@ This page is the plain-English progress report. The technical details live in th
 
 | Area | Status |
 |---|---|
-| OpenWrt boots on the phone | ✅ Working — clean recovery install validated |
-| Remote access over the USB cable | ✅ Working |
-| **Modem hardware** | ✅ **Running with no crashes in the latest device check** |
-| **SIM card** | ✅ **Ready in slot 1; its PIN lock is disabled** |
-| Cellular radio / network connection | 🟡 Radio is off; a bounded radio-on test is authorized, not yet reported |
-| **Mobile internet** | 🟡 **Not proven — still needs a network connection, internet address and real traffic** |
+| OpenWrt boots on the phone | ✅ Recovered and stable on the v0.14.5 release boot (ImmortalWrt 24.10.4, Linux 4.19.325) |
+| Remote access over the USB cable | ✅ SSH reachable |
+| **Modem hardware and SIM** | ✅ Hardware and inserted SIM readiness are proven |
+| SIM provisioning / cellular service | 🟡 A separate SIM-activation step remains unresolved; mobile internet is not proven |
 | Direct modem control from OpenWrt | ✅ Working |
-| Serial debug console over the USB cable | ✅ Working |
-| Standard modem software | ✅ Data-port fix proven on the phone; setup fixes ship, but internet testing remains |
-| Wi-Fi | 🔧 Blocked by missing service discovery; the crash-trigger fix has passed its build, not its phone test |
-| Update packages | ✅ Stable and experimental recovery downloads exist; updater safety checks remain |
+| Wi-Fi | 🛠️ Root cause found; reversible safeguard built; matched-image phone test pending |
+| Candidate recovery image | 🔄 The paired boot + system image is being built; it is not ready to flash yet |
+| v1.0 readiness | ⏳ Both-radio operation, saved settings, and recovery/rollback still need proof |
 
-**The headline:** the modem hardware and SIM are proven working. The next cellular step is reversible:
-turn the radio on for a bounded test. That is a step toward a live connection, not a promise that
-internet traffic will immediately work. Wi-Fi now has a specific software cause and a built fix to test.
+**The headline:** the phone is back and stable on its known-good release, and the modem hardware and SIM are proven. Wi-Fi's crash cause is now understood and a reversible fix has built successfully. The safe, matched recovery image is still being assembled; neither Wi-Fi nor mobile internet has passed its final phone test.
 
 ---
 
-## 🆕 Latest update (December 2, 2026) — modem and SIM ready; Wi-Fi crash trigger isolated
+## 🆕 Latest update (December 2, 2026, late) — stable baseline restored; matched Wi-Fi fix is building
 
-- **The phone has passed the hardware checks that were still open before.** On the December 1
-  installed image, the modem is running with no recorded crashes and the SIM is ready. The earlier
-  report that the SIM never became ready is out of date. The fix that connects the modem's control
-  and data sides has also been proven on the phone; the remaining setup fixes ship with the software.
-- **The cellular radio is currently switched off.** Turning it on for a short, controlled test was
-  authorized on December 2. We still need to see it join the network, obtain an internet address
-  and carry real traffic. Earlier successful registration does not prove it is connected now.
-- **Wi-Fi lost an internal service directory.** The December 1 image is missing the directory that
-  lets the Wi-Fi driver find the modem's Wi-Fi service. Earlier test images had it. We traced the
-  crash that held that version back to a specific startup exchange: a greeting made the kernel
-  send the modem its entire service list, and that unsolicited list crashed the modem.
-- **The candidate fix keeps the directory but disables that unsolicited startup push by default.**
-  It still answers requests to find services. The setting can be switched back for comparison;
-  whether it keeps the modem alive while Wi-Fi starts must still be tested on the phone.
-- **The new kernel build has now passed on GitHub.** It was in flight at the start of this update;
-  the result is now a successful build, not yet a verified phone image. We still need a matching
-  recovery package and a test showing mobile service and Wi-Fi working together.
-- **The Wi-Fi loader fix is already available.** Both the stable v0.14.6 release (December 1) and
-  experimental nightly download (December 2) include it. Nightly's newer label does not mean it
-  contains the fresh kernel: it reuses an older one. The fresh main-branch recovery-package build
-  also finished, but its kernel still lacks the service directory. Neither download closes the
-  Wi-Fi test by itself. Exact build evidence is in the [technical README](README.md#releases-and-kernel-provenance).
+- **The phone is recovered and stable on its [v0.14.5 release boot](https://github.com/DevHamid/wayne-openwrt/releases/tag/v0.14.5).** It runs ImmortalWrt 24.10.4 with Linux 4.19.325, and SSH is reachable. The release includes the fixed serial-console login path. These are on-phone checks of the safe baseline, not a test of the new Wi-Fi kernel.
+- **The modem hardware and SIM are proven, but SIM provisioning is a separate open problem.** The phone can see and use the SIM hardware, but the SIM's modem activation/provisioning step has not completed. That issue is independent of the Wi-Fi crash and still blocks a proven cellular connection. Details and the device result are in the [technical README's device-status section](README.md#phone-state-and-independent-radio-gates).
+- **We found why Wi-Fi was crashing the modem.** During startup the kernel was sending the modem an unsolicited full list of services. That startup message crashes this modem. The new fix turns off only that automatic message by default while keeping service lookups available; it can be turned back on for a controlled comparison. This is a reversible software safeguard, not yet a demonstrated Wi-Fi result.
+- **The new kernel passed its build** ([build run `46818085386`](https://github.com/DevHamid/Kernel_Action/actions/runs/46818085386)), but it is not a phone-ready image by itself. The checked boot image contains the kernel, but the kernel is built into it and its small startup system must match the OpenWrt system on the phone. Using a standalone developer boot image on a different system has led to recovery or a broken login console. The safe path is one recovery package built with the matched boot and system parts.
+- **That paired recovery image is now being built** ([matched build run `46941668624`](https://github.com/DevHamid/wayne-openwrt/actions/runs/46941668624)). It has not completed and has not been flashed, so there is no claim yet that the new kernel keeps the modem alive or brings up Wi-Fi. The [technical README](README.md) links the candidate kernel source and build recipe.
 
-### What the computer checks prove — and do not prove
+### What is proven — and what is not
 
-A passing build means the candidate software compiled; the published downloads also contain the
-loader fix. Those are useful milestones. They do not prove that the phone can share mobile internet,
-start a secured Wi-Fi network or recover safely from an interrupted update.
+The successful kernel build proves the candidate compiled and its boot artifact passed checks. It does not prove that the matched recovery package is complete, that the phone boots it, that Wi-Fi starts, or that cellular internet works. The recovered v0.14.5 boot proves a stable rollback baseline, not success of the candidate.
 
-**Next:** test radio-on on the known baseline, then test the matching kernel/recovery package with
-backup and readback precautions. A working pocket modem needs both radios on the same image,
-real internet traffic and settings that survive a restart. There is no verified completion date yet.
+**Next gates to v1.0:**
+
+1. Finish and inspect the matched recovery package. Do not flash a standalone boot image onto the installed OpenWrt system.
+2. With a backup ready, test the pair on the phone: normal boot and SSH, no modem crash, Wi-Fi discovery, radio appearance, scan, and a secured Wi-Fi client connection; then repeat after a cold boot.
+3. Separately resolve SIM provisioning, then prove cellular registration, an internet connection and real traffic. Confirm Wi-Fi and cellular work together.
+4. Verify settings survive reboot and test recovery/rollback and interrupted-update behavior. The product layout remains a recovery ZIP with the rootfs on SYSTEM (ext4), only kernel + tiny startup system on the 32 MiB boot partition, and saved settings on userdata.
 
 ---
 
@@ -378,31 +357,20 @@ is ordinary engineering.
 
 ## 🔜 What's next
 
-1. **Test the radio-on step, then mobile internet.** The modem and SIM are ready. Run the authorized
-   bounded test; then require a network connection, internet address and actual traffic.
-2. **Install the matching candidate package with a backup.** The new kernel passed its build;
-   confirm the recovery package really contains it rather than the older nightly kernel.
-3. **Prove Wi-Fi while the modem stays alive.** The phone must find its Wi-Fi radio, start a secured
-   network from the web interface, and connect a client without crashing the modem.
-4. **Repeat after restarting.** Confirm that modem setup, SIM readiness, mobile traffic and Wi-Fi
-   return without manual repairs, and that saved settings remain.
-5. **Close the v1.0 installation and recovery gates.** The TWRP/OrangeFox package must install the
-   router system on the phone's SYSTEM partition, keep only the kernel and tiny starter in the
-   32 MiB boot partition, and keep settings on userdata through the filesystem configuration.
-   Verify the final package boots, preserves those settings and has a tested recovery path.
-   Updates are not yet proven safe against power loss.
+1. **Finish and verify the matched recovery image.** The candidate build is in progress; check that the boot image and SYSTEM rootfs are a pair before installation.
+2. **Test the pair on the recovered phone.** With a verified backup, install through TWRP/OrangeFox; check normal boot, SSH, and a cold restart. Keep the known-good v0.14.5 recovery route.
+3. **Prove Wi-Fi without crashing the modem.** Check that the modem stays alive, the phone finds its Wi-Fi radio, and a secured Wi-Fi network accepts a client.
+4. **Resolve the separate SIM-provisioning issue.** Then verify network registration, an internet address, and real traffic; repeat while Wi-Fi is operating.
+5. **Close v1.0 gates.** Confirm settings survive reboot and test recovery/rollback and interrupted-update behavior. The product remains a recovery ZIP with the rootfs on SYSTEM (ext4), only kernel + tiny startup system on the 32 MiB boot partition, and settings on userdata.
 
 ---
 
 ## 📦 Try it / flash it
 
-- **Downloads:** stable v0.14.6 and experimental nightly both have recovery packages. These are
-  development images, not a finished mobile hotspot; read the current limits above first.
-- **Install:** the recovery ZIP is installed from TWRP/OrangeFox on the phone. It writes the boot
-  partition and puts the router system on SYSTEM; a new baseline starts with this recovery path.
-- **Safety:** keep a verified boot backup and a recovery route. The installer targets boot and SYSTEM,
-  not modem identity or calibration. The December 1 boot backup exists; check its identity before use.
-  The normal web-interface firmware-upload page is not a supported installer for this custom package.
+- **Existing downloads:** the [v0.14.6 stable release](https://github.com/DevHamid/wayne-openwrt/releases/tag/v0.14.6) and experimental nightly are development images, not proof that the new Wi-Fi fix works on the phone. The phone's current known-good baseline is v0.14.5.
+- **Candidate image:** the matched recovery ROM is still building; wait for its completion and verification before flashing it.
+- **Install:** use the full recovery ZIP from TWRP/OrangeFox. Never flash a standalone Kernel_Action/developer `boot.img` onto the installed OpenWrt rootfs—the built-in kernel and system bootstrap must match the SYSTEM rootfs.
+- **Safety:** keep a verified boot backup and recovery route. The installer targets boot and SYSTEM, not modem identity or calibration. The normal web-interface firmware-upload page is not a supported installer for this custom package; update interruption/rollback safety is not yet proven.
 
 ---
 
