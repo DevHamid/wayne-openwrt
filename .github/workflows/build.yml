@@ -262,6 +262,18 @@ jobs:
                  ls -la kernel/drivers/kernelsu; exit 1; }
           echo "KernelSU Kconfig present:"; head -5 kernel/drivers/kernelsu/Kconfig
 
+      # Pre-push qualification: build the unpublished kernel delta from the
+      # pinned live-device base. Only this disposable kit branch is published.
+      - name: Apply and regression-test QMI NEW_SERVER dedupe
+        run: |
+          test "$(git -C kernel rev-parse HEAD)" = 351be85781b46f612765875e00832287289c12ce
+          git -C kernel apply --check ../patches/qmi-new-server-dedupe.patch
+          git -C kernel apply ../patches/qmi-new-server-dedupe.patch
+          git -C kernel diff --check
+          python3 scripts/test-qmi-new-server-dedupe.py kernel | tee build/qmi-dedupe-tests.txt
+          sha256sum patches/qmi-new-server-dedupe.patch | tee -a build/kernel-source.txt
+          git -C kernel hash-object drivers/soc/qcom/qmi_interface.c | tee build/qmi-source-blob.txt
+
       # The Wayne build resolves CONFIG_IPA=y with CONFIG_IPA3 unset. The
       # cloned source still has the parent fix only in the dead IPA3 copy, so
       # apply and source-check the IPA-v2 fix before any kernel build step.
@@ -414,6 +426,31 @@ jobs:
             grep -E "QCOM_MODEM_BOOT|MSM_PIL|MSM_SUBSYSTEM_RESTART" out/.config || true
             exit 1
           fi
+
+      - name: Verify compiled QMI dedupe provenance
+        run: |
+          grep -q '^CONFIG_IPA=y$' kernel/out/.config
+          ! grep -q '^CONFIG_IPA3=y$' kernel/out/.config
+          test -s kernel/out/drivers/soc/qcom/qmi_interface.o
+          grep -q ' qmi_handle_init$' kernel/out/System.map
+          test "$(git -C kernel hash-object drivers/soc/qcom/qmi_interface.c)" = "$(cat build/qmi-source-blob.txt)"
+          cp kernel/drivers/soc/qcom/qmi_interface.c build/qmi_interface.c
+          cp kernel/out/.config build/qmi-resolved-config.txt
+          sha256sum kernel/out/drivers/soc/qcom/qmi_interface.o kernel/out/arch/arm64/boot/Image.gz-dtb | tee build/qmi-compiled-sha256.txt
+
+      - name: Upload QMI dedupe verification evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: qmi-dedupe-proof
+          path: |
+            build/qmi-dedupe-tests.txt
+            build/qmi-source-blob.txt
+            build/qmi_interface.c
+            build/qmi-resolved-config.txt
+            build/qmi-compiled-sha256.txt
+            build/kernel-source.txt
+            kernel/out/drivers/soc/qcom/qmi_interface.o
+          if-no-files-found: error
 
       - name: Install kernel modules to OpenWrt rootfs
         run: |
