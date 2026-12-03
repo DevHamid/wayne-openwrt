@@ -1,0 +1,5 @@
+config radio 'main'
+	option enabled '1'
+	option poll_interval '60'
+	# Permission gate only. Never reapply radio settings or switch SIMs at boot.
+	option allow_changes '0'

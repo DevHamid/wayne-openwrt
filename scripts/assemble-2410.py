@@ -384,6 +384,7 @@ def install_utils(root):
     requested = ['openssh-sftp-server', 'curl', 'tcpdump',
                  'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
                  'luci-app-sms-manager',
+                 'ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'flock', 'rpcd-mod-file',
                  'sms-tool']  # sms-manager reads SMS via sms-tool (official feed).
                  # NOTE: 'modemdata' (koshev-msk/modemfeed) is source-only — NOT in any
                  # reachable feed; a build here would fail "not found". It belongs in the
@@ -442,6 +443,28 @@ def copy(repo, root, source, target, executable=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(repo / source, path)
     path.chmod(0o755 if executable else 0o644)
+
+
+def install_wayne_radio(repo, root):
+    """Install the MM-owned radio UI and passive, cached readout service."""
+    paths = [
+        'etc/config/wayne-radio', 'etc/init.d/wayne-radio',
+        'usr/lib/wayne/radio-lib.uc', 'usr/lib/wayne/wayne-radio.uc',
+        'usr/lib/wayne/wayne-radio-status', 'usr/lib/wayne/wayne-radio-ctl',
+        'usr/lib/wayne/wayne-radio-daemon',
+        'usr/share/rpcd/acl.d/luci-app-wayne-radio.json',
+        'usr/share/luci/menu.d/luci-app-wayne-radio.json',
+        'www/luci-static/resources/view/wayne-modem/radio.js',
+    ]
+    executable = {'etc/init.d/wayne-radio', 'usr/lib/wayne/wayne-radio-status',
+                  'usr/lib/wayne/wayne-radio-ctl', 'usr/lib/wayne/wayne-radio-daemon'}
+    for path in paths:
+        copy(repo, root, 'overlay-openwrt/' + path, path, executable=path in executable)
+    rc = root / 'etc/rc.d'
+    rc.mkdir(parents=True, exist_ok=True)
+    link = rc / 'S96wayne-radio'
+    link.unlink(missing_ok=True)
+    link.symlink_to('../init.d/wayne-radio')
 
 
 def configure_console(root):
@@ -622,6 +645,7 @@ def main():
     install_wayne_wireless(root, repo)
     packages += install_modem(root)
     packages += install_utils(root)
+    install_wayne_radio(repo, root)
     for svc in ('wpad',):
         link = root / f'etc/rc.d/S19{svc}'
         if not link.exists() and not link.is_symlink():

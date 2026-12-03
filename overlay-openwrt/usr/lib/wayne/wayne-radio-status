@@ -1,0 +1,4 @@
+#!/bin/sh
+# Read ACL endpoint: fixed cache, no arguments, no child command from input.
+[ "$#" -eq 0 ] || { printf '%s\n' '{"present":false,"errors":["No arguments accepted"]}'; exit 0; }
+exec /usr/bin/ucode /usr/lib/wayne/wayne-radio.uc cached

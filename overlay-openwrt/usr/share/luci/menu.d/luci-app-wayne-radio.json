@@ -1,0 +1,15 @@
+{
+  "admin/network/wayne-radio": {
+    "title": "Wayne Radio",
+    "order": 25,
+    "action": {
+      "type": "view",
+      "path": "wayne-modem/radio"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-wayne-radio"
+      ]
+    }
+  }
+}

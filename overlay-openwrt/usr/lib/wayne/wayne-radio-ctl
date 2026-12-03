@@ -1,0 +1,6 @@
+#!/bin/sh
+# Write ACL endpoint. Arguments never become shell source.
+umask 022
+[ "$#" -eq 3 ] || { printf '%s\n' '{"ok":false,"detail":"Expected action, value, confirmation"}'; exit 0; }
+mkdir -p /var/run/wayne-radio || exit 1
+exec /usr/bin/flock -n /var/run/wayne-radio/lock /usr/bin/ucode /usr/lib/wayne/wayne-radio.uc control "$@"
