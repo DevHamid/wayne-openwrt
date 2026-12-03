@@ -11,6 +11,14 @@ on:
         description: Optional required headSha for the source run (pin a build)
         required: false
         default: ''
+      managed_mm_run:
+        description: Optional successful managed-MM userspace run (no kernel rebuild)
+        required: false
+        default: ''
+      managed_apn:
+        description: Explicit APN for managed-MM automatic IPv4 wwan
+        required: false
+        default: ''
       release_tag:
         description: Release tag the ROM assets will live under; needed for an online OTA manifest (empty = offline manifest only)
         required: false
@@ -193,6 +201,21 @@ jobs:
           test -f "$R/lib/modules/$KV/kernel/drivers/soc/qcom/modem-boot.ko"
           python3 -c "import json;d=json.load(open('$R/etc/wayne-build.json'));assert d['rootfs']=='24.10.4',d['rootfs']"
           echo "KV=$KV" >> "$GITHUB_ENV"
+
+      - name: Stage optional managed bearer package and automatic wwan
+        if: inputs.managed_mm_run != ''
+        env:
+          MANAGED_MM_RUN: ${{ inputs.managed_mm_run }}
+          MANAGED_APN: ${{ inputs.managed_apn }}
+        run: |
+          set -euo pipefail
+          [[ "$MANAGED_MM_RUN" =~ ^[0-9]+$ ]]
+          test -n "$MANAGED_APN"
+          gh run view "$MANAGED_MM_RUN" --json conclusion,headSha > managed-run.json
+          python3 -c 'import json; assert json.load(open("managed-run.json"))["conclusion"] == "success"'
+          gh run download "$MANAGED_MM_RUN" -n wayne-managed-modemmanager-r24 -D managed-mm
+          python3 -c 'import json,pathlib; assert pathlib.Path("managed-mm/source-commit.txt").read_text().strip() == json.load(open("managed-run.json"))["headSha"]'
+          python3 scripts/stage-managed-mm.py build/openwrt managed-mm/modemmanager_1.22.0-r24_aarch64_generic.ipk --apn "$MANAGED_APN"
 
       - name: Stage modem firmware into the system rootfs
         run: |

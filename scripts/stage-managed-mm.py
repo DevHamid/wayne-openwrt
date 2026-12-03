@@ -75,6 +75,14 @@ def stage(root, package, apn):
     if text.count(anchor) != 1:
         raise ValueError('unexpected ModemManager wrapper')
     wrapper.write_text(text.replace(anchor, anchor + '\t/usr/lib/wayne/mm-netport-replay || logger -t mm-netport "startup replay failed"\n'))
+    monitor = root / 'usr/sbin/ModemManager-monitor'
+    text = monitor.read_text()
+    anchor = '\tsysfspath=$(modemmanager_get_field "${modemstatus}" "modem.generic.physdev")\n'
+    if text.count(anchor) != 1:
+        raise ValueError('unexpected ModemManager monitor physical-device lookup')
+    monitor.write_text(text.replace(anchor, anchor +
+        '\t# Native no-udev QRTR UID is valid without a physical sysfs device.\n'
+        '\t[ -n "${sysfspath}" ] || [ "${device}" != "qcom-soc" ] || sysfspath="qcom-soc"\n'))
     target = root / 'usr/lib/wayne/mm-netport-replay'
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / 'overlay-openwrt/usr/lib/wayne/mm-netport-replay', target)
