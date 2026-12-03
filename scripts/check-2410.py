@@ -29,6 +29,7 @@ def check(image_path, source_kernel, expected_ujail=None, max_mib=32):
         'root/screen.sh', 'etc/init.d/burnin-guard', 'etc/config/wayne-modem',
         'usr/sbin/iw', 'usr/bin/iwinfo', 'usr/sbin/wpad', 'etc/init.d/wpad',
         'sbin/wifi', 'lib/wifi/mac80211.uc', 'usr/share/hostap/wifi-detect.uc', 'etc/wayne-build.json',
+        'etc/config/wireless', 'etc/uci-defaults/92-wifi-network',
         'lib/firmware/wlan/qca_cld/wlanmdsp.mbn',
         'lib/firmware/wlan/qca_cld/bdwlan30.bin',
         # Radio stack + WLAN loader: required for modem bring-up and to keep
@@ -44,6 +45,9 @@ def check(image_path, source_kernel, expected_ujail=None, max_mib=32):
     # wifi-scripts uses a directory; gate it by a payload beneath it as well.
     for name in required:
         assert name in files, f'Missing {name}'
+    assert b"option phy 'phy0'" in files['etc/config/wireless'][1], 'Wayne PHY inventory absent'
+    assert b"option disabled '1'" in files['etc/config/wireless'][1], 'Opt-in AP default lost'
+    assert files['etc/uci-defaults/92-wifi-network'][0] & 0o111, 'AP network defaults not executable'
     tab = files['etc/inittab'][1]
     assembly.validate_console(tab)
     assert files['usr/libexec/login.sh'][0] & 0o111, 'Login script is not executable'

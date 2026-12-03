@@ -128,6 +128,14 @@ def disable_wifi_autostart(root):
         raise ValueError('Unknown native Wi-Fi default layout; refusing automatic AP enablement')
 
 
+def install_wayne_wireless(root, repo):
+    """Preseed native LuCI/netifd inventory even when ICNSS has not probed yet."""
+    copy(repo, root, 'overlay-openwrt/etc/config/wireless',
+         'etc/config/wireless', executable=False)
+    copy(repo, root, 'overlay-openwrt/etc/uci-defaults/92-wifi-network',
+         'etc/uci-defaults/92-wifi-network')
+
+
 def install_wifi(root):
     status = root / 'usr/lib/opkg/status'
     old = list(package_fields(status.read_text()))
@@ -607,6 +615,7 @@ def main():
     # Do not configure an open AP or generate placeholder calibration/MAC data.
     subprocess.run(['sh', str(repo / 'scripts/stage-wifi-fw.sh'), str(repo / 'modem-firmware'), str(root)], check=True)
     packages = install_wifi(root)
+    install_wayne_wireless(root, repo)
     packages += install_modem(root)
     packages += install_utils(root)
     for svc in ('wpad',):
