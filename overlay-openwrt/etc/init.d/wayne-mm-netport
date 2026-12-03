@@ -18,9 +18,11 @@
 # Verified on device: firing this event moves MM from '1 port / Failed to find a
 # net port' to 'creating modem ... and 2 ports' (qrtr0 qmi + rmnet_ipa0 net).
 #
-# START=98: AFTER modem-boot-trigger (S97) so the modem subsystem is online
-# and qrtr0 exists. The script waits for qrtr0 (up to 60s) before replaying.
-START=98
+# START=99: AFTER modem-boot-trigger (S97) so the modem subsystem is online
+# and qrtr0 exists, and AFTER wayne-dpm-open (S98) so the IPA data endpoint is
+# already open when ModemManager pairs the ports. The script waits for qrtr0
+# (up to 60s) before replaying.
+START=99
 STOP=10
 
 MM_NET_HOTPLUG=/etc/hotplug.d/net/25-modemmanager-net

@@ -542,7 +542,8 @@ def main():
         # modem is online, so ModemManager's WDA Set-Data-Format on rmnet_ipa0
         # no longer fails with QMI error 48 'InvalidArgument' (kanban #1).
         # Uses the installed qmicli (qmi-utils); safe/reversible no-op if the
-        # endpoint is already open. Ordered START=99 (after net-port replay S98).
+        # endpoint is already open. Ordered START=98 (before net-port replay
+        # S99, so the endpoint is open when MM pairs the ports).
         ('overlay-openwrt/etc/init.d/wayne-dpm-open', 'etc/init.d/wayne-dpm-open'),
         # wayne-mm-netport: re-play the IPA net-port (rmnet_ipa0) add-event to a
         # running ModemManager. MM (S70) races the IPA netdev's add-event and
@@ -593,15 +594,18 @@ def main():
                         ('pd-mapper', 96), ('tqftpserv', 96),
                         ('modem-boot-trigger', 97), ('wayne-wlan', 99),
                         ('burnin-guard', 99), ('diag-reader', 25),
-                        # UIM activation and DPM-open need the modem (both
-                        # ports) created by netport (S98), so they run at S99.
+                        # UIM activation needs both ports created by netport
+                        # (S99), so it runs at S99. DPM-open must run BEFORE
+                        # netport (S98): MM (no udev) logs "skipping automatic
+                        # DPM port opening", so the endpoint must already be
+                        # open before MM pairs the ports.
                         ('wayne-uim-activate', 99),
-                        ('wayne-dpm-open', 99),
+                        ('wayne-dpm-open', 98),
                         # Net-port replay must run AFTER modem-boot-trigger (97)
-                        # so the modem subsystem is online and qrtr0 exists.
-                        # Previously S72 which fired before the modem booted,
-                        # so the replay was a no-op on cold boot.
-                        ('wayne-mm-netport', 98)]:
+                        # so the modem subsystem is online and qrtr0 exists, and
+                        # AFTER DPM-open (98) so the endpoint is open when MM
+                        # pairs the ports.
+                        ('wayne-mm-netport', 99)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)
         link.symlink_to('../init.d/' + name)
