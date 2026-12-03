@@ -9,55 +9,55 @@ This page is the plain-English progress report. The technical details and eviden
 
 | Area | Status |
 |---|---|
-| OpenWrt boots on the phone | ✅ The fixed kernel is running on the real phone with ImmortalWrt 24.10.4 ([build and phone record](README.md#build-provenance-and-live-kernel-evidence-a)) |
+| OpenWrt boots on the phone | ✅ ImmortalWrt 24.10.4 runs on the real phone; final-image cold-boot checks remain ([technical status](README.md#phone-state-and-independent-radio-gates)) |
 | Remote access over the USB cable | ✅ Previously proven; recheck on the final image |
-| **Modem hardware and SIM** | ✅ Hardware previously proven; fresh reads show the SIM is ready and provisioned, with the PIN check disabled ([SIM checks](README.md#sim-correction-evidence-e)) |
-| Cellular service | ⏳ The modem processor is not coming up on the current system; mobile internet is not proven ([phone result](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
-| Direct modem control from OpenWrt | ⏳ Previously proven, but blocked on the current system until modem startup works ([current blocker](README.md#current-rootfs-inventory-evidence-c)) |
-| Wi-Fi | ✅ Startup crash FIXED on the phone; ⏳ usable Wi-Fi still waits for modem startup ([phone result](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
-| Matched recovery image | ✅ Built; its fixed kernel is live on the phone ([build record](README.md#build-provenance-and-live-kernel-evidence-a)) |
-| v1.0 readiness | ⏳ Working radios together, saved settings and safe recovery still need proof ([remaining gates](README.md#v10-acceptance-gates)) |
+| **Modem and SIM** | ✅ The SIM now activates with one command; the modem registers on LTE and shows home-network service |
+| Cellular internet | ⏳ The remaining LTE data-path fix is built and passing CI; a real phone traffic test is in progress ([data-call status](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
+| Wi-Fi | ✅ Works on the real phone: access point is on and visible from another device; ⏳ automatic startup after reboot still needs to be included in the matched image ([Wi-Fi status](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
+| Matched recovery image | ✅ Built; its current Wi-Fi fix is verified on the phone; final-image acceptance remains |
+| Updates | ✅ Custom `wayne-sysupgrade.bin` route is provided; ⏳ test update, recovery, and rollback behavior before claiming safety |
+| v1.0 readiness | ⏳ Real LTE traffic, automatic Wi-Fi startup, both radios together, saved settings, and final recovery checks remain ([remaining gates](README.md#v10-acceptance-gates)) |
 
-**The headline:** the crash that blocked Wi-Fi is **FIXED**, and the fix is running on the **real phone**. What remains is bringing the modem processor up from the installed system software—a startup/setup problem, not an untested Wi-Fi crash fix. Neither usable Wi-Fi nor mobile internet is claimed yet. [Phone evidence](README.md#on-device-dmesg-evidence-evidence-b-and-c), [missing startup pieces](README.md#current-rootfs-inventory-evidence-c).
+**The headline:** Wi-Fi, which had been blocked for weeks, now works on the real phone: its access point is enabled and visible from another device. The SIM activates with one command, and the modem registers on LTE. The last piece—getting internet data to flow over LTE—has a fix built and is being tested on the phone. Wi-Fi still needs automatic startup in the matched image after a reboot.
 
 ---
 
-## 🆕 Latest update (December 2, 2026, late evening) — Wi-Fi crash fixed on the phone; modem startup remains
+## 🆕 Latest update (December 3, 2026) — Wi-Fi works; SIM activates; LTE data test in progress
 
-- **The matched image is built, and the phone runs the fix.** This is no longer a build-in-progress or software-only claim. [Build and running-system record](README.md#build-provenance-and-live-kernel-evidence-a).
-- **The Wi-Fi startup crash is gone.** The phone's internal service directory is running, Wi-Fi's initial registration succeeds, and the modem does not crash in the verified test. That confirms the low-level Wi-Fi fix, not a working wireless connection yet. [Phone result](README.md#on-device-dmesg-evidence-evidence-b-and-c).
-- **The remaining problem is starting the modem processor.** Its setup request times out, so the system still sees neither a usable Wi-Fi radio nor a modem. The installed system has the modem software and firmware files, but is missing the startup scripts that bring the radios up. Restoring that wiring and testing startup is next; it does not mean the crash fix failed. [Timeout evidence](README.md#on-device-dmesg-evidence-evidence-b-and-c), [system inventory](README.md#current-rootfs-inventory-evidence-c).
-- **The SIM is healthy.** Fresh checks show it is present, ready and provisioned, with the PIN check disabled. The earlier apparent rejection was almost certainly a reply-decoding bug in an old tool, not evidence of a current SIM fault. Mobile-network registration and real traffic still need testing after modem startup works. [SIM evidence and correction](README.md#sim-correction-evidence-e).
-- **The standard updater cannot update this board.** The automatic update route still needs wiring and testing. Full system replacements currently need recovery, or the developer's computer-assisted flashing route; the normal web upload is not supported. [Observed update limitation](README.md#upgrade-limitation-evidence-d).
+- **Wi-Fi works on the real phone.** Its wireless radio appears, the phone broadcasts the `wayne-icnss-debug` access point on channel 6, and a separate PC sees it at 84% signal. This closes the long-standing live Wi-Fi blocker. The current result uses a manual startup helper; the matched system image still needs the helper and driver-loading steps so Wi-Fi comes up automatically after reboot.
+- **The SIM now activates with one command.** The issue was a missing activation of the SIM's main service, not a bad SIM. Using the live card ID, one command activates it; after bringing the modem online and refreshing its network events, the modem registers on LTE and shows home-network service. A boot-time helper still needs to perform and verify this activation rather than merely logging success.
+- **The modem registers on LTE.** Registration and home-network attachment are proven, but registration alone does not mean internet traffic is flowing.
+- **LTE data is the remaining radio test.** A kernel fix for how received data reaches the phone's network stack is built and passing CI. The matching system image is being installed for a real traffic test; do not count mobile internet as working until that test succeeds.
+- **Updates use the project's custom bundle.** Native Android/OpenWrt `sysupgrade` cannot identify this phone. The custom `wayne-sysupgrade.bin` is installed by the project's own updater, not by native sysupgrade or the web upload page. Keep updates distinct from the recovery ZIP used for a full install; test recovery and rollback behavior before relying on an update.
 
 ### What is proven — and what is not
 
-**Proven:** the matched build completed, its fixed kernel boots the phone, and the crash that blocked Wi-Fi is fixed. **Not proven:** complete modem startup, usable Wi-Fi, mobile internet, or safe interrupted updates. [Build evidence](README.md#build-provenance-and-live-kernel-evidence-a), [phone evidence](README.md#on-device-dmesg-evidence-evidence-b-and-c), [update limits](README.md#upgrade-limitation-evidence-d).
+**Proven:** Wi-Fi is usable in the current phone session and externally visible; the SIM's primary service is activated; and the modem registers on LTE. The LTE receive-path fix passes CI. **Still in progress:** verifying real LTE internet traffic on the matched image and making Wi-Fi start automatically after reboot. Neither real LTE data traffic nor the complete v1.0 experience is claimed yet. Technical evidence and exact build references are in the [main README](README.md#phone-state-and-independent-radio-gates).
 
 **Next gates to v1.0** ([technical acceptance checklist](README.md#v10-acceptance-gates)):
 
-1. Restore the missing system startup pieces and prove the modem processor starts normally.
-2. Make the Wi-Fi radio appear, scan, and carry real traffic over a secured connection; prove cellular registration and internet traffic, then use both radios together.
-3. Repeat on the final recovery-installed image after a cold restart; verify remote access and saved settings survive reboot.
-4. Test recovery/rollback and interrupted-update behavior. Keep the PC-free recovery install goal; do not promise a working automatic updater or power-loss safety yet.
+1. Install the matched image with the LTE data fix and prove a real internet ping and working data connection.
+2. Include the Wi-Fi handshake and driver startup in the matched image; verify Wi-Fi automatically returns after a cold reboot.
+3. Test LTE internet and secured Wi-Fi together, then confirm remote access and saved settings survive repeat boots.
+4. Test recovery, update interruption, and rollback. Use the custom `wayne-sysupgrade.bin` path—not native sysupgrade or LuCI upload—and do not assume rollback is proven until tested.
 
-The product layout is unchanged: install through recovery, keep the main system on its own partition, and store saved settings separately on userdata.
+The product layout is unchanged: TWRP/OrangeFox recovery ZIP; root filesystem on SYSTEM (ext4); kernel and small bootstrap on the 32 MiB boot partition; persistent settings on userdata.
 
 ---
 
 ## Previous live update (Dec 1) — v0.14.5 booted; modem registered, data and Wi-Fi blocked
 
 That earlier session saw cellular registration, but no working internet connection or Wi-Fi.
-The December 2 late-evening checks supersede its SIM and radio state: the SIM is healthy,
-but the modem processor is not coming up on the current system. The computer-run checks
-recorded then were not proof of mobile traffic, working Wi-Fi or interrupted-update recovery.
+The December 3 update above supersedes its SIM, radio, and update status: Primary-GW
+activation and LTE registration are now proven, Wi-Fi works and is externally visible,
+and the custom update bundle is the supported PC-free route. The older computer-run
+checks did not prove mobile traffic or interrupted-update recovery.
 [Current phone evidence](README.md#on-device-dmesg-evidence-evidence-b-and-c),
 [SIM correction](README.md#sim-correction-evidence-e).
 
-**Current update limit:** the standard updater cannot identify this board; automatic updates
-need wiring and testing. Use recovery for full system replacements (or the developer's
-computer-assisted flashing route). The normal web upload is unsupported, and power-loss
-safety is not proven. [Observed limit](README.md#upgrade-limitation-evidence-d).
+**Update safety:** native sysupgrade cannot identify this board. Use the custom
+`wayne-sysupgrade.bin` bundle with the project's updater, not native sysupgrade or LuCI.
+Power-loss safety and rollback still need live testing. [Update path](README.md#upgrade-limitation-evidence-d).
 
 ---
 
@@ -363,18 +363,18 @@ is ordinary engineering.
 
 ## 🔜 What's next
 
-1. **Finish modem startup.** Restore the missing system startup scripts and test that the modem processor comes up. [System inventory](README.md#current-rootfs-inventory-evidence-c).
-2. **Prove both radios work.** The crash fix has passed its phone test; still check Wi-Fi discovery, a secured connection and real traffic, plus cellular registration and internet traffic. Then run both together. [Phone evidence](README.md#on-device-dmesg-evidence-evidence-b-and-c), [healthy SIM](README.md#sim-correction-evidence-e).
-3. **Repeat on the final image.** Check recovery installation, cold restart, remote access and saved settings. The fixed kernel's live boot is established, not full product acceptance. [Build and phone record](README.md#build-provenance-and-live-kernel-evidence-a).
-4. **Close recovery and update gates.** Test recovery/rollback and interrupted updates; wire and validate automatic updates before promising them. Keep recovery as the PC-free installation goal. [Observed update limit](README.md#upgrade-limitation-evidence-d).
+1. **Finish the LTE data test.** Install the matched image carrying the receive-path fix and verify an actual internet ping; CI success alone is not proof of phone traffic. [Data-call status](README.md#on-device-dmesg-evidence-evidence-b-and-c).
+2. **Make Wi-Fi start by itself.** Add the handshake and driver-loading steps to the matched image, then verify the AP returns after a cold reboot. Wi-Fi already works in the current session and is visible from another device. [Wi-Fi status](README.md#on-device-dmesg-evidence-evidence-b-and-c).
+3. **Test both radios together.** Confirm real LTE internet traffic and secured Wi-Fi at the same time, then repeat cold boots and check USB access and saved settings.
+4. **Complete recovery and update checks.** Use the custom `wayne-sysupgrade.bin` route for system updates; do not use native sysupgrade or LuCI upload. Test rollback and interrupted-update behavior before relying on it. [Update instructions](README.md#upgrade-limitation-evidence-d).
 
 ---
 
 ## 📦 Try it / flash it
 
-- **Tested build:** the matched recovery image is complete, and its fixed kernel runs on the phone. The modem-startup blocker means it is still a development image, not a finished pocket router. Find the exact tested artifact in the [technical build record](README.md#build-provenance-and-live-kernel-evidence-a); do not assume an older release or a nightly contains it.
-- **Install:** use the full matched recovery package from TWRP/OrangeFox. Do not mix a standalone developer boot image with a different system image. [Pairing rule](README.md#build-provenance-and-live-kernel-evidence-a).
-- **Updates and safety:** keep a verified boot backup and recovery route. Full system swaps currently need recovery or the developer's computer-assisted flashing route; the standard updater and web upload are unsupported. The installer targets boot and the system partition, not modem identity or calibration; interruption/rollback safety is not yet proven. [Observed update limit](README.md#upgrade-limitation-evidence-d).
+- **Tested status:** Wi-Fi works on the real phone and is visible from another device; the SIM activates and the modem registers on LTE. The remaining LTE data fix is built, but its real phone traffic test is still underway. This is a development image, not yet a finished pocket router. See the [technical build and device record](README.md#phone-state-and-independent-radio-gates).
+- **Full install:** use the matched TWRP/OrangeFox recovery ZIP. Keep the boot image and SYSTEM rootfs from the same build; do not mix a developer boot image with another system image. [Product layout](README.md#v10-acceptance-gates).
+- **System updates:** use the project's custom `wayne-sysupgrade.bin` with its own updater. Native `/sbin/sysupgrade` cannot identify this board; never pass the custom bundle to native sysupgrade (including `-F`) or LuCI firmware upload. Keep a recovery route available and treat rollback/interruption safety as unverified until tested. [Update path](README.md#upgrade-limitation-evidence-d).
 
 ---
 

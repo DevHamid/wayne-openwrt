@@ -6,61 +6,62 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
-## Latest update (2026-12-02 late evening) — gated kernel live; registry up; crash fixed
+## Latest update (2026-12-03) — Wi-Fi working; SIM and LTE registration solved; data test in flight
 
-**Current status:** the gated split-ROM was built and its kernel is running on the phone. The in-kernel QRTR registry is up without the modem crash-loop: **the Wi-Fi kernel-side fix works on hardware.** The remaining blocker is **modem Root PD / IPA QMI bring-up on the current rootfs**, not the Wi-Fi crash fix. Full Wi-Fi and cellular traffic are not yet proven.
+**Current status:** Wi-Fi now works end-to-end on the real phone: `phy0`, `wlan0`, and `p2p0` are present, the `wayne-icnss-debug` channel-6 access point is enabled, and a separate PC sees it at 84% signal. SIM provisioning is solved, and the modem reaches registered LTE service reliably. The remaining radio gate is **real LTE data traffic**: its kernel fix is CI-green and the matched split-ROM is being installed for an on-device ping test. The Wi-Fi bring-up still needs to be included in the matched ROM's boot sequence before reboot-persistent operation is claimed.
 
-Evidence A–E below record the supplied verified 2026-12-02 late-evening build/device report; the device markers are reported readback, not new tests performed by this documentation update. Build, installation, observed crash removal, and end-to-end radio acceptance remain separate checkpoints.
+The current device and CI status below reflects the verified 2026-12-03 report. Builds, installation, observed radio behavior, traffic proof, and final-image acceptance are separate checkpoints.
 
 ### Phone state and independent radio gates
 
-- **Built and live:** kernel `351be857`, branch `debug/wayne-qrtr-gate-hello`, boots ImmortalWrt 24.10.4 with `qrtr_push_on_hello` default **OFF**. [Evidence A](#build-provenance-and-live-kernel-evidence-a).
-- **Wi-Fi crash fixed:** registry up; icnss `IND_REGISTER rc=0` / `already_registered`; no modem crash in the verified device result. This closes the kernel-side crash gate, not PHY/scan/traffic acceptance. [Evidence B](#on-device-dmesg-evidence-evidence-b-and-c).
-- **Remaining bring-up blocker:** modem Root PD / IPA QMI is not coming up; IPA initialization times out. The current rootfs lacks the radio bring-up scripts, so there is still no WLAN PHY and no modem in ModemManager. [Evidence C](#current-rootfs-inventory-evidence-c).
-- **SIM is healthy:** fresh reads show present, USIM ready, PIN1 disabled, provisioned. The historical `12288` report is almost certainly a legacy UIM TLV parser bug, not a verified current SIM rejection. [Evidence E](#sim-correction-evidence-e).
+| Gate | Verified state | Remaining limit |
+|---|---|---|
+| Wi-Fi | `phy0`, `wlan0`, `p2p0`, enabled AP; visible from another PC | Matched ROM still needs the WLFW helper, module-load sequence, and FW_READY kernel for automatic bring-up after reboot |
+| SIM and registration | Primary-GW provisioning activated; modem reaches registered LTE, home, attached | SIM helper must activate and verify the session rather than only log success |
+| LTE data traffic | IPA receive-dispatch fix built; CI green | Matched ROM installation and real on-device traffic/ping are in flight; traffic is not yet proven |
+| Updates | Custom `wayne-sysupgrade.bin` route; native `sysupgrade` cannot identify this board | Do not use native sysupgrade or LuCI upload for the custom bundle; see [update path](#upgrade-limitation-evidence-d) |
 
 ### Build provenance and live kernel (evidence A)
 
-- Kernel: [`build.yml` run `46939193309`](https://github.com/DevHamid/wayne-openwrt/actions/runs/46939193309) → ROM: [`build-2410-split-rom.yml` run `46944094527`](https://github.com/DevHamid/wayne-openwrt/actions/runs/46944094527), both completed.
-- ROM artifact: [`wayne-openwrt-2410-rom`, id `15641081816`](https://github.com/DevHamid/wayne-openwrt/actions/runs/46944094527/artifacts/15641081816), approximately **351 MB**.
-- Payload SHA-256 prefixes from the verified report: `rom-boot.img` **`0da04c69…`**; `rootfs.tar.gz` **`51f824d7…`**. These are abbreviated identifiers, not full hashes for integrity checking.
-- Running kernel: [`351be857`](https://github.com/DevHamid/LKGeek_sdm660/commit/351be85781b46f612765875e00832287289c12ce), branch `debug/wayne-qrtr-gate-hello`; banner **`4.19.325-LKGeek-devhamid-remastered`**; userspace **ImmortalWrt 24.10.4**. The unsolicited service-table push on modem `HELLO` is gated by `qrtr_push_on_hello`, default **OFF**, with lookup answers retained.
-- **Keep boot/rootfs paired:** use the split-ROM workflow's matched boot image and SYSTEM rootfs, not a standalone Kernel_Action/developer `boot.img` on a different rootfs. Build completion and the live kernel are established; final-image cold-boot and radio acceptance still remain.
+- Wi-Fi FW_READY-delivery fix: kernel files `icnss.c` and `icnss_qmi.c`, commit [`517c164`](https://github.com/DevHamid/LKGeek_sdm660/commit/517c164) on `debug/icnss-fwready-delivery-20261202`, one commit off `351be857`. CI [run `46977945247`](https://github.com/DevHamid/LKGeek_sdm660/actions/runs/46977945247) is green; matched boot build [run `46978035950`](https://github.com/DevHamid/wayne-openwrt/actions/runs/46978035950).
+- LTE receive-dispatch fix: `ipa_lan_rx_cb()` now routes `IPA_RECEIVE` through the WAN RX/QMAP path instead of a TX-completion-only callback. Commit [`2a5d2c3a`](https://github.com/DevHamid/LKGeek_sdm660/commit/2a5d2c3a) on `debug/wayne-ipa-rx-dispatch-20261203`; CI [run `47010982034`](https://github.com/DevHamid/LKGeek_sdm660/actions/runs/47010982034) is green. Matched split-ROM [run `47014139590`](https://github.com/DevHamid/wayne-openwrt/actions/runs/47014139590) is being installed for the traffic test.
+- Earlier duplicate `INIT_DRIVER` suppression: dedupe guard commit [`e72ba86`](https://github.com/DevHamid/LKGeek_sdm660/commit/e72ba86) on `fix/wayne-qmi-new-server-dedupe`, CI [run `46963005064`](https://github.com/DevHamid/LKGeek_sdm660/actions/runs/46963005064); it removes the spurious `INIT_DRIVER rc=-110`.
+- The live baseline was kernel [`351be857`](https://github.com/DevHamid/LKGeek_sdm660/commit/351be85781b46f612765875e00832287289c12ce), branch `debug/wayne-qrtr-gate-hello`, with ImmortalWrt 24.10.4. Keep the matched boot image and SYSTEM rootfs paired; a developer boot image from a different build is not interchangeable.
 
 ### On-device dmesg evidence (evidence B and C)
 
-Reported device markers and observations from the late-evening test:
-
-| Evidence | Device readback | Meaning |
-|---|---|---|
-| B — registry / Wi-Fi registration | In-kernel QRTR registry UP; icnss `IND_REGISTER rc=0` / `already_registered`; no modem crash | The gated kernel boots and the Wi-Fi kernel-side crash fix is confirmed; the crash-loop is gone in this test |
-| C — modem / IPA | `INIT_DRIVER failed rc=-110` | IPA QMI to the modem times out; modem Root PD / IPA bring-up is the current blocker, with no WLAN PHY and no modem in ModemManager |
-
-A successful indication-registration result does not mean the modem processor completed bring-up or that a Wi-Fi radio or cellular connection is usable.
+- **Wi-Fi:** userspace `wlfw-bringup` performs DMON registration → BDF download → CAL_REPORT → genuine `FW_READY 0x21`. The device then exposes `/sys/class/ieee80211/phy0`, `wlan0`, and `p2p0`; hostapd enables `wayne-icnss-debug` on channel 6 (2437 MHz). A separate PC's `nmcli` scan sees the AP at 84% signal. The test reports zero modem fatals and zero kernel panics. This closes the live Wi-Fi usability gate, not automatic startup after reboot.
+- **LTE data:** ModemManager `--simple-connect` fails with `Unsupported QMI kernel driver rmnet_ipa`, so data setup uses a retained-socket qmicli WDS flow. After the dedupe fix removed the spurious INIT_DRIVER timeout, investigation traced received IPA packets into a TX-completion-only callback, where they were dropped as `tx_dropped`. The RX/QMAP dispatch fix is built and CI-green; a real ping has not yet been observed.
 
 ### Current rootfs inventory (evidence C)
 
-The verified rootfs inventory contains **ModemManager**, **`modem.mdt`**, and **`wlanmdsp.mbn`**, but lacks **`wlan-load.sh`**, **`/etc/init.d/wlan`**, and **`/etc/init.d/modem`**. Restore the missing startup wiring and verify Root PD / IPA QMI readiness before treating either radio as usable. Missing scripts identify bring-up work; adding them alone is not yet proof of a working modem.
+The phone's current Wi-Fi proof uses the userspace WLFW handshake helper and explicit module/startup steps. To make it survive reboot without manual intervention, the matched ROM must ship the `wlfw-bringup` handshake, the `insmod` sequence, and the FW_READY-delivery kernel. The SIM boot helper `S99wayne-uim-activate` currently logs `SUCCESS` without establishing a provisioning session; it needs to activate the live card's Primary-GW session and verify the result.
 
 ### Upgrade limitation (evidence D)
 
-On this board, **`qcom,sdm660-mtp`**, native `sysupgrade` reports **`Unable to determine upgrade device`**. It is not an available upgrade path. OTA needs board/rootfs wiring and a live test; use **recovery or fastboot for full rootfs swaps** until then. Fastboot is a development fallback, not the PC-free v1.0 installation goal. Do not force native sysupgrade or use LuCI firmware upload for this custom bundle; interruption safety and rollback remain unproven.
+Native `/sbin/sysupgrade` cannot identify this board (`qcom,sdm660-mtp` → `Unable to determine upgrade device`) and must not be used, including with `-F`. The supported PC-free update route is the repo's custom **`WAYNEUP1` `wayne-sysupgrade.bin`** bundle: `scripts/make-sysupgrade-bin.py` packages a matched `boot.img` and `rootfs.tar.gz`; device-side `/usr/lib/wayne/wayne-sysupgrade` installs it. The in-system `wayne-ota` downloader stages and SHA-256-checks the bundle, backs up and swaps the rootfs through the bootstrap on reboot, with a rollback path. Do not submit this custom bundle to native sysupgrade or LuCI firmware upload. This is distinct from the TWRP/OrangeFox recovery ZIP used for a full recovery install.
 
 ### SIM correction (evidence E)
 
-Fresh SIM reads show **present, USIM ready, PIN1 disabled, provisioned**. The historical **`12288` “rejection” was almost certainly a legacy UIM TLV parser bug misreporting QMI error 48**; the parser diagnosis is high-confidence inference, not a newly reproduced modem rejection. Do not carry that old result forward as a current SIM-provisioning blocker. Registration, bearer, IP/default route and real traffic still need acceptance once modem bring-up works.
+The USIM stuck at `detected` with “no Primary GW session” / ModemManager `sim-missing` was missing **Primary-GW subscription activation**, not a bad SIM. Use the live AID returned by `--uim-get-card-status`:
+
+```sh
+qmicli -d qrtr://0 --uim-change-provisioning-session="session-type=primary-gw-provisioning,activate=yes,slot=1,aid=<LIVE_AID>"
+```
+
+After Primary-GW activation, restart ModemManager, set DMS operating mode to online, replay the ModemManager network events, and run `--enable`; observed state is registered/LTE, 60–71% signal, home, attached. The historical `ChangeProvisioningSession 12288` was a uint16-LE TLV parser bug misreporting QMI 48. Modem registration is established; end-to-end LTE data traffic remains a separate gate.
 
 ### v1.0 acceptance gates
 
 - **Product layout is unchanged:** TWRP/OrangeFox recovery ZIP; `rootfs.tar.gz` on **SYSTEM (ext4)**; only kernel + tiny bootstrap on **boot (32 MiB)**; persistent configuration/overlay on userdata via fstab.
-- **First: modem bring-up.** Restore the missing rootfs startup wiring; require Root PD / IPA QMI readiness and a modem in ModemManager. [Evidence C](#current-rootfs-inventory-evidence-c).
-- **Wi-Fi:** the registry/crash gate has passed; still require PHY → scan → secured AP/client operation and real traffic, including a cold boot. [Evidence B–C](#on-device-dmesg-evidence-evidence-b-and-c).
-- **Cellular:** do not carry forward the superseded SIM-rejection gate; require registration, bearer, IP/default route and real traffic, then repeat with Wi-Fi enabled. [Evidence C](#current-rootfs-inventory-evidence-c), [E](#sim-correction-evidence-e).
-- **Final product:** recheck the final matched pair's recovery install, SYSTEM/bootstrap handoff, SSH, repeatable cold boot, settings persistence and recovery/rollback. The current live boot is not full v1.0 acceptance. OTA remains unwired/unproven on this board; verify interruption behavior before claiming safe updates. [Evidence A](#build-provenance-and-live-kernel-evidence-a), [D](#upgrade-limitation-evidence-d).
+- **Wi-Fi startup and reboot:** the live AP and external scan are proven. Include the WLFW handshake helper, `insmod` sequence, and FW_READY-delivery kernel in the matched ROM, then verify automatic bring-up and secured Wi-Fi traffic after a cold boot.
+- **SIM and registration:** Primary-GW activation and registered LTE/home/attached state are proven. Fix `S99wayne-uim-activate` to activate the live AID and verify the provisioning session rather than logging success alone.
+- **Cellular data:** install the matched split-ROM with the IPA RX/QMAP fix and prove bearer, IP/default route, and real traffic/ping. Then verify LTE traffic with Wi-Fi enabled; CI green is not device traffic proof.
+- **Final product and updates:** verify the final matched recovery ZIP, SYSTEM/bootstrap handoff, SSH, repeatable cold boot, saved settings, recovery, and update rollback/interruption behavior. Use the custom `wayne-sysupgrade.bin` route for PC-free updates; native sysupgrade and LuCI upload are unsupported for this bundle.
 
 ## Historical updates — newer corrections above take precedence
 
-The entries below retain earlier observations and superseded diagnoses, not the current phone state. The verified December 2 late-evening update above takes precedence: the gated kernel is live, the registry is up and the crash is fixed; modem Root PD / IPA bring-up on the current rootfs is the blocker. The old SIM-rejection diagnosis is superseded by healthy fresh reads.
+The entries below retain earlier observations and superseded diagnoses, not the current phone state. The verified December 3 update above takes precedence: Wi-Fi works on-device and is visible from another PC; Primary-GW SIM provisioning is solved and the modem registers on LTE; real LTE data traffic is still being verified. Earlier statements that no WLAN PHY or modem was present describe prior device states.
 
 ## Patched ModemManager 1.22.0-r21 — the MM userspace fix is now a built .ipk (2026-11-30)
 
@@ -523,7 +524,7 @@ OrangeFox/TWRP recovery zip
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/roadmap-dark.svg">
-  <img src="docs/diagrams/roadmap.svg" width="960" alt="Roadmap board: 9 milestones closed, M8 active, Wi-Fi blocked at PHY detection, 4 queued">
+  <img src="docs/diagrams/roadmap.svg" width="960" alt="Roadmap board: 9 milestones closed, M8 active with Wi-Fi working and LTE data verification in progress, 4 queued">
 </picture>
 
 Activity and tagged builds are rendered from this repo's own history by `.github/workflows/docs.yml` — same source of truth, no hand-maintained numbers:
@@ -538,7 +539,7 @@ Activity and tagged builds are rendered from this repo's own history by `.github
   <img src="docs/diagrams/timeline.svg" width="960" alt="Release milestones from v0.9.12 to v0.9.16">
 </picture>
 
-**Overall state:** M1–M7 remain closed. M8 is active: the gated split-ROM is built and its kernel is live; the registry is up and the Wi-Fi-related modem crash is fixed. The first blocker is modem Root PD / IPA QMI bring-up on the current rootfs. M9/v1.0 still needs working Wi-Fi and cellular traffic together, final-image cold boots, persistence and recovery. [Build/device evidence A–C](#phone-state-and-independent-radio-gates).
+**Overall state:** M1–M7 remain closed. M8 is active: Wi-Fi works on the live phone and the Primary-GW SIM session/modem LTE registration are proven; the matched kernel fix for LTE receive traffic is CI-green and its split-ROM is being tested on-device. M9/v1.0 still requires real LTE traffic, automatic Wi-Fi startup after reboot, both radios working together, final-image cold boots, persistence, and recovery/update acceptance. [Current device and CI status](#phone-state-and-independent-radio-gates).
 
 ```
 YOU ARE HERE
@@ -562,12 +563,13 @@ YOU ARE HERE
 
 - **M5:** ONE configfs gadget (`g1`) = ACM serial (`ttyGS0`↔`ttyACM0`) + RNDIS ethernet (`usb0`↔PC). DHCP + dropbear → `ssh root@192.168.42.1`. Dropbear duplicate-`Interface` bug fixed (normalize to single `usb0` each boot). *Closeout:* flash v0.9.6 installer-boot → zero-touch SSH; re-test on a good USB port (PC port 3-1.2 is a bad Acer hub, not the phone).
 
-### 🔜 Next — modem bring-up, then radio acceptance
+### 🔜 Next — LTE traffic, Wi-Fi boot integration, then final-image acceptance
 
-1. **Restore rootfs radio startup wiring.** Bring up modem Root PD / IPA QMI, clear the initialization timeout, and require a modem in ModemManager. [Evidence C](#current-rootfs-inventory-evidence-c).
-2. **Finish Wi-Fi and cellular acceptance.** Registry/indication registration and crash removal are proven; PHY, scan, secured AP/client traffic, cellular registration, bearer and IPv4/default route are not. Test real traffic on both radios together; the SIM reads healthy. [Evidence B–C](#on-device-dmesg-evidence-evidence-b-and-c), [E](#sim-correction-evidence-e).
-3. **Recheck the final matched recovery ZIP.** Verify SYSTEM mount, bootstrap handoff, SSH, repeatable cold boot and saved settings on userdata. Keep the 32 MiB kernel/bootstrap boot partition and SYSTEM ext4 layout. The present live kernel does not close these final-image checks. [Evidence A](#build-provenance-and-live-kernel-evidence-a).
-4. **Close recovery and update gates.** Test recovery/rollback and interrupted-update behavior. Native sysupgrade does not identify this board; OTA needs wiring and validation. Use recovery or development fastboot for full rootfs swaps meanwhile. [Evidence D](#upgrade-limitation-evidence-d).
+1. **Prove LTE data traffic.** Install the matched split-ROM with the IPA RX/QMAP fix; verify WDS bearer setup, IP/default route, and a real ping. Do not treat the green CI run as on-device traffic proof. [Data-call status](#on-device-dmesg-evidence-evidence-b-and-c).
+2. **Make Wi-Fi automatic.** Ship the WLFW handshake helper, `insmod` sequence, and FW_READY-delivery kernel in the matched rootfs; verify PHY/AP startup and secured Wi-Fi traffic after a cold boot. The live AP and external PC scan already prove current-session Wi-Fi operation. [Wi-Fi evidence](#on-device-dmesg-evidence-evidence-b-and-c).
+3. **Verify both radios together.** With LTE traffic working, test cellular data and secured Wi-Fi concurrently, and confirm modem registration remains stable.
+4. **Recheck the final recovery image.** Verify matched boot/SYSTEM installation, bootstrap handoff, SSH, repeatable cold boot, saved settings on userdata, recovery, and update rollback/interruption behavior. [Product layout and gates](#v10-acceptance-gates).
+
 
 #### Historical closeout notes
 
@@ -582,16 +584,16 @@ YOU ARE HERE
   - **Kernel audit 2026-10-17 (v0.9.10).** The vendor defconfig already had `CGROUPS`, `CGROUP_SCHED`, `CGROUP_CPUACCT`, `NAMESPACES`, `NET_NS`, `OVERLAY_FS`, `BRIDGE`, `NF_NAT`, `NETFILTER_XT_TARGET_MASQUERADE`. Missing and now added to the fragment: `MEMCG`, `MEMCG_SWAP`, `CGROUP_DEVICE`, `CGROUP_FREEZER`, `CGROUP_PIDS`, `VETH`, `BRIDGE_NETFILTER`. Without `MEMCG` dockerd aborts with "kernel does not support memory limit capabilities"; without `VETH` containers get no network. `USER_NS` stays OFF (vendor default) — dockerd does not need it, only rootless mode does.
   - **Probe shipped (v0.9.10):** `scripts/m7-docker-probe.sh` → `/root/m7.sh`. One line: `sh /root/m7.sh`. It reads `/proc/cgroups`, mounts memory/freezer/pids/devices, opens a fresh net namespace (`unshare -n`), does a REAL overlay mount with copy-up write on the actual root filesystem, creates a veth pair + bridge, and pushes a MASQUERADE rule. Verdict line: `M7=YES` / `M7=DEGRADED` / `M7=NO`. Log: `/root/m7.log`. Read-only apart from temp objects it deletes; touches no USB, display or partition.
   - **Still unknown until booted:** whether `overlay2` works on this f2fs/ext4 rootfs, whether dockerd starts under 4.19 without a seccomp profile fight, and real memory headroom (3 GB RAM, OpenWrt base is ~50 MB). Those are answered by the probe, not by reading config.
-- **M8 — Full OpenWrt experience (active, split-ROM product path).** The gated split-ROM is built, its kernel is live, and the Wi-Fi kernel-side crash fix is confirmed. Modem Root PD / IPA bring-up is the current blocker. [Evidence A–C](#phone-state-and-independent-radio-gates).
-  - **M8-S0 — Base runtime. ✅ Gated kernel boots on-device.** ImmortalWrt 24.10.4, kernel `351be857`, banner `4.19.325-LKGeek-devhamid-remastered`. Repeat SSH and cold-boot checks on the final product image. [Evidence A](#build-provenance-and-live-kernel-evidence-a).
+- **M8 — Full OpenWrt experience (active, split-ROM product path).** Wi-Fi works on the live phone, Primary-GW SIM provisioning is solved, and the modem registers on LTE. The remaining radio proof is real LTE data traffic; the receive-path fix is CI-green and its matched split-ROM is being installed. Automatic Wi-Fi startup after reboot and final product acceptance remain. [Current device and CI status](#phone-state-and-independent-radio-gates).
+  - **M8-S0 — Base runtime. ✅ Boots on-device / ⏳ final-image repeatability.** ImmortalWrt 24.10.4 runs on the phone. Repeat SSH and cold-boot checks on the final product image.
   - **M8-S1 — ujail compatibility. ✅ CI / ⏳ final-image readback.** Run `44397558231` built `procd-ujail` from the pinned 24.10 SDK. Check the installed package version and `/sbin/ujail` hash on the final image; do not reuse an older phone-version snapshot as current evidence.
-  - **M8-S2 — Split boot/system product structure. ✅ Matched build complete.** ROM run `46944094527` produced the paired artifact. The product layout remains kernel + tiny bootstrap on boot (32 MiB), `rootfs.tar.gz` on SYSTEM ext4 and persistent config/overlay on userdata. Do not substitute a standalone dev boot image. [Evidence A](#build-provenance-and-live-kernel-evidence-a).
-  - **M8-S3 — Runtime handoff. ✅ Fixed kernel live / ⏳ final-image repeatability.** The phone boots the gated kernel into ImmortalWrt 24.10.4. Repeat SYSTEM discovery, ext4 mount, `/sbin/init`, `switch_root`, SSH and cold-boot acceptance on the final paired image. [Evidence A](#build-provenance-and-live-kernel-evidence-a).
-  - **M8-S4 — Wi-Fi. ✅ Kernel-side crash fixed on-device / ⏳ usable radio.** QRTR registry UP, icnss `IND_REGISTER rc=0` / `already_registered`, no modem crash with `qrtr_push_on_hello` default OFF. No WLAN PHY yet: resolve Root PD / IPA startup, then prove PHY, scan and secured AP/client traffic. [Evidence B–C](#on-device-dmesg-evidence-evidence-b-and-c).
-  - **M8-S5 — Cellular/SIM. ✅ SIM healthy / ⏳ modem Root PD bring-up.** Fresh reads show present, USIM ready, PIN1 disabled, provisioned; the historical `12288` was almost certainly a legacy parser misreport of QMI error 48. The current system has no modem in ModemManager while IPA QMI times out. Restore missing startup wiring, then prove registration, bearer, IPv4/default route and real traffic with Wi-Fi enabled. [Evidence C](#current-rootfs-inventory-evidence-c), [E](#sim-correction-evidence-e).
+  - **M8-S2 — Split boot/system product structure. ✅ Matched build complete.** Use the paired boot image and SYSTEM rootfs. The product layout remains kernel + tiny bootstrap on boot (32 MiB), `rootfs.tar.gz` on SYSTEM ext4 and persistent config/overlay on userdata. Do not substitute a standalone dev boot image.
+  - **M8-S3 — Runtime handoff. ✅ Phone boots / ⏳ final-image repeatability.** Repeat SYSTEM discovery, ext4 mount, `/sbin/init`, `switch_root`, SSH and cold-boot acceptance on the final paired image.
+  - **M8-S4 — Wi-Fi. ✅ Live PHY and externally visible AP / ⏳ automatic startup.** The phone exposes a Wi-Fi radio and broadcasts an AP visible to a nearby PC. Integrate the WLFW handshake and driver-load steps into the matched ROM, then verify automatic startup after reboot and secured traffic.
+  - **M8-S5 — Cellular/SIM. ✅ SIM activation and LTE registration / ⏳ data traffic.** Primary-GW provisioning is activated and the modem reaches registered LTE/home/attached. Verify the matched IPA receive-path fix with a real ping and then test traffic with Wi-Fi enabled.
   - **M8-S6 — Services and polish. ⏳ Pending.** LuCI, firewall/NAT zones, native services, feeds, and reboot-persistent configuration. Docker remains out of v1.0 because M7 is closed NO.
   *Done when:* the matched split ROM boots from recovery-installed SYSTEM, SSH and native services survive reboot, and cellular traffic plus secured Wi-Fi work together.
-- **M9★ — Polish + recovery-flashable ROM → v1.0.** The matched build and fixed kernel's phone boot are established, not full product acceptance. Keep rootfs on **SYSTEM (ext4)**, only kernel + tiny bootstrap on **boot (32 MiB)** and configuration/overlay on userdata. *Done when:* the final paired ZIP installs from TWRP/OrangeFox without a PC, survives cold boots, brings up modem Root PD / IPA, carries secured Wi-Fi and cellular traffic together, preserves settings, passes recovery/rollback tests, and `v1.0` is published. OTA needs board wiring and validation; do not claim it works. [Evidence A–C](#phone-state-and-independent-radio-gates), [D](#upgrade-limitation-evidence-d).
+- **M9★ — Polish + recovery-flashable ROM → v1.0.** Wi-Fi operation, SIM provisioning and LTE registration are established, but the data path and final product acceptance are not. Keep rootfs on **SYSTEM (ext4)**, only kernel + tiny bootstrap on **boot (32 MiB)** and configuration/overlay on userdata. *Done when:* the final paired ZIP installs from TWRP/OrangeFox without a PC, survives cold boots, starts Wi-Fi automatically, carries verified cellular traffic and secured Wi-Fi together, preserves settings, passes recovery and update rollback/interruption tests, and `v1.0` is published. Use the custom `wayne-sysupgrade.bin` updater for OTA; native sysupgrade and LuCI upload do not support this bundle. [Current evidence](#phone-state-and-independent-radio-gates), [update path](#upgrade-limitation-evidence-d).
 
 ### 🔮 Future track (parked, post-v1.0)
 
@@ -704,36 +706,33 @@ this initial bootstrap.
 
 ## OTA updates (after baseline installed)
 
-**Current-device limitation (2026-12-02 late evening):** native `sysupgrade` cannot identify `qcom,sdm660-mtp` (`Unable to determine upgrade device`). OTA board/rootfs wiring and end-to-end validation remain open. Use recovery or development fastboot for full rootfs swaps; keep the boot/rootfs pair matched. [Evidence D](#upgrade-limitation-evidence-d).
+**Current board limitation:** native `/sbin/sysupgrade` cannot identify `qcom,sdm660-mtp` (`Unable to determine upgrade device`). Use the repo's custom PC-free update path instead: the `WAYNEUP1` `wayne-sysupgrade.bin` bundle contains a matched `boot.img` and `rootfs.tar.gz`; `/usr/lib/wayne/wayne-sysupgrade` installs it. The in-system `wayne-ota` downloader stages the bundle, verifies SHA-256 hashes, backs up the current system and hands the rootfs swap to the bootstrap on reboot, with a rollback path. Do not pass the custom bundle to native sysupgrade or LuCI firmware upload, and never use `-F`. Keep the full recovery ZIP as the initial install and recovery route. [Update limitation and supported path](#upgrade-limitation-evidence-d).
 
-The following records the existing updater design, **not a supported update procedure for the current device state**:
+Example downloader usage:
 
 ```sh
-wget -O /tmp/MANIFEST https://github.com/DevHamid/wayne-openwrt/releases/download/<tag>/MANIFEST
-wayne-ota /tmp/MANIFEST
+wayne-ota <release-manifest-or-local-manifest>
 ```
 
-The existing `wayne-ota` design stages an update and reboots for bootstrap installation
-before handoff. Source/offline-tested behavior and limits below do not establish a
-working OTA path on the current board:
+The update path and its safety limits are distinct: use only a matched boot/rootfs pair, and do not claim power-loss safety or proven rollback until those behaviors have passed live tests.
 
-- Writes only `PARTNAME=boot` and `PARTNAME=system` (staging lives in `/wayne-ota` on system).
-- Verifies both SHA-256 hashes and the archive's required entries, including the musl loader, before writing boot. These checks establish integrity, not authenticity.
+- Writes `PARTNAME=boot` and `PARTNAME=system`; staging lives in `/wayne-ota` on SYSTEM.
+- Verifies SHA-256 hashes and required archive entries, including the musl loader, before writing boot. These checks establish integrity, not authenticity.
 - Backs up the complete old boot partition and keeps a compressed old-rootfs copy in RAM during bootstrap installation. Tree-verification failure attempts to restore both; extraction failure restores rootfs but not boot. Restore errors and target RAM capacity are not comprehensively validated.
-- Not atomic/A-B or power-loss safe: boot is written before the install flag is committed, and bootstrap removes the old system tree before extracting the replacement. Reboot, interruption recovery, rollback, and configuration retention still need live tests for the current changes.
+- Not atomic/A-B or power-loss safe: boot is written before the install flag is committed, and bootstrap removes the old system tree before extracting the replacement. Recovery, rollback, and configuration retention still need live tests for the current changes.
 - `MANIFEST` is generated by `scripts/make-manifest.sh <version> <tag> <boot.img> <rootfs.tar.gz>`.
-- Offline install: the manifest argument also accepts `file:///path` or a bare absolute path, so a manifest + payload pushed over the USB link can be installed with no upstream network on the phone.
+- The manifest argument also accepts `file:///path` or a bare absolute path, so a manifest + payload pushed over USB can be installed without upstream network on the phone.
 - `wayne-sysupgrade.bin` is a custom `WAYNEUP1` bundle consumed only by `/usr/lib/wayne/wayne-sysupgrade`; it is not supported by native `/sbin/sysupgrade` or LuCI firmware upload. Do not use native sysupgrade's `-F` override with it.
 
 ### Prerequisites for OTA
 
-1. Wire and validate the current board/rootfs update path first; the observed sysupgrade failure means these prerequisites alone do not make OTA supported. A matching baseline must already be installed through recovery.
-2. Each release publishes: `wayne-openwrt-rom.zip`, `rom-boot.img`, `MANIFEST`, `rootfs.tar.gz`.
-3. The `wayne-ota` binary on-device must support `file://` URLs (added in commit 2c7ac8c). Check with:
+1. Install the matching baseline through recovery before using the in-system update path.
+2. Each release publishes the recovery ZIP, matched boot image and rootfs archive, and manifest; create the custom bundle with `scripts/make-sysupgrade-bin.py`.
+3. The on-device `wayne-ota` binary must support `file://` URLs (added in commit 2c7ac8c). Check with:
    ```sh
    grep -q 'file://' /usr/sbin/wayne-ota && echo ok || echo needs-update
    ```
-   If it reports needs-update, flash the latest recovery ROM to get the updated binary.
+   If it reports `needs-update`, install the latest matching recovery ROM to update the binary.
 
 ## Files in this repo
 
