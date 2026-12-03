@@ -1,49 +1,56 @@
 #!/bin/sh /etc/rc.common
-# wayne-dpm-open — run the IPA "DPM Open Port" QMI sequence before
-# ModemManager sets up the data format on the rmnet_ipa0 data port.
+# wayne-dpm-open — open the IPA data endpoint (QMI "DPM Open Port") BEFORE
+# ModemManager opens the qrtr0 QMI control port, so MM's WDA Set-Data-Format
+# does not run against a closed endpoint.
 #
-# Root-caused fix for kanban #1 (2026-11-29): ModemManager's qcom-soc plugin
-# finds the net port (rmnet_ipa0) + qmi port (qrtr0) on retry, but its WDA
-# "Set Data Format" fails with QMI protocol error 48 'InvalidArgument'
-# because the IPA data endpoint was never opened. Verified on-device:
-#   qmicli -d qrtr://0 --dpm-open-port="...embedded..." -> opened
-#   ... then WDA get/set ep-type=embedded OK (raw-ip)
-# Without the DPM-open preamble, WDA fails 48/94/70 and modem init aborts
-# with "Operation was cancelled" (MM retries forever, never a data call).
+# Root cause (kanban t_3fd083dc, 2026-12-03): the previous gate tested for
+# /dev/qrtr or /proc/net/qrtr. NEITHER node exists on this build — QRTR works
+# entirely through the qrtr-ns userspace daemon (S11), and the modem's control
+# port is a socket-level "qrtr://0" endpoint, not a device node. So modem_online()
+# never returned true, the DPM-open preamble was skipped on every boot, and the
+# working bring-up had to be done by hand.
 #
-# Fix: run DPM-open-port ONCE after the modem is online, so the data
-# endpoint is open at the modem level. ModemManager (S70) retries modem
-# creation; a retry after this runs finds the endpoint open and WDA
-# Set-Data-Format succeeds.
+# Device-verified facts this script now relies on:
+#   * qrtr-ns daemon running (pgrep) is the transport being up.
+#   * "qmicli -d qrtr://0 --dms-get-operating-mode" succeeding is the real
+#     reachability test for the control port (modem subsystem online).
+#   * MM (no udev) auto-discovers qrtr0 at socket level, and logs
+#     "Unable to read TX and RX endpoint IDs from sysfs. skipping automatic
+#     DPM port opening." — so MM will NOT open the endpoint itself; we must.
 #
-# Safe/reversible: qmicli DPM-open-port only OPENS the IPA data endpoint
-# (the step MM was supposed to do). It writes no EFS/calibration. Worst
-# case it is a no-op if the endpoint is already open.
+# Proven on-device order (t_097e55bc): DPM-open-port -> (start/restart) MM ->
+# fire the rmnet_ipa0 net add-event -> wait for UIM/registration.
 #
-# Ordered START=99: AFTER modem-boot-trigger (S97), net-port replay (S98)
-# and qrtr-ns (S11), alongside wayne-uim-activate and BEFORE wayne-wlan (S99).
-START=99
+# Safe/reversible: qmicli DPM-open-port only OPENS the IPA data endpoint (the
+# step MM was supposed to do). It writes no EFS/calibration. Worst case it is a
+# no-op if the endpoint is already open.
+#
+# Ordered START=98: AFTER modem-boot-trigger (S97) so the modem subsystem is
+# booting, and BEFORE wayne-mm-netport (S99) so the endpoint is open before MM
+# pairs the ports. MM itself is a procd service started at S70 (background); we
+# restart it here once the endpoint is open so it opens the QMI port with the
+# endpoint already up.
+START=98
 STOP=10
 
 QMICLI=/usr/bin/qmicli
-# Verified-working embedded-IPA endpoint args for the wayne sdm660 modem.
-DPM_ARGS="ctrl-ep-type=embedded,ctrl-ep-iface-number=0,ctrl-port-name=rmnet_ipa0,hw-data-ep-type=embedded,hw-data-ep-iface-number=0,hw-data-rx-id=1,hw-data-tx-id=1"
-# How long to wait for the modem + qrtr WDA service to be up (modem boots
+# IPA-v2 GET_EPID=1; GET_EP_PAIR consumer=4 (modem RX), producer=5 (modem TX).
+# DPM/WDA/WDS must use the same embedded interface. Open success is not a ping proof.
+DPM_ARGS="ctrl-ep-type=embedded,ctrl-ep-iface-number=1,ctrl-port-name=rmnet_ipa0,hw-data-ep-type=embedded,hw-data-ep-iface-number=1,hw-data-rx-id=4,hw-data-tx-id=5"
+# How long to wait for the control port to become reachable (the modem boots
 # asynchronously after modem-boot-trigger S97; observed online ~50s).
-MAX_WAIT=90
+MAX_WAIT=120
+MM_INIT=/etc/init.d/modemmanager
 
 log() { logger -t dpm-open "$*"; }
 
-qrtr_up() {
-	# qrtr-ns running and the control port reachable.
-	[ -e /proc/net/qrtr ] || pgrep -f qrtr-ns >/dev/null 2>&1
-}
-
+# The modem + qrtr subsystem is up once qrtr-ns is serving and the control port
+# answers a cheap QMI command. This replaces the old /dev/qrtr + /proc/net/qrtr
+# probe, neither of which exists on this build.
 modem_online() {
-	# The modem subsystem is online once memshare/fastrpc report it; probe
-	# via qmicli --dpm-open-port reachability is the real test, but a cheap
-	# pre-check is the presence of the qrtr device node.
-	[ -c /dev/qrtr ] || [ -e /proc/net/qrtr ]
+	pgrep -f qrtr-ns >/dev/null 2>&1 || return 1
+	[ -x "$QMICLI" ] || return 1
+	"$QMICLI" -d qrtr://0 --dms-get-operating-mode >/dev/null 2>&1
 }
 
 # Synchronous one-shot: rc.common boot dispatches start(), not start_service().
@@ -53,21 +60,21 @@ start() {
 		return 0
 	}
 
-	# Wait for the modem + qrtr to come up after the S97 boot trigger.
+	# Wait for the modem + qrtr control port to come up after the S97 trigger.
 	local i=0
 	while ! modem_online && [ "$i" -lt "$MAX_WAIT" ]; do
 		sleep 1
 		i=$((i + 1))
 	done
 	if ! modem_online; then
-		log "modem/qrtr not up after ${MAX_WAIT}s; skipping DPM-open-port"
+		log "qrtr control port not reachable after ${MAX_WAIT}s; skipping DPM-open-port"
 		return 0
 	fi
-	log "modem/qrtr up (waited ${i}s); running DPM-open-port (embedded IPA)..."
+	log "qrtr control port reachable (waited ${i}s); opening IPA data endpoint..."
 
 	# Open the IPA data endpoint. Retry a few times: the modem may still be
 	# finishing bring-up when we first reach it.
-	local attempt=1 rc=1
+	local attempt=1 rc=1 out
 	while [ "$attempt" -le 3 ]; do
 		out=$("$QMICLI" -d qrtr://0 --dpm-open-port="$DPM_ARGS" 2>&1)
 		rc=$?
@@ -78,39 +85,20 @@ start() {
 	done
 
 	if [ "$rc" -eq 0 ]; then
-		log "DPM-open-port succeeded; ModemManager WDA data-format should now succeed"
+		log "DPM-open-port succeeded"
 	else
-		log "DPM-open-port did not confirm (rc=${rc}); modem data may still fail"
+		log "DPM-open-port did not confirm (rc=${rc}); data format may still fail"
 	fi
 
-	# --- Gate 1: report the IPA net port to ModemManager during discovery ---
-	# OpenWrt MM is built -Dudev=false; port events reach it only via
-	# mm_report_event() in modemmanager.common. That helper suppresses virtual
-	# netdevs (rmnet_ipa0 lives at /sys/devices/virtual/net/...) unless
-	# allowlisted — the build patches "rmnet_ipa"* into the allowlist, but the
-	# hotplug add-uevent fires at modem-boot (S97) BEFORE MM is ready, so it is
-	# lost. Without the net port, MM pairs only the QMI control port -> "Failed
-	# to find a net port". Re-reporting rmnet_ipa0 in a loop during MM's
-	# discovery window makes it pair BOTH ports (verified on-device: MM then
-	# logs "creating modem ... and '2' ports" + "net/rmnet_ipa0: net (data)").
-	MM_COMMON=/usr/share/ModemManager/modemmanager.common
-	if [ -f "$MM_COMMON" ]; then
-		. "$MM_COMMON"
-		log "reporting rmnet_ipa0 net port to ModemManager (gate-1 loop)..."
-		local n=0
-		while [ "$n" -lt 15 ]; do
-			mm_report_event add rmnet_ipa0 net \
-				/sys/devices/virtual/net/rmnet_ipa0 2>/dev/null
-			# stop early once MM has paired both ports into a modem
-			mmcli -L 2>/dev/null | grep -q '/modem' && {
-				log "ModemManager paired the modem (gate-1 satisfied)"
-				break
-			}
-			sleep 2
-			n=$((n + 1))
-		done
-	else
-		log "modemmanager.common missing; cannot run gate-1 net-port report"
+	# ModemManager (S70) started before the modem was up. Restart it so the
+	# instance that opens the qrtr0 QMI port does so with the endpoint already
+	# open — otherwise MM opens the port first, WDA Set-Data-Format fails
+	# NotSupported, and MM reopens without a data format. The MM wrapper replays
+	# cached port events on start; wayne-mm-netport (S99) re-fires the net event
+	# once the control port is up.
+	if [ -x "$MM_INIT" ]; then
+		log "restarting ModemManager so it opens qrtr0 with the endpoint open..."
+		"$MM_INIT" restart 2>/dev/null
 	fi
 	return 0
 }
