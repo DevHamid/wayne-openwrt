@@ -38,6 +38,38 @@
 #define IFF_UP 0x1
 #endif
 
+/* ---- rmnet IPA ingress-pipe ioctl (from include/uapi/linux/msm_rmnet.h) ----
+ * The downlink (APPS_WAN_CONS / EP5) ingress pipe is armed ONLY by
+ * RMNET_IOCTL_SET_INGRESS_DATA_FORMAT (handle_ingress_format in rmnet_ipa.c).
+ * OpenWrt bring-up never issues it, so EP5 is never allocated and RX=+0. We
+ * reproduce what Android rmnetctl/ipa userspace does at iface-up. */
+#include <sys/ioctl.h>
+#include <net/if.h>
+
+#define RMNET_IOCTL_EXTENDED              0x000089FD
+#define RMNET_IOCTL_SET_INGRESS_DATA_FORMAT 0x0007
+
+/* Input values for RMNET_IOCTL_SET_INGRESS_DATA_FORMAT */
+#define RMNET_IOCTL_INGRESS_FORMAT_MAP             (1<<1)
+#define RMNET_IOCTL_INGRESS_FORMAT_DEAGGREGATION   (1<<2)
+#define RMNET_IOCTL_INGRESS_FORMAT_DEMUXING        (1<<3)
+#define RMNET_IOCTL_INGRESS_FORMAT_CHECKSUM        (1<<4)
+#define RMNET_IOCTL_INGRESS_FORMAT_AGG_DATA        (1<<5)
+
+/* struct rmnet_ioctl_extended_s — mirrors msm_rmnet.h. We only need the
+ * extended_ioctl selector + the generic u.data flags field. */
+struct rmnet_ioctl_extended_s {
+    uint32_t extended_ioctl;
+    union {
+        uint32_t data;
+        struct {
+            uint32_t __data;
+            uint32_t agg_size;
+            uint32_t agg_count;
+        } ingress_format;
+    } u;
+};
+
 #define QRTR_TYPE_NEW_SERVER 4
 #define QRTR_TYPE_NEW_LOOKUP 10
 #define QMI_SVC_WDS 1
@@ -424,6 +456,46 @@ static int configure_iface(unsigned mux) {
     return 0;
 }
 
+/* Arm the downlink (APPS_WAN_CONS / EP5) ingress pipe on rmnet_data<mux>.
+ * This issues RMNET_IOCTL_SET_INGRESS_DATA_FORMAT via the extended-ioctl path
+ * (ipa_wwan_ioctl case RMNET_IOCTL_EXTENDED -> handle_ingress_format), which
+ * calls ipa2_setup_sys_pipe with client=IPA_CLIENT_APPS_WAN_CONS and
+ * notify=apps_ipa_packet_receive_notify — allocating EP5 and giving downlink a
+ * place to land. Flags: raw-ip, no aggregation, no checksum-offload -> u.data=0
+ * (mirrors the working egress config, which also uses hdr_len=4). */
+static int do_ingress_format(unsigned mux) {
+    const char *ifname = (mux == 0) ? "rmnet_ipa0" : "rmnet_data0";
+    /* mux==0 (default) targets the PHYSICAL IPA device rmnet_ipa0, which owns
+     * ndo_do_ioctl == ipa_wwan_ioctl (ipa_netdevs[0]). The rmnet_data<mux>
+     * vchannels have no do_ioctl (rmnet_vnd_ops), so ioctl on them returns
+     * -EOPNOTSUPP. handle_ingress_format() delivers RX to ipa_netdevs[0]
+     * regardless, so arming on rmnet_ipa0 is the correct target. */
+    (void)mux;
+    int fd_ioctl = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd_ioctl < 0) { perror("ioctl socket"); return -1; }
+
+    struct ifreq ifr;
+    struct rmnet_ioctl_extended_s ext;
+    memset(&ifr, 0, sizeof(ifr));
+    strncpy(ifr.ifr_name, ifname, IFNAMSIZ - 1);
+    memset(&ext, 0, sizeof(ext));
+    ext.extended_ioctl = RMNET_IOCTL_SET_INGRESS_DATA_FORMAT;
+    ext.u.data = 0;  /* raw-ip, no deagg, no checksum */
+    ifr.ifr_data = (char *)&ext;
+
+    printf("SET_INGRESS_DATA_FORMAT on %s (extended_ioctl=0x%x data=0x%x):\n",
+           ifname, ext.extended_ioctl, ext.u.data);
+    int rc = ioctl(fd_ioctl, RMNET_IOCTL_EXTENDED, &ifr);
+    if (rc < 0) {
+        printf("  ioctl failed: %s (errno=%d)\n", strerror(errno), errno);
+        close(fd_ioctl);
+        return -1;
+    }
+    printf("  ioctl OK — EP5/APPS_WAN_CONS ingress pipe armed\n");
+    close(fd_ioctl);
+    return 0;
+}
+
 static int do_run(const char *apn, unsigned mux) {
     /* Set the WDA link-layer format (raw-ip, no aggregation) before the call so
      * downlink frames are demuxed to the rmnet child correctly. */
@@ -433,7 +505,14 @@ static int do_run(const char *apn, unsigned mux) {
     if (rc != 0) { fprintf(stderr, "start failed rc=%d\n", rc); return rc; }
     /* refresh settings to pick up final IPv4/gw/dns */
     do_settings();
-    return configure_iface(mux);
+    rc = configure_iface(mux);
+    if (rc != 0) return rc;
+    /* Arm the downlink ingress pipe (EP5/APPS_WAN_CONS) on the physical IPA dev.
+     * OpenWrt skips this, leaving RX=+0. Target rmnet_ipa0 (arg 0) which owns
+     * ipa_wwan_ioctl. */
+    if (do_ingress_format(0) != 0)
+        fprintf(stderr, "warn: ingress-format ioctl failed, downlink may be dead\n");
+    return 0;
 }
 
 int main(int argc, char **argv) {
@@ -463,6 +542,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "stop")) return do_stop();
     if (!strcmp(argv[1], "settings")) return do_settings();
     if (!strcmp(argv[1], "fmt")) return do_fmt();
+    if (!strcmp(argv[1], "ingress")) return do_ingress_format((unsigned)strtoul(argc > 2 ? argv[2] : "0", NULL, 0));
     printf("unknown command\n");
     return 1;
 }
