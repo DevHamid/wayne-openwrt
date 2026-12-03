@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+# Plain start() is intentional: rc.common dispatches it on both boot and start.
+START=95
+STOP=10
+
+start() {
+	/usr/sbin/legacy-lte-nat apply
+}
+
+reload() {
+	start
+}
+
+stop() {
+	/usr/sbin/legacy-lte-nat remove
+}

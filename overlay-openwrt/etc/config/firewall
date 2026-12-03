@@ -1,0 +1,39 @@
+# IPv4 legacy firewall3: this vendor kernel has no nftables or FULLCONENAT.
+config defaults
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option syn_flood '0'
+	option flow_offloading '0'
+	option flow_offloading_hw '0'
+	option fullcone '0'
+	option fullcone6 '0'
+
+config zone 'lan'
+	option name 'lan'
+	list network 'usb0'
+	list network 'lan'
+	option family 'ipv4'
+	option input 'ACCEPT'
+	option output 'ACCEPT'
+	option forward 'ACCEPT'
+
+config zone 'wan'
+	option name 'wan'
+	list network 'wwan'
+	option family 'ipv4'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option masq '1'
+
+config forwarding 'lan_wan'
+	option src 'lan'
+	option dest 'wan'
+
+# fw3 can flush the fallback rules: restore them after start/reload as well.
+config include 'legacy_lte_nat'
+	option type 'script'
+	option path '/usr/sbin/legacy-lte-nat'
+	option reload '1'
+	option family 'ipv4'

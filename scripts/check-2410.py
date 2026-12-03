@@ -45,8 +45,19 @@ def check(image_path, source_kernel, expected_ujail=None, max_mib=32):
     # wifi-scripts uses a directory; gate it by a payload beneath it as well.
     for name in required:
         assert name in files, f'Missing {name}'
-    assert b"option phy 'phy0'" in files['etc/config/wireless'][1], 'Wayne PHY inventory absent'
-    assert b"option disabled '1'" in files['etc/config/wireless'][1], 'Opt-in AP default lost'
+    # Fresh-flash router AP contract (supersedes the retired 2.4 GHz opt-in AP).
+    # PHY inventory is still asserted, but ICNSS registers late so radio0 is
+    # keyed by its platform path + band, not a phy name that does not exist yet.
+    wrt = files['etc/config/wireless'][1]
+    for token in (b"option path 'platform/soc/18800000.qcom,icnss'", b"option band '5g'",
+                  b"option channel '36'", b"option htmode 'VHT80'"):
+        assert token in wrt, f'Wayne 5 GHz PHY inventory absent: {token!r}'
+    # The AP must NOT ship open: psk2 + bound to the bridged lan as phy0-ap0.
+    assert b"option disabled '0'" in wrt, 'Router AP is disabled; fresh flash has no client internet'
+    assert b"option encryption 'psk2'" in wrt, 'AP must be WPA2, never open'
+    assert b"option key '" in wrt, 'AP has no WPA key'
+    assert b"option ifname 'phy0-ap0'" in wrt, 'AP is not the br-lan bridge port'
+    assert b"option network 'lan'" in wrt, 'AP is not bound to the lan network'
     assert files['etc/uci-defaults/92-wifi-network'][0] & 0o111, 'AP network defaults not executable'
     tab = files['etc/inittab'][1]
     assembly.validate_console(tab)

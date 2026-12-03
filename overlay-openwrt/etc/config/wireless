@@ -1,20 +1,20 @@
-# Native netifd/LuCI inventory, even before the late ICNSS PHY is registered.
-# mac80211 is the userspace nl80211 handler; the kernel driver remains qcacld.
-# Path read from phy0/device on wayne; the PHY name also matches late detection.
+# ICNSS is registered late; netifd remains the only AP/hostapd owner.
+# mac80211 selects the nl80211 userspace handler for the vendor qcacld driver.
 config wifi-device 'radio0'
 	option type 'mac80211'
-	option phy 'phy0'
 	option path 'platform/soc/18800000.qcom,icnss'
-	option band '2g'
-	option channel '6'
-	option htmode 'NOHT'
-	# Preserve the image's opt-in policy; set security/country in LuCI first.
-	option disabled '1'
+	option band '5g'
+	option channel '36'
+	option htmode 'VHT80'
+	# Matches the working device profile; set the legal deployment regdomain.
+	option country 'CN'
+	option disabled '0'
 
 config wifi-iface 'default_radio0'
 	option device 'radio0'
-	option ifname 'wlan0'
-	option network 'wlan'
+	option ifname 'phy0-ap0'
+	option network 'lan'
 	option mode 'ap'
-	option ssid 'wayne-icnss-debug'
-	option encryption 'none'
+	option ssid 'ImmortalWrt'
+	option encryption 'psk2'
+	option key 'wayne-v1-ap'

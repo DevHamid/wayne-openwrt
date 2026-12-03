@@ -12,6 +12,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tarfile
 import urllib.request
 import zlib
@@ -134,6 +135,134 @@ def install_wayne_wireless(root, repo):
          'etc/config/wireless', executable=False)
     copy(repo, root, 'overlay-openwrt/etc/uci-defaults/92-wifi-network',
          'etc/uci-defaults/92-wifi-network')
+
+
+# These packages are target-built userspace despite Architecture=aarch64_generic.
+# Never extract a foreign kernel or kmod from this feed into the vendor rootfs.
+TARGET_PACKAGES = ('https://downloads.immortalwrt.org/releases/24.10.4/'
+                   'targets/armsr/armv8/packages/')
+LEGACY_BUILTIN_DEPS = {'kmod-ipt-core', 'kmod-ipt-conntrack', 'kmod-ipt-nat'}
+# fw3's ImmortalWrt recipe enables optional fullcone/IPv6 dependencies. This
+# image deliberately uses IPv4 MASQUERADE, not those unsupported features.
+LEGACY_UNUSED_DEPS = {'iptables-mod-fullconenat', 'kmod-nf-conntrack6'}
+# The stock dnsmasq-full also hard-depends on nftables-json; use dnsmasq.
+NFT_PACKAGES = {'firewall4', 'nftables-json', 'nftables-nojson', 'iptables-nft',
+                'ip6tables-nft', 'xtables-nft', 'libiptext-nft0', 'dnsmasq-full'}
+
+
+def install_legacy_firewall(root):
+    """Replace fw4 with fw3 + legacy xtables; satisfy built-ins, never kmods.
+
+    ImmortalWrt names firewall3's ipk `firewall` and its legacy IPv4 frontend
+    `iptables-zz-legacy` (Provides: iptables, iptables-legacy). Extracting ipks
+    does not run opkg's Alternatives hook, so install those links explicitly.
+    """
+    status = root / 'usr/lib/opkg/status'
+    old = list(package_fields(status.read_text()))
+    info_dir = root / 'usr/lib/opkg/info'
+    for name in NFT_PACKAGES:
+        manifest = info_dir / (name + '.list')
+        if manifest.exists():
+            for entry in manifest.read_text().splitlines():
+                path = root / entry.lstrip('/')
+                if '..' in Path(entry).parts:
+                    raise ValueError(f'Unsafe package path: {entry}')
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+        for path in info_dir.glob(name + '.*'):
+            path.unlink()
+    old = [p for p in old if p['Package'] not in NFT_PACKAGES]
+    installed = {p['Package']: p for p in old}
+    index = {}
+    for base in (BASE, TARGET_PACKAGES):
+        for p in package_fields(gzip.decompress(fetch(base + 'Packages.gz')).decode()):
+            index.setdefault(p['Package'], dict(p, _base=base))
+    added, visiting = {}, set()
+
+    def install(name):
+        if name in installed or name in added:
+            return
+        if name in NFT_PACKAGES or name == 'kernel' or name.startswith('kmod-'):
+            raise ValueError(f'Refusing non-legacy/foreign kernel dependency {name}')
+        if name in visiting:
+            raise ValueError(f'Dependency cycle {name}')
+        visiting.add(name)
+        info = dict(index[name])
+        original_deps = info.get('Depends', '')
+        deps, builtin, unused = [], [], []
+        for dep in original_deps.split(','):
+            if not dep.strip():
+                continue
+            if '|' in dep:
+                raise ValueError(f'Unsupported alternative {dep}')
+            dep_name = dep.strip().split()[0]
+            if dep_name in LEGACY_BUILTIN_DEPS:
+                builtin.append(dep_name)
+                continue
+            if name == 'firewall' and dep_name in LEGACY_UNUSED_DEPS:
+                unused.append(dep_name)
+                continue
+            install(dep_name)
+            actual = (installed.get(dep_name) or added[dep_name])['Version']
+            exact = re.search(r'\(=\s*([^ )]+)\)', dep)
+            if exact and exact.group(1) != actual:
+                raise ValueError(f'Version mismatch {dep_name}: {actual} != {exact.group(1)}')
+            deps.append(dep.strip())
+        payload = fetch(info['_base'] + info['Filename'])
+        if digest(payload) != info['SHA256sum']:
+            raise ValueError(f'Package checksum failed: {name}')
+        with tarfile.open(fileobj=io.BytesIO(payload), mode='r:*') as ipk:
+            member = next(m for m in ipk.getmembers()
+                          if m.name.removeprefix('./').startswith('data.tar.'))
+            member_file = ipk.extractfile(member)
+            if member_file is None:
+                raise ValueError(f'Invalid data member in {name}')
+            data = member_file.read()
+        with tarfile.open(fileobj=io.BytesIO(data), mode='r:*') as archive:
+            archive.extractall(root, filter='tar')
+            (info_dir / (name + '.list')).write_text('\n'.join(
+                '/' + m.name.removeprefix('./') for m in archive.getmembers()) + '\n')
+        # Keep opkg metadata honest: these are image-local dependency adaptations,
+        # not installed 6.6 modules or a claim of FULLCONENAT/IPv6 support.
+        info.pop('_base')
+        info['Depends'] = ', '.join(deps)
+        if builtin:
+            info['X-Wayne-Kernel-Builtins'] = ', '.join(builtin)
+        if unused:
+            info['X-Wayne-Disabled-Feature-Depends'] = ', '.join(unused)
+        info['Status'] = 'install ok installed'
+        added[name] = info
+        visiting.remove(name)
+
+    for name in ('firewall', 'iptables-zz-legacy', 'dnsmasq'):
+        install(name)
+    for suffix in ('', '-save', '-restore'):
+        link = root / ('usr/sbin/iptables' + suffix)
+        link.unlink(missing_ok=True)
+        link.symlink_to('xtables-legacy-multi')
+    status.write_text('\n\n'.join('\n'.join(f'{k}: {v}' for k, v in p.items())
+                                for p in old + list(added.values())) + '\n\n')
+    return [{k: p[k] for k in ('Package', 'Version', 'Filename', 'SHA256sum')}
+            for p in added.values()]
+
+
+def install_wayne_router(root, repo):
+    """Install fresh-flash LAN/DHCP/AP defaults and firewall-independent NAT."""
+    install_wayne_wireless(root, repo)
+    for name in ('network', 'dhcp', 'firewall'):
+        copy(repo, root, 'overlay-openwrt/etc/config/' + name,
+             'etc/config/' + name, executable=False)
+    for path in ('etc/uci-defaults/90-usb0-lan', 'usr/sbin/legacy-lte-nat',
+                 'etc/init.d/legacy-lte-nat', 'etc/hotplug.d/iface/95-legacy-lte-nat'):
+        copy(repo, root, 'overlay-openwrt/' + path, path)
+    for name, order in (('firewall', '19'), ('legacy-lte-nat', '95'), ('dnsmasq', '19')):
+        link = root / f'etc/rc.d/S{order}{name}'
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to('../init.d/' + name)
+    stop = root / 'etc/rc.d/K10legacy-lte-nat'
+    stop.unlink(missing_ok=True)
+    stop.symlink_to('../init.d/legacy-lte-nat')
 
 
 def install_wifi(root):
@@ -619,19 +748,30 @@ def main():
     # Do not configure an open AP or generate placeholder calibration/MAC data.
     subprocess.run(['sh', str(repo / 'scripts/stage-wifi-fw.sh'), str(repo / 'modem-firmware'), str(root)], check=True)
     packages = install_wifi(root)
-    install_wayne_wireless(root, repo)
+    packages += install_legacy_firewall(root)
+    install_wayne_router(root, repo)
     packages += install_modem(root)
     packages += install_utils(root)
     for svc in ('wpad',):
         link = root / f'etc/rc.d/S19{svc}'
         if not link.exists() and not link.is_symlink():
             link.symlink_to('../init.d/' + svc)
+    subprocess.run([sys.executable, str(repo / 'scripts/check-router-rootfs.py'),
+                    str(root)], check=True)
     provenance = {
         'rootfs': VERSION, 'rootfs_url': ROOTFS_URL, 'rootfs_sha256': ROOTFS_SHA256,
         'source_run': args.source_run, 'kernel_banner': banner,
         'kernel_sha256': digest(kernel), 'modem_module_sha256': digest(ko.read_bytes()),
         'repository_commit': subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip(),
-        'packages_added': packages,        'modem_powerup_default': 'enabled: IPA QMI use-after-free fixed (kernel f997eb3)',
+        'packages_added': packages,
+        'router_defaults': {
+            'firewall': 'firewall3 (firewall ipk) + iptables-zz-legacy; no nftables',
+            'kernel_builtin_dependencies': sorted(LEGACY_BUILTIN_DEPS),
+            'disabled_feature_dependencies': sorted(LEGACY_UNUSED_DEPS),
+            'lan': 'br-lan/phy0-ap0 192.168.3.1/24; DHCP 100+150,12h',
+            'nat': 'S95legacy-lte-nat + iface hotplug + fw3 reload include',
+        },
+        'modem_powerup_default': 'enabled: IPA QMI use-after-free fixed (kernel f997eb3)',
         'limits': ['Hardware boot/radio/screen-off still require device verification', 'No EFS/calibration writes permitted'],
     }
     (root / 'etc/wayne-build.json').write_text(json.dumps(provenance, indent=2) + '\n')

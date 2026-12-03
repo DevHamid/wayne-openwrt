@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Fail-closed, offline fresh-rootfs router gate; no device or network writes.
+
+Assembly always runs the structural gate. --qemu additionally executes the
+shipped aarch64 UCI parser against a disposable config copy and runs the legacy
+iptables version command. This is packaging evidence, not a hardware boot test.
+"""
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import tempfile
+
+
+def load_assembly():
+    spec = importlib.util.spec_from_file_location('assembly', Path(__file__).with_name('assemble-2410.py'))
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def config_sections(path):
+    sections = []
+    for line in path.read_text().splitlines():
+        parts = shlex.split(line, comments=True)
+        if not parts:
+            continue
+        if parts[0] == 'config' and len(parts) in (2, 3):
+            sections.append({'type': parts[1], 'name': parts[2] if len(parts) == 3 else None,
+                             'options': {}, 'lists': {}})
+        elif parts[0] == 'option' and len(parts) == 3 and sections:
+            sections[-1]['options'][parts[1]] = parts[2]
+        elif parts[0] == 'list' and len(parts) == 3 and sections:
+            sections[-1]['lists'].setdefault(parts[1], []).append(parts[2])
+        else:
+            raise AssertionError(f'Unexpected UCI syntax in {path}: {line}')
+    return sections
+
+
+def check(root):
+    assembly = load_assembly()
+    configs = {name: config_sections(root / 'etc/config' / name)
+               for name in ('network', 'dhcp', 'wireless', 'firewall')}
+
+    def section(config, kind, name=None):
+        hits = [s for s in configs[config] if s['type'] == kind
+                and (name is None or s['name'] == name)]
+        assert len(hits) == 1, (config, kind, name, hits)
+        return hits[0]
+
+    expected = {
+        ('network', 'interface', 'lan'): {'device': 'br-lan', 'proto': 'static',
+                                         'ipaddr': '192.168.3.1', 'netmask': '255.255.255.0'},
+        ('network', 'interface', 'usb0'): {'device': 'usb0', 'proto': 'static',
+                                          'ipaddr': '192.168.1.1', 'netmask': '255.255.255.0'},
+        ('network', 'interface', 'wwan'): {'proto': 'modemmanager', 'device': 'qcom-soc',
+                                          'iptype': 'ipv4', 'auto': '1', 'apn': 'internet'},
+        ('dhcp', 'odhcpd', 'odhcpd'): {'maindhcp': '0', 'piofolder': '/tmp/odhcpd-piofolder'},
+        ('dhcp', 'dhcp', 'lan'): {'interface': 'lan', 'start': '100', 'limit': '150',
+                                 'leasetime': '12h'},
+        ('dhcp', 'dhcp', 'usb0'): {'interface': 'usb0', 'start': '100', 'limit': '150',
+                                  'leasetime': '12h'},
+        ('wireless', 'wifi-device', 'radio0'): {'type': 'mac80211', 'band': '5g', 'channel': '36',
+                                              'htmode': 'VHT80', 'disabled': '0'},
+        ('wireless', 'wifi-iface', 'default_radio0'): {'device': 'radio0', 'ifname': 'phy0-ap0',
+            'network': 'lan', 'mode': 'ap', 'ssid': 'ImmortalWrt', 'encryption': 'psk2',
+            'key': 'wayne-v1-ap'},
+        ('firewall', 'zone', 'lan'): {'name': 'lan', 'input': 'ACCEPT', 'output': 'ACCEPT',
+                                     'forward': 'ACCEPT', 'family': 'ipv4'},
+        ('firewall', 'zone', 'wan'): {'name': 'wan', 'masq': '1', 'input': 'REJECT',
+                                     'forward': 'REJECT', 'family': 'ipv4'},
+        ('firewall', 'forwarding', 'lan_wan'): {'src': 'lan', 'dest': 'wan'},
+        ('firewall', 'include', 'legacy_lte_nat'): {'type': 'script',
+            'path': '/usr/sbin/legacy-lte-nat', 'reload': '1', 'family': 'ipv4'},
+    }
+    for target, options in expected.items():
+        actual = section(*target)['options']
+        for key, value in options.items():
+            assert actual.get(key) == value, (target, key, actual.get(key), value)
+        assert actual.get('ignore', '0') == '0', target
+    bridges = [s for s in configs['network'] if s['options'].get('name') == 'br-lan']
+    assert len(bridges) == 1, bridges
+    assert bridges[0]['type'] == 'device'
+    assert bridges[0]['options']['type'] == 'bridge'
+    assert bridges[0]['lists'].get('ports') == ['phy0-ap0']
+    assert section('firewall', 'zone', 'lan')['lists']['network'] == ['usb0', 'lan']
+    assert section('firewall', 'zone', 'wan')['lists']['network'] == ['wwan']
+    defaults = section('firewall', 'defaults')['options']
+    for key in ('fullcone', 'fullcone6', 'flow_offloading', 'flow_offloading_hw'):
+        assert defaults.get(key) == '0', key
+    assert not any(s['name'] == 'wlan' for s in configs['network']), 'retired wlan network'
+
+    packages = {p['Package']: p for p in assembly.package_fields(
+        (root / 'usr/lib/opkg/status').read_text())}
+    assert not (assembly.NFT_PACKAGES & packages.keys()), 'nft backend still installed'
+    required = {'firewall', 'iptables-zz-legacy', 'xtables-legacy', 'libip4tc2', 'libip6tc2',
+                'libiptext0', 'libiptext6-0', 'libxtables12', 'dnsmasq', 'modemmanager',
+                'wpad-basic-mbedtls', 'wifi-scripts'}
+    assert required <= packages.keys(), sorted(required - packages.keys())
+    providers = dict(packages)
+    for p in packages.values():
+        for provided in p.get('Provides', '').split(','):
+            if provided.strip():
+                providers[provided.strip().split()[0]] = p
+    visited = set()
+
+    def dependencies(name):
+        assert name in providers, f'Unsatisfied legacy userspace dependency: {name}'
+        p = providers[name]
+        if p['Package'] in visited:
+            return
+        visited.add(p['Package'])
+        assert name not in assembly.NFT_PACKAGES and not name.startswith('kmod-'), name
+        for dep in p.get('Depends', '').split(','):
+            if dep.strip():
+                assert '|' not in dep, dep
+                dependencies(dep.strip().split()[0])
+
+    dependencies('firewall')
+    dependencies('iptables-zz-legacy')
+    dependencies('dnsmasq')
+    for package in packages.values():
+        for dep in package.get('Depends', '').split(','):
+            if dep.strip():
+                assert dep.strip().split()[0] not in assembly.NFT_PACKAGES, (package['Package'], dep)
+    for path in ('sbin/fw4', 'usr/sbin/nft'):
+        assert not (root / path).exists() and not (root / path).is_symlink(), path
+    for path in ('sbin/fw3', 'usr/sbin/xtables-legacy-multi', 'usr/sbin/iptables-legacy',
+                 'etc/init.d/dnsmasq', 'etc/init.d/network', 'lib/netifd/proto/modemmanager.sh'):
+        assert (root / path).exists(), path
+    for suffix in ('', '-save', '-restore'):
+        assert os.readlink(root / ('usr/sbin/iptables' + suffix)) == 'xtables-legacy-multi'
+    for link, target in {'S19firewall': 'firewall', 'S19dnsmasq': 'dnsmasq',
+                         'S95legacy-lte-nat': 'legacy-lte-nat',
+                         'K10legacy-lte-nat': 'legacy-lte-nat'}.items():
+        assert os.readlink(root / 'etc/rc.d' / link) == '../init.d/' + target, link
+        assert os.access(root / 'etc/init.d' / target, os.X_OK), target
+    for path in ('usr/sbin/legacy-lte-nat', 'etc/init.d/legacy-lte-nat',
+                 'etc/hotplug.d/iface/95-legacy-lte-nat', 'etc/uci-defaults/90-usb0-lan',
+                 'etc/uci-defaults/92-wifi-network'):
+        script = root / path
+        assert os.access(script, os.X_OK), path
+        subprocess.run(['sh', '-n', str(script)], check=True)
+    applier = (root / 'usr/sbin/legacy-lte-nat').read_text()
+    for token in ('iptables-legacy', '/proc/sys/net/ipv4/ip_forward', 'MASQUERADE',
+                  'RELATED,ESTABLISHED', '-I FORWARD 1', '-C POSTROUTING'):
+        assert token in applier, token
+    # In addition to copied config files, inspect the active first-boot mutation path.
+    for path in (root / 'etc/uci-defaults').iterdir():
+        text = path.read_text(errors='replace')
+        commands = '\n'.join(line for line in text.splitlines()
+                             if not line.lstrip().startswith('#'))
+        assert 'delete network.lan' not in commands and 'delete dhcp.lan' not in commands, path
+    return {'result': 'PASS', 'lan': 'br-lan/phy0-ap0 192.168.3.1/24',
+            'dhcp': 'lan + usb0, start=100 limit=150 leasetime=12h',
+            'firewall': 'fw3 + legacy iptables; nft backend absent',
+            'nat': 'boot + iface hotplug + fw3 reload include',
+            'legacy_dependency_closure': sorted(visited)}
+
+
+def native_check(root, qemu):
+    root = root.resolve()
+    runner = [str(qemu), '-L', str(root)]
+    with tempfile.TemporaryDirectory(prefix='wayne-router-uci-') as temporary:
+        temp = Path(temporary)
+        configs, state = temp / 'config', temp / 'state'
+        shutil.copytree(root / 'etc/config', configs)
+        state.mkdir()
+        command = runner + [str(root / 'sbin/uci'), '-c', str(configs), '-t', str(state)]
+        before = {p.name: p.read_bytes() for p in configs.iterdir() if p.is_file()}
+        for name in ('network', 'dhcp', 'wireless', 'firewall'):
+            subprocess.run(command + ['show', name], capture_output=True, text=True, check=True)
+        wrapper = 'uci() { ' + shlex.join(command) + ' "$@"; }\n'
+        for name in ('15_odhcpd', '90-usb0-lan', '92-wifi-network'):
+            subprocess.run(['sh', '-c', wrapper + '. ' + shlex.quote(
+                str(root / 'etc/uci-defaults' / name))], check=True)
+        for name in ('network', 'dhcp', 'wireless', 'firewall'):
+            assert (configs / name).read_bytes() == before[name], f'First boot changed {name}'
+        values = {'network.br_lan.type': 'bridge', 'network.br_lan.ports': 'phy0-ap0',
+                  'network.lan.ipaddr': '192.168.3.1', 'dhcp.lan.interface': 'lan',
+                  'firewall.lan.network': 'usb0 lan', 'firewall.wan.network': 'wwan',
+                  'wireless.default_radio0.network': 'lan', 'wireless.radio0.disabled': '0'}
+        for key, want in values.items():
+            result = subprocess.run(command + ['get', key], capture_output=True, text=True, check=True)
+            assert result.stdout.strip() == want, (key, result.stdout)
+        version = subprocess.run(runner + [str(root / 'usr/sbin/iptables-legacy'), '--version'],
+                                 capture_output=True, text=True, check=True).stdout.strip()
+        assert '(legacy)' in version, version
+        return {'native_uci': 'PASS: shipped parser + first-boot defaults preserve router configs',
+                'iptables_version': version}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('rootfs', type=Path)
+    parser.add_argument('--qemu', type=Path)
+    args = parser.parse_args()
+    result = check(args.rootfs)
+    if args.qemu:
+        result.update(native_check(args.rootfs, args.qemu))
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == '__main__':
+    main()

@@ -49,7 +49,7 @@ jobs:
       - name: Install archive tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq cpio zip unzip
+          sudo apt-get install -y -qq cpio zip unzip qemu-user-static
 
       # A tag push carries no `source_run` input, so resolve it from the tag's
       # own commit: reuse the successful kernel (`wayne-openwrt`) artifact built
@@ -136,6 +136,8 @@ jobs:
       - name: Test assembly helpers
         run: |
           python3 scripts/test-2410.py -v
+          python3 scripts/test-router.py -v
+          python3 scripts/test-wireless-uci.py -v
           python3 scripts/test-upgrade.py -v
           sh scripts/test-ota.sh
           sh scripts/test-usb-gadget-bringup.sh
@@ -177,6 +179,7 @@ jobs:
           set -euo pipefail
           python3 scripts/assemble-2410.py --source source --out build/openwrt --source-run "$SOURCE_RUN"
           R=build/openwrt
+          python3 scripts/check-router-rootfs.py "$R" --qemu "$(command -v qemu-aarch64-static)"
           install -D -m 0755 overlay-common/usb-gadget.sh "$R/usr/lib/wayne/usb-gadget.sh"
           test -x "$R/usr/lib/wayne/usb-gadget.sh"
           grep -Fq '/usr/lib/wayne/usb-gadget.sh' "$R/etc/init.d/usb-gadget"

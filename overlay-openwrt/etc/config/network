@@ -1,0 +1,32 @@
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+
+# Keep USB management on its own subnet, outside the Wi-Fi bridge.
+config interface 'usb0'
+	option device 'usb0'
+	option proto 'static'
+	option ipaddr '192.168.1.1'
+	option netmask '255.255.255.0'
+
+config device 'br_lan'
+	option name 'br-lan'
+	option type 'bridge'
+	option bridge_empty '1'
+	list ports 'phy0-ap0'
+
+config interface 'lan'
+	option device 'br-lan'
+	option proto 'static'
+	option ipaddr '192.168.3.1'
+	option netmask '255.255.255.0'
+
+config interface 'wwan'
+	option proto 'modemmanager'
+	option device 'qcom-soc'
+	option apn 'internet'
+	option iptype 'ipv4'
+	option allow_roaming '0'
+	option auto '1'
