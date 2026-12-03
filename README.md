@@ -10,6 +10,12 @@
 
 **Current status:** Wi-Fi clients can now join the access point **and get an IP address** (the "failed configuring IP" bug is fixed), and the router runs a **working legacy-iptables NAT path** so a LAN client's traffic is translated out the LTE WAN and replies return (`conntrack`-proven). The phone's own LTE data path loads a real HTTPS page. The only remaining limit on open-internet reachability is the **carrier walled-garden** (public endpoints are reset even when the request originates on the phone itself) — not our software. A concurrent dual-band (2.4 GHz + 5 GHz at once) is **not supported**: a read-only Qualcomm `GET_FEATURES` capability query reports DBS concurrency capability `= 0` (unsupported/disabled) — single band at a time. All of the client-internet chain is now **baked into the ROM build**, and a new LuCI page exposes modem radio status/controls.
 
+### Cold-boot ModemManager / DPM ordering (2026-12-03)
+
+**Confirmed boot order:** the installed ModemManager init script is enabled at `S70`, before the one-shot modem boot trigger (`S97`) and the DPM-open service (`S98`). The source change now omits the independent ModemManager boot link; `wayne-dpm-open` waits for QRTR control, opens DPM, waits and re-asserts the open, confirms QRTR again, and only then starts ModemManager. A bounded 90-second DPM re-assert guard runs during MM's first probe and exits early when MM reports paired `qrtr0` + `rmnet_ipa0` ports and an enabled/registered modem. The existing `S99` net-port replay remains after MM starts.
+
+**Restart-level result: not fixed yet.** On the live device, the updated gate returned successful DPM-open replies, including all 45 bounded re-assertions, but MM continued to log WDA `InvalidArgument` (QMI 48) and reprobe; `mmcli -L` showed no modem and `rmnet_data0` had no IP/default route. The source-side ordering change is therefore not being reported as a verified fix. The Wi-Fi AP interface `phy0-ap0` remained `UP/LOWER_UP`; the bridge `br-lan` was present with `192.168.3.1/24` but reported `DOWN`. No Wi-Fi configuration was changed. No reboot or flash was performed; a cold-boot check remains recommended after the remaining MM/WDA failure is resolved.
+
 ### Wi-Fi client internet status
 
 | Piece | State |

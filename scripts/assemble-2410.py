@@ -754,10 +754,13 @@ def main():
             shutil.copyfile(fw / up, fw / up.lower())
     # Service order must match each init script's own START= value: procd runs
     # /etc/rc.d/S<NN><name> in NN order, so a wrong NN silently changes ordering.
-    # dbus MUST come up before modemmanager (MM speaks to the system bus), and
-    # diag-reader must start BEFORE modem-boot-trigger (97) so /dev/diag is
-    # already being drained when the modem comes online.
-    for name, order in [('qrtr-ns', 11), ('dbus', 60), ('modemmanager', 70),
+    # dbus MUST come up before the manually gated ModemManager start (MM speaks
+    # to the system bus), and diag-reader must start BEFORE modem-boot-trigger
+    # (97) so /dev/diag is already being drained when the modem comes online.
+    # Do not create the package's usual S70modemmanager boot link: the
+    # wayne-dpm-open oneshot starts MM only after DPM has been opened, re-asserted
+    # after settling, and QRTR reachability has been confirmed.
+    for name, order in [('qrtr-ns', 11), ('dbus', 60),
                         ('usb-gadget', 95), ('rmtfs', 95), ('wayne-wlan-fw', 95),
                         ('pd-mapper', 96), ('tqftpserv', 96),
                         ('modem-boot-trigger', 97), ('wayne-wlan', 99),
@@ -790,6 +793,14 @@ def main():
     packages += install_legacy_firewall(root)
     install_wayne_router(root, repo)
     packages += install_modem(root)
+    # ModemManager's package init script is installed, but it must not be
+    # boot-enabled independently of DPM. Remove inherited/package-generated
+    # enable links; wayne-dpm-open starts it after the confirmed endpoint open.
+    modemmanager_init = (root / 'etc/init.d/modemmanager').resolve()
+    for link in (root / 'etc/rc.d').glob('S*modemmanager'):
+        if not link.is_symlink() or link.resolve() != modemmanager_init:
+            raise ValueError(f'Unexpected ModemManager boot link: {link}')
+        link.unlink()
     packages += install_utils(root)
     install_wayne_radio(repo, root)
     for svc in ('wpad',):

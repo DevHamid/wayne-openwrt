@@ -172,9 +172,13 @@ class ModemOneshotDispatchTests(unittest.TestCase):
                         calls = root / 'calls'
                         calls.touch()
                         for binary, body in {
-                            'qmicli': 'echo "dpm $*" >> "$FIXTURE/calls"',
+                            'qmicli': (
+                                'echo "dpm $*" >> "$FIXTURE/calls"; '
+                                '[ "${DPM_FAIL:-0}" = 0 ]'),
                             'uim': 'echo uim >> "$FIXTURE/calls"',
-                            'modemmanager': '[ "$1" = running ]',
+                            'modemmanager': (
+                                'echo "mm $*" >> "$FIXTURE/calls"; '
+                                '[ "$1" = running ] || [ "$1" = start ]'),
                             'net-hotplug': (
                                 'echo "net $ACTION $INTERFACE $DEVPATH $SUBSYSTEM" '
                                 '>> "$FIXTURE/calls"'),
@@ -202,10 +206,12 @@ boot() { start "$@"; }
 log() { :; }
 modem_online() { return 0; }
 wait_for_iface() { return 0; }
+sleep() { :; }
 mmcli() { echo /modem/0; }
 QMICLI="$FIXTURE/qmicli"
 UIM_ACTIVATE_BIN="$FIXTURE/uim"
 MM_NET_HOTPLUG="$FIXTURE/net-hotplug"
+DPM_REASSERT_ATTEMPTS=0
 "$2"
 '''
                         result = subprocess.run(
@@ -217,6 +223,104 @@ MM_NET_HOTPLUG="$FIXTURE/net-hotplug"
                         self.assertIn(f'\nSTART={order}\n', source)
                         self.assertIn(f"('{name}', {order})",
                                       (BASE / 'scripts/assemble-2410.py').read_text())
+                        if name == 'wayne-dpm-open':
+                            ordered_calls = calls.read_text().splitlines()
+                            dpm_calls = [line for line in ordered_calls if line.startswith('dpm ')]
+                            self.assertEqual(len(dpm_calls), 2, ordered_calls)
+                            self.assertEqual(ordered_calls[-1], 'mm start', ordered_calls)
+
+    def test_dpm_failure_never_starts_modemmanager(self):
+        import os
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            calls = root / 'calls'
+            calls.touch()
+            qmicli = root / 'qmicli'
+            qmicli.write_text(
+                '#!/bin/sh\necho "dpm $*" >> "$FIXTURE/calls"\nexit "$QMICLI_RC"\n')
+            qmicli.chmod(0o755)
+            mm = root / 'modemmanager'
+            mm.write_text('#!/bin/sh\necho "mm $*" >> "$FIXTURE/calls"\nexit 0\n')
+            mm.chmod(0o755)
+            source = (BASE / 'overlay-openwrt/etc/init.d/wayne-dpm-open').read_text()
+            source = source.replace('/etc/init.d/modemmanager', str(mm))
+            script = root / 'service.sh'
+            script.write_text(source)
+            harness = '''
+log() { :; }
+sleep() { :; }
+. "$1"
+modem_online() { return 0; }
+QMICLI="$FIXTURE/qmicli"
+"$2"
+'''
+            result = subprocess.run(
+                ['sh', '-c', harness, 'test', str(script), 'start'],
+                env=dict(os.environ, FIXTURE=str(root), QMICLI_RC='1'),
+                text=True, capture_output=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(calls.read_text().splitlines(), [
+                'dpm -d qrtr://0 --dpm-open-port=' +
+                source.split('DPM_ARGS="', 1)[1].split('"', 1)[0]
+            ] * 3)
+            self.assertNotIn('mm start', calls.read_text())
+
+    def test_dpm_reassert_guard_is_bounded_and_exits_on_healthy_pair(self):
+        import os
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            calls = root / 'calls'
+            calls.touch()
+            qmicli = root / 'qmicli'
+            qmicli.write_text(
+                '#!/bin/sh\necho "dpm $*" >> "$FIXTURE/calls"\nexit 0\n')
+            qmicli.chmod(0o755)
+            mm = root / 'modemmanager'
+            mm.write_text('#!/bin/sh\n[ "$1" = running ]\n')
+            mm.chmod(0o755)
+            mmcli = root / 'mmcli'
+            mmcli.write_text(
+                '#!/bin/sh\n'
+                'if [ "$MM_HEALTHY" = 1 ]; then\n'
+                '  echo "ports: qrtr0 (qmi), rmnet_ipa0 (net)"\n'
+                '  echo "state: registered"\n'
+                'else\n  exit 1\nfi\n')
+            mmcli.chmod(0o755)
+            source = (BASE / 'overlay-openwrt/etc/init.d/wayne-dpm-open').read_text()
+            source = source.replace('/etc/init.d/modemmanager', str(mm))
+            script = root / 'service.sh'
+            script.write_text(source)
+            harness = '''
+log() { :; }
+sleep() { :; }
+. "$1"
+QMICLI="$FIXTURE/qmicli"
+MM_INIT="$FIXTURE/modemmanager"
+MMCLI="$FIXTURE/mmcli"
+DPM_REASSERT_LOCK="$FIXTURE/guard"
+DPM_REASSERT_INTERVAL=0
+DPM_REASSERT_ATTEMPTS=2
+reassert_dpm_until_mm_ready
+'''
+            env = dict(os.environ, FIXTURE=str(root), MM_HEALTHY='0')
+            result = subprocess.run(
+                ['sh', '-c', harness, 'test', str(script)],
+                env=env, text=True, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(calls.read_text().splitlines()), 2)
+            calls.write_text('')
+            env['MM_HEALTHY'] = '1'
+            result = subprocess.run(
+                ['sh', '-c', harness, 'test', str(script)],
+                env=env, text=True, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(calls.read_text(), '')
+
+    def test_modemmanager_is_not_boot_enabled_before_dpm_gate(self):
+        assemble = (BASE / 'scripts/assemble-2410.py').read_text()
+        self.assertNotIn("('modemmanager', 70)", assemble)
+        self.assertIn("glob('S*modemmanager')", assemble)
+        self.assertIn("starts MM only after DPM has been opened, re-asserted", assemble)
 
 
 class ModemServiceTests(unittest.TestCase):

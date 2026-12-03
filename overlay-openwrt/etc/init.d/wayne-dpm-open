@@ -25,11 +25,11 @@
 # step MM was supposed to do). It writes no EFS/calibration. Worst case it is a
 # no-op if the endpoint is already open.
 #
-# Ordered START=98: AFTER modem-boot-trigger (S97) so the modem subsystem is
-# booting, and BEFORE wayne-mm-netport (S99) so the endpoint is open before MM
-# pairs the ports. MM itself is a procd service started at S70 (background); we
-# restart it here once the endpoint is open so it opens the QMI port with the
-# endpoint already up.
+# START=98: AFTER modem-boot-trigger (S97) so the modem subsystem is booting,
+# and before MM's first probe. The assembler deliberately does not enable the
+# ModemManager S70 boot link: this service opens and re-confirms DPM first, then
+# starts MM only after the endpoint and QRTR control port are stable. wayne-mm-netport
+# (S99) replays the IPA net event after MM has started.
 START=98
 STOP=10
 
@@ -41,6 +41,13 @@ DPM_ARGS="ctrl-ep-type=embedded,ctrl-ep-iface-number=1,ctrl-port-name=rmnet_ipa0
 # asynchronously after modem-boot-trigger S97; observed online ~50s).
 MAX_WAIT=120
 MM_INIT=/etc/init.d/modemmanager
+MMCLI=/usr/bin/mmcli
+# Keep asserting the idempotent DPM open while MM performs its first QRTR/WDA
+# probe. The guard is finite and exits early only after a paired, usable modem
+# object appears; its lock lives in /var/run (tmpfs).
+DPM_REASSERT_LOCK=/var/run/wayne-dpm-open.guard
+DPM_REASSERT_INTERVAL=${DPM_REASSERT_INTERVAL:-2}
+DPM_REASSERT_ATTEMPTS=${DPM_REASSERT_ATTEMPTS:-45}
 
 log() { logger -t dpm-open "$*"; }
 
@@ -53,11 +60,55 @@ modem_online() {
 	"$QMICLI" -d qrtr://0 --dms-get-operating-mode >/dev/null 2>&1
 }
 
+# A successful DPM response is not by itself enough to stop the re-assertion
+# window. Wait until MM reports the paired data/control ports and a non-failed
+# enabled/registered state, or until the bounded guard expires.
+modemmanager_ready() {
+	[ -x "$MMCLI" ] || return 1
+	local status
+	status=$("$MMCLI" -m any 2>/dev/null) || return 1
+	printf '%s\n' "$status" | grep -q 'ports:.*qrtr0.*rmnet_ipa0' || return 1
+	printf '%s\n' "$status" | grep -Eq 'state:.*(enabled|registered|connected)'
+}
+
+reassert_dpm_until_mm_ready() {
+	mkdir "$DPM_REASSERT_LOCK" 2>/dev/null || return 0
+	local attempt=1 out rc
+	while [ "$attempt" -le "$DPM_REASSERT_ATTEMPTS" ]; do
+		sleep "$DPM_REASSERT_INTERVAL"
+		if [ -x "$MM_INIT" ] && ! "$MM_INIT" running; then
+			log "DPM re-assert guard stopped because ModemManager is not running"
+			rmdir "$DPM_REASSERT_LOCK" 2>/dev/null
+			return 0
+		fi
+		if modemmanager_ready; then
+			log "DPM re-assert guard observed paired, usable ModemManager modem"
+			rmdir "$DPM_REASSERT_LOCK" 2>/dev/null
+			return 0
+		fi
+		out=$("$QMICLI" -d qrtr://0 --dpm-open-port="$DPM_ARGS" 2>&1)
+		rc=$?
+		log "DPM re-assert ${attempt}/${DPM_REASSERT_ATTEMPTS}: rc=${rc} ${out}"
+		attempt=$((attempt + 1))
+	done
+	log "DPM re-assert guard expired before ModemManager reported a usable modem"
+	rmdir "$DPM_REASSERT_LOCK" 2>/dev/null
+	return 0
+}
+
+start_dpm_reassert_guard() {
+	[ "$DPM_REASSERT_ATTEMPTS" -gt 0 ] || return 0
+	(
+		reassert_dpm_until_mm_ready
+	) </dev/null >/dev/null 2>&1 &
+	log "started bounded DPM re-assert guard (interval=${DPM_REASSERT_INTERVAL}s, attempts=${DPM_REASSERT_ATTEMPTS})"
+}
+
 # Synchronous one-shot: rc.common boot dispatches start(), not start_service().
 start() {
 	[ -x "$QMICLI" ] || {
 		log "qmicli missing ($QMICLI); cannot run DPM-open-port"
-		return 0
+		return 1
 	}
 
 	# Wait for the modem + qrtr control port to come up after the S97 trigger.
@@ -67,8 +118,8 @@ start() {
 		i=$((i + 1))
 	done
 	if ! modem_online; then
-		log "qrtr control port not reachable after ${MAX_WAIT}s; skipping DPM-open-port"
-		return 0
+		log "qrtr control port not reachable after ${MAX_WAIT}s; refusing ModemManager probe"
+		return 1
 	fi
 	log "qrtr control port reachable (waited ${i}s); opening IPA data endpoint..."
 
@@ -84,23 +135,44 @@ start() {
 		attempt=$((attempt + 1))
 	done
 
-	if [ "$rc" -eq 0 ]; then
-		log "DPM-open-port succeeded"
-	else
-		log "DPM-open-port did not confirm (rc=${rc}); data format may still fail"
+	if [ "$rc" -ne 0 ]; then
+		log "DPM-open-port did not confirm (rc=${rc}); ModemManager will not probe"
+		return 1
 	fi
 
-	# ModemManager (S70) started before the modem was up. Restart it so the
-	# instance that opens the qrtr0 QMI port does so with the endpoint already
-	# open — otherwise MM opens the port first, WDA Set-Data-Format fails
-	# NotSupported, and MM reopens without a data format. The MM wrapper replays
-	# cached port events on start; wayne-mm-netport (S99) re-fires the net event
-	# once the control port is up.
-	if [ -x "$MM_INIT" ]; then
-		log "restarting ModemManager so it opens qrtr0 with the endpoint open..."
-		"$MM_INIT" restart 2>/dev/null
+	local stable_attempt=1 stable=0 stable_out stable_rc
+	while [ "$stable_attempt" -le 3 ]; do
+		# The DPM success reply can precede the modem making the endpoint
+		# effective. Wait, assert the same open again, then prove QRTR still
+		# answers before allowing ModemManager's first WDA probe.
+		sleep 2
+		stable_out=$("$QMICLI" -d qrtr://0 --dpm-open-port="$DPM_ARGS" 2>&1)
+		stable_rc=$?
+		log "DPM-open stability assertion ${stable_attempt}: rc=${stable_rc} ${stable_out}"
+		if [ "$stable_rc" -eq 0 ] && modem_online; then
+			stable=1
+			break
+		fi
+		stable_attempt=$((stable_attempt + 1))
+	done
+
+	if [ "$stable" -ne 1 ]; then
+		log "DPM-open stability/control-port confirmation failed; ModemManager will not probe"
+		return 1
 	fi
-	return 0
+
+	if [ ! -x "$MM_INIT" ]; then
+		log "ModemManager init script missing ($MM_INIT); cannot start after DPM-open"
+		return 1
+	fi
+	log "DPM-open is stable and QRTR is reachable; starting ModemManager for its first probe..."
+	"$MM_INIT" start
+	rc=$?
+	log "ModemManager start returned rc=${rc}"
+	if [ "$rc" -eq 0 ]; then
+		start_dpm_reassert_guard
+	fi
+	return "$rc"
 }
 
 stop() {
