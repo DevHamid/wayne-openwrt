@@ -1,0 +1,18 @@
+Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.
+Warning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.
+CLOSEOUT_BOOT 8bbd4286-3c3e-4a0c-a635-8b3c38f858b9
+UPTIME 1153.14 8324.93
+192.168.1.0/24 dev usb0 scope link  src 192.168.1.1 
+2
+178
+e107fd1a1908cd4ef25af3fab8e5e6d1  /tmp/wayne-wds-dl-probe
+8c4fd5c88286fca812861be954bba571  /tmp/wayne-dl-trial2/parent.pcap
+ 3518 root       248 S    /usr/lib/wayne/radio/qrtr-ns -f
+ 6456 root     26952 S    /usr/bin/rmtfs -r -P -o /tmp/wayne-rmtfs -v
+15896 root      1336 S    grep -E wayne-wds|tcpdump|rmtfs|qrtr-ns
+successfully reported kernel event
+15918 root      1656 S    {ModemManager-wr} /bin/sh /usr/sbin/ModemManager-wrapper --log-level=INFO
+15919 root      1680 S    {ModemManager-mo} /bin/sh /usr/sbin/ModemManager-monitor
+15935 root     15936 S    /usr/sbin/ModemManager --log-level=INFO
+15975 root      1680 S    {ModemManager-mo} /bin/sh /usr/sbin/ModemManager-monitor
+16080 root      1332 S    grep ModemManager

@@ -215,24 +215,28 @@ static int ctl_allocate_wds(void) {
 }
 
 static int do_bind(unsigned mux) {
+    if (mux == 0 || mux > 255) {
+        fprintf(stderr, "mux must be 1..255 (IPA-v2 mux-zero cache trap)\n");
+        return -1;
+    }
     uint8_t tl[64], resp[2048];
     /* EXACT TLVs qmicli sends for a SUCCESSFUL Bind Mux Data Port (decoded from
      * `qmicli --wds-bind-mux-data-port=... --verbose`):
-     *   Endpoint Info (0x10) len 8: endpoint_type=4 (embedded), iface=0  [u32,u32]
+     *   Endpoint Info (0x10) len 8: endpoint_type=4 (embedded), iface=1  [u32,u32]
      *   Mux ID        (0x11) len 1: mux                             [u8]
      *   Client Type   (0x13) len 4: 1 ("tethered")                  [u32 LE]
      * Earlier revisions used endpoint_type 2/3 and a 1-byte Client Type, which
      * the modem rejected (error 3 invalid-arg, then error 1 internal). */
     size_t t = 0;
     tl[t++] = 0x10; tl[t++] = 8; tl[t++] = 0;
-    uint32_t ep[2] = { 4, 0 };
+    uint32_t ep[2] = { 4, 1 };
     memcpy(tl + t, ep, 8); t += 8;
     tl[t++] = 0x11; tl[t++] = 1; tl[t++] = 0; tl[t++] = (uint8_t)mux;
     tl[t++] = 0x13; tl[t++] = 4; tl[t++] = 0;
     uint32_t ct = 1;
     memcpy(tl + t, &ct, 4); t += 4;
     ssize_t n = xchg(QMI_SVC_WDS, wds_node, wds_port, 0x00A2, tl, t, resp, sizeof(resp), 15);
-    printf("WDS Bind Mux Data Port (mux=0x%02x ep_type=4 client_type=1):\n", mux);
+    printf("WDS Bind Mux Data Port (mux=0x%02x ep_type=4 iface=1 client_type=1):\n", mux);
     if (n <= 0) { printf("  no response (%s)\n", strerror(errno)); return -1; }
     hexdump(resp, n);
     return show_result(resp, n);
@@ -418,6 +422,9 @@ static int do_fmt(void) {
     uint32_t llp = 2;   /* 0x11 Link Layer Protocol = raw-ip */
     uint32_t ul  = 0;   /* 0x12 Uplink Data Aggregation = disabled */
     uint32_t dl  = 0;   /* 0x13 Downlink Data Aggregation = disabled */
+    uint32_t ep[2] = { 4, 1 }; /* same embedded interface as DPM and WDS */
+    tl[t++] = 0x17; tl[t++] = 8; tl[t++] = 0;
+    memcpy(tl + t, ep, sizeof(ep)); t += sizeof(ep);
     tl[t++] = 0x11; tl[t++] = 4; tl[t++] = 0; memcpy(tl + t, &llp, 4); t += 4;
     tl[t++] = 0x12; tl[t++] = 4; tl[t++] = 0; memcpy(tl + t, &ul, 4);  t += 4;
     tl[t++] = 0x13; tl[t++] = 4; tl[t++] = 0; memcpy(tl + t, &dl, 4);  t += 4;
@@ -585,7 +592,9 @@ static int add_host_route(int nl, unsigned idx, const uint8_t *dst, const uint8_
 
 static int configure_iface(unsigned mux) {
     char ifname[32];
-    snprintf(ifname, sizeof(ifname), "rmnet_data%u", mux);
+    /* Native rmnet child name is not its QMAP mux ID. */
+    (void)mux;
+    snprintf(ifname, sizeof(ifname), "rmnet_data0");
     int nl = socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
     if (nl < 0) { perror("netlink socket"); return -1; }
     struct sockaddr_nl sa = { .nl_family = AF_NETLINK };
@@ -706,7 +715,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "pktstats")) return do_pktstats();
     if (!strcmp(argv[1], "probe")) {
         const char *apn = argc > 2 ? argv[2] : "internet";
-        unsigned mux = argc > 3 ? (unsigned)strtoul(argv[3], NULL, 0) : 0;
+        unsigned mux = argc > 3 ? (unsigned)strtoul(argv[3], NULL, 0) : 1;
         const char *dsts = argc > 4 ? argv[4] : "157.248.128.10";
         uint8_t d[4]; unsigned o[4];
         if (sscanf(dsts, "%u.%u.%u.%u", &o[0], &o[1], &o[2], &o[3]) != 4) {

@@ -34,8 +34,8 @@ START=98
 STOP=10
 
 QMICLI=/usr/bin/qmicli
-# Verified-working embedded-IPA endpoint args for the wayne sdm660 modem.
-DPM_ARGS="ctrl-ep-type=embedded,ctrl-ep-iface-number=0,ctrl-port-name=rmnet_ipa0,hw-data-ep-type=embedded,hw-data-ep-iface-number=0,hw-data-rx-id=1,hw-data-tx-id=1"
+# GET_EPID=1; GET_EP_PAIR consumer=4 / producer=5. Match WDA and WDS.
+DPM_ARGS="ctrl-ep-type=embedded,ctrl-ep-iface-number=1,ctrl-port-name=rmnet_ipa0,hw-data-ep-type=embedded,hw-data-ep-iface-number=1,hw-data-rx-id=4,hw-data-tx-id=5"
 # How long to wait for the control port to become reachable (the modem boots
 # asynchronously after modem-boot-trigger S97; observed online ~50s).
 MAX_WAIT=120

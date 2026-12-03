@@ -1,0 +1,90 @@
+PASS: DPM, WDA, WDS embedded iface=1; child name independent of mux
+afece60605c95b1637f4b1c0bee7ec0116105490116da8fa1671b8680602c2d4  /opt/data/profiles/shifu/cache/scratch/wayne-dl-host-build/include/linux/ipa_qmi_service_v01.h
+bbd2a5bcfb89e4242cb0fb28da41e56e61640b847e39240391f8c9a93b2dcd59  /opt/data/profiles/shifu/cache/scratch/wayne-dl-host-build/include/linux/msm_ipa.h
+59d51c16c406b187d66a3ff608373c543c9cba0dc3820944ac91612f15ef0e27  /opt/data/profiles/shifu/cache/scratch/wayne-dl-host-build/include/linux/msm_rmnet.h
+78369a80216c7dffd62f6e6aaae2510f2a94041082d6174496e31fa792d91d0b  /opt/data/profiles/shifu/cache/scratch/wayne-dl-host-build/include/linux/rmnet_ipa_fd_ioctl.h
+22e30bf6776d763ea2cd108ccdd1db8754f2fc9ebd48ae197c0b3faeb82de1ac  /opt/data/profiles/shifu/cache/scratch/wayne-dl-host-build/wayne-wds-dl-probe
+1127ac995b03ebc29cb0f50628bbb029122f33c29a0ea4365a1d064fa03f5da9  /opt/data/profiles/shifu/cache/scratch/wayne-dl-host-build/wayne-rmnet-mux1
+PASS: strict TLV bounds, uint16 lengths, little-endian integers and IPv4 conversion; no sockets opened
+PASS: 64-bit little-endian counter decoder and missing-TLV validity mask; no socket
+DL_ERROR operation=arguments errno=22 message=Invalid argument
+DL_ERROR operation=unprepared or duplicate send errno=22 message=Invalid argument
+DL_ERROR operation=QUERY_RT_TBL_INDEX errno=2 message=No such file or directory
+DL_ERROR operation=WAN_IOC_ADD_FLT_RULE errno=14 message=Bad address
+DL_TABLE name=ipa_dflt_wan_rt handle=333
+DL_PREPARED rules=1 ip=4 mux=1 mux_valid=1 table=ipa_dflt_wan_rt index=12 action=routing source_pipe_valid=0 route_handle=222 header=mux1_header header_handle=111 eq_bitmap=0x1234
+DL_SEND device=/dev/wwan_ioctl ioctl=0xc0086900 rules=1 rc=0 errno=0
+DL_IOCTL_COMPLETED: ioctl rc=0; legacy kernel may mask modem result outside SSR
+DL_CLEAR rules=0 rc=0 errno=0
+DL_ROUTE_DELETE handle=222 rc=0 status=0
+DL_HEADER_PUT handle=111 rc=0
+DL_TABLE name=ipa_dflt_wan_rt handle=333
+DL_ROUTE_DELETE handle=222 rc=0 status=0
+DL_HEADER_PUT handle=111 rc=0
+DL_TABLE name=ipa_dflt_wan_rt handle=333
+DL_PREPARED rules=1 ip=4 mux=1 mux_valid=1 table=ipa_dflt_wan_rt index=12 action=routing source_pipe_valid=0 route_handle=222 header=mux1_header header_handle=111 eq_bitmap=0x1234
+DL_SEND device=/dev/wwan_ioctl ioctl=0xc0086900 rules=1 rc=-1 errno=14
+DL_CLEAR rules=0 rc=0 errno=0
+DL_ROUTE_DELETE handle=222 rc=0 status=0
+DL_HEADER_PUT handle=111 rc=0
+PASS: queried index, mux-qualified IPv4 send, no duplicate send, cleanup, zero-mux and query/send failure guards
+afece60605c95b1637f4b1c0bee7ec0116105490116da8fa1671b8680602c2d4  /opt/data/profiles/shifu/cache/scratch/wayne-dl-userspace-build/include/linux/ipa_qmi_service_v01.h
+bbd2a5bcfb89e4242cb0fb28da41e56e61640b847e39240391f8c9a93b2dcd59  /opt/data/profiles/shifu/cache/scratch/wayne-dl-userspace-build/include/linux/msm_ipa.h
+59d51c16c406b187d66a3ff608373c543c9cba0dc3820944ac91612f15ef0e27  /opt/data/profiles/shifu/cache/scratch/wayne-dl-userspace-build/include/linux/msm_rmnet.h
+78369a80216c7dffd62f6e6aaae2510f2a94041082d6174496e31fa792d91d0b  /opt/data/profiles/shifu/cache/scratch/wayne-dl-userspace-build/include/linux/rmnet_ipa_fd_ioctl.h
+cbe9148a01878aefbfa4edaa5e6887d6e4f768704e28fdb8af9af55fab674f14  /opt/data/profiles/shifu/cache/scratch/wayne-dl-userspace-build/wayne-wds-dl-probe
+8652cd8722717d8d9ed6931f7194bb7bad8cecd14936e6e7b100921a98b37613  /opt/data/profiles/shifu/cache/scratch/wayne-dl-userspace-build/wayne-rmnet-mux1
+e107fd1a1908cd4ef25af3fab8e5e6d1  /opt/data/profiles/shifu/cache/scratch/wayne-dl-userspace-build/wayne-wds-dl-probe
+{
+  "result": "PASS",
+  "wds_deltas": [
+    {
+      "phase": "baseline",
+      "tx_packets": 1,
+      "rx_packets": 1,
+      "tx_bytes": 57,
+      "rx_bytes": 89
+    },
+    {
+      "phase": "filtered",
+      "tx_packets": 1,
+      "rx_packets": 1,
+      "tx_bytes": 57,
+      "rx_bytes": 89
+    }
+  ],
+  "dns_response_packets": [
+    {
+      "direction": 0,
+      "mux": 1,
+      "source": "192.168.144.30",
+      "destination": "10.108.4.242",
+      "source_port": 53,
+      "destination_port": 52379,
+      "transaction": 14901,
+      "response": true,
+      "rcode": 0,
+      "answers": 2,
+      "ip_bytes": 89
+    },
+    {
+      "direction": 0,
+      "mux": 1,
+      "source": "192.168.144.30",
+      "destination": "10.108.4.242",
+      "source_port": 53,
+      "destination_port": 49703,
+      "transaction": 36229,
+      "response": true,
+      "rcode": 0,
+      "answers": 2,
+      "ip_bytes": 89
+    }
+  ],
+  "pcap_md5": "8c4fd5c88286fca812861be954bba571",
+  "total_rx_packets": 2,
+  "total_rx_bytes": 178,
+  "ping_sent": 8,
+  "ping_received": 0,
+  "causality": "DNS worked before WAN filter send; do not attribute success solely to sender"
+}

@@ -1,0 +1,176 @@
+Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.
+Warning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.
+BOOT 8bbd4286-3c3e-4a0c-a635-8b3c38f858b9
+UPTIME 425.58 3254.22
+192.168.1.0/24 dev usb0 scope link  src 192.168.1.1 
+PROBE_STATUS 7
+WDS endpoint=0:70 local=1:17006 retained_socket=yes
+ENDPOINT_CONTRACT embedded_type=4 iface=1 mux=1 child=rmnet_data0
+message=0x00a2 result=0 error=0
+message=0x0020 result=0 error=0
+packet_data_handle=1817857728 apn=internet
+message=0x002d result=0 error=0
+RAW_current_settings=0203002d002a00020400000000001504001e90a8c01e04006278690a2004006178690a210400fcffffff290400dc050000
+ipv4=10.105.120.98 prefix=30 gateway=10.105.120.97 netmask=255.255.255.252 dns=192.168.144.30 mtu=1500
+exec: ip addr add 10.105.120.98/30 dev rmnet_data0
+command_status=0
+exec: ip link set rmnet_data0 up
+command_status=0
+exec: ip route add 1.1.1.1/32 dev rmnet_data0 src 10.105.120.98 metric 42761
+command_status=0
+exec: ip -4 addr show dev rmnet_data0; ip -4 route show
+12: rmnet_data0@rmnet_ipa0: <UP,LOWER_UP> mtu 1500 qdisc fq_codel state UNKNOWN qlen 1000
+    inet 10.105.120.98/30 scope global rmnet_data0
+       valid_lft forever preferred_lft forever
+1.1.1.1 dev rmnet_data0 scope link  src 10.105.120.98  metric 42761 
+10.105.120.96/30 dev rmnet_data0 scope link  src 10.105.120.98 
+192.168.1.0/24 dev usb0 scope link  src 192.168.1.1 
+command_status=0
+INGRESS_POLICY: existing EP5 only; no repeat allocation ioctl
+DL_TABLE name=ipa_dflt_wan_rt handle=8
+DL_PREPARED rules=1 ip=4 mux=1 mux_valid=1 table=ipa_dflt_wan_rt index=8 action=routing source_pipe_valid=0 route_handle=15 header=dmux_hdr_v4_1 header_handle=14 eq_bitmap=0x4004
+STATS_PHASE=baseline_before socket_fd=3
+message=0x0024 result=0 error=0
+RAW_baseline_before=02040024005500020400000000001004000000000011040000000000120400ffffffff130400ffffffff140400ffffffff150400ffffffff19080000000000000000001a080000000000000000001d0400000000001e040000000000
+COUNTERS phase=baseline_before present_mask=15 tx_packets=0 rx_packets=0 tx_bytes=0 rx_bytes=0
+COUNTER_EXTRA phase=baseline_before tx_error=4294967295
+COUNTER_EXTRA phase=baseline_before rx_error=4294967295
+COUNTER_EXTRA phase=baseline_before tx_overflow=4294967295
+COUNTER_EXTRA phase=baseline_before rx_overflow=4294967295
+COUNTER_EXTRA phase=baseline_before tx_dropped=0
+COUNTER_EXTRA phase=baseline_before rx_dropped=0
+TRAFFIC_PHASE=baseline source=10.105.120.98 destination=1.1.1.1 count=4
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 rx_packets=7
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 tx_packets=7
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 rx_bytes=568
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 tx_bytes=596
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 rx_dropped=0
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 tx_dropped=7
+LINK_COUNTER phase=baseline dev=rmnet_data0 rx_packets=0
+LINK_COUNTER phase=baseline dev=rmnet_data0 tx_packets=7
+LINK_COUNTER phase=baseline dev=rmnet_data0 rx_bytes=0
+LINK_COUNTER phase=baseline dev=rmnet_data0 tx_bytes=568
+LINK_COUNTER phase=baseline dev=rmnet_data0 rx_dropped=0
+LINK_COUNTER phase=baseline dev=rmnet_data0 tx_dropped=0
+exec: ping -I 10.105.120.98 -c 4 -s 32 -W 2 -w 8 1.1.1.1
+PING 1.1.1.1 (1.1.1.1) from 10.105.120.98: 32 data bytes
+
+--- 1.1.1.1 ping statistics ---
+4 packets transmitted, 0 packets received, 100% packet loss
+command_status=256
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 rx_packets=11
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 tx_packets=11
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 rx_bytes=584
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 tx_bytes=852
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 rx_dropped=0
+LINK_COUNTER phase=baseline dev=rmnet_ipa0 tx_dropped=7
+LINK_COUNTER phase=baseline dev=rmnet_data0 rx_packets=0
+LINK_COUNTER phase=baseline dev=rmnet_data0 tx_packets=11
+LINK_COUNTER phase=baseline dev=rmnet_data0 rx_bytes=0
+LINK_COUNTER phase=baseline dev=rmnet_data0 tx_bytes=808
+LINK_COUNTER phase=baseline dev=rmnet_data0 rx_dropped=0
+LINK_COUNTER phase=baseline dev=rmnet_data0 tx_dropped=0
+STATS_PHASE=baseline_after socket_fd=3
+message=0x0024 result=0 error=0
+RAW_baseline_after=02050024005500020400000000001004000400000011040000000000120400ffffffff130400ffffffff140400ffffffff150400ffffffff190800f0000000000000001a080000000000000000001d0400000000001e040000000000
+COUNTERS phase=baseline_after present_mask=15 tx_packets=4 rx_packets=0 tx_bytes=240 rx_bytes=0
+COUNTER_EXTRA phase=baseline_after tx_error=4294967295
+COUNTER_EXTRA phase=baseline_after rx_error=4294967295
+COUNTER_EXTRA phase=baseline_after tx_overflow=4294967295
+COUNTER_EXTRA phase=baseline_after rx_overflow=4294967295
+COUNTER_EXTRA phase=baseline_after tx_dropped=0
+COUNTER_EXTRA phase=baseline_after rx_dropped=0
+WDS_DELTA phase=baseline tx_packets=4 rx_packets=0 tx_bytes=240 rx_bytes=0 same_retained_socket=yes
+DL_SEND device=/dev/wwan_ioctl ioctl=0xc0086900 rules=1 rc=0 errno=0
+DL_SEND_CONFIRMED: kernel returned success after IPA QMI filter response
+STATS_PHASE=filtered_before socket_fd=3
+message=0x0024 result=0 error=0
+RAW_filtered_before=02060024005500020400000000001004000400000011040000000000120400ffffffff130400ffffffff140400ffffffff150400ffffffff190800f0000000000000001a080000000000000000001d0400000000001e040000000000
+COUNTERS phase=filtered_before present_mask=15 tx_packets=4 rx_packets=0 tx_bytes=240 rx_bytes=0
+COUNTER_EXTRA phase=filtered_before tx_error=4294967295
+COUNTER_EXTRA phase=filtered_before rx_error=4294967295
+COUNTER_EXTRA phase=filtered_before tx_overflow=4294967295
+COUNTER_EXTRA phase=filtered_before rx_overflow=4294967295
+COUNTER_EXTRA phase=filtered_before tx_dropped=0
+COUNTER_EXTRA phase=filtered_before rx_dropped=0
+TRAFFIC_PHASE=filtered source=10.105.120.98 destination=1.1.1.1 count=4
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 rx_packets=11
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 tx_packets=11
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 rx_bytes=584
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 tx_bytes=852
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 rx_dropped=0
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 tx_dropped=7
+LINK_COUNTER phase=filtered dev=rmnet_data0 rx_packets=0
+LINK_COUNTER phase=filtered dev=rmnet_data0 tx_packets=11
+LINK_COUNTER phase=filtered dev=rmnet_data0 rx_bytes=0
+LINK_COUNTER phase=filtered dev=rmnet_data0 tx_bytes=808
+LINK_COUNTER phase=filtered dev=rmnet_data0 rx_dropped=0
+LINK_COUNTER phase=filtered dev=rmnet_data0 tx_dropped=0
+exec: ping -I 10.105.120.98 -c 4 -s 32 -W 2 -w 8 1.1.1.1
+PING 1.1.1.1 (1.1.1.1) from 10.105.120.98: 32 data bytes
+
+--- 1.1.1.1 ping statistics ---
+4 packets transmitted, 0 packets received, 100% packet loss
+command_status=256
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 rx_packets=15
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 tx_packets=15
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 rx_bytes=600
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 tx_bytes=1108
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 rx_dropped=0
+LINK_COUNTER phase=filtered dev=rmnet_ipa0 tx_dropped=7
+LINK_COUNTER phase=filtered dev=rmnet_data0 rx_packets=0
+LINK_COUNTER phase=filtered dev=rmnet_data0 tx_packets=15
+LINK_COUNTER phase=filtered dev=rmnet_data0 rx_bytes=0
+LINK_COUNTER phase=filtered dev=rmnet_data0 tx_bytes=1048
+LINK_COUNTER phase=filtered dev=rmnet_data0 rx_dropped=0
+LINK_COUNTER phase=filtered dev=rmnet_data0 tx_dropped=0
+STATS_PHASE=filtered_after socket_fd=3
+message=0x0024 result=0 error=0
+RAW_filtered_after=02070024005500020400000000001004000800000011040000000000120400ffffffff130400ffffffff140400ffffffff150400ffffffff190800e0010000000000001a080000000000000000001d0400000000001e040000000000
+COUNTERS phase=filtered_after present_mask=15 tx_packets=8 rx_packets=0 tx_bytes=480 rx_bytes=0
+COUNTER_EXTRA phase=filtered_after tx_error=4294967295
+COUNTER_EXTRA phase=filtered_after rx_error=4294967295
+COUNTER_EXTRA phase=filtered_after tx_overflow=4294967295
+COUNTER_EXTRA phase=filtered_after rx_overflow=4294967295
+COUNTER_EXTRA phase=filtered_after tx_dropped=0
+COUNTER_EXTRA phase=filtered_after rx_dropped=0
+WDS_DELTA phase=filtered tx_packets=4 rx_packets=0 tx_bytes=240 rx_bytes=0 same_retained_socket=yes
+TRIAL_RESULT before_ping_status=256 after_ping_status=256 dl_send_status=0
+DL_CLEAR rules=0 rc=0 errno=0
+DL_ROUTE_DELETE handle=15 rc=0 status=0
+DL_HEADER_PUT handle=14 rc=0
+exec: ip route del 1.1.1.1/32 dev rmnet_data0 metric 42761
+command_status=0
+exec: ip addr del 10.105.120.98/30 dev rmnet_data0
+command_status=0
+message=0x0021 result=0 error=0
+stop_confirmed=yes
+PROBE_EXIT result=7 cleanup_status=0 interrupted=0
+ADDR_RESTORED_STATUS=0
+ROUTES_RESTORED_STATUS=0
+[   80.331083] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.
+[   80.332571] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.
+[   80.333298] ipa ipa2_connect_wdi_pipe:813 rdy_ring_rp_va is empty, wdi2.0(1)
+[   80.333310] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.
+[   80.335235] cnss_utils: WLAN MAC address is not set, type 0
+[   80.337548] icnss 18800000.qcom,icnss: Falling back to syfs fallback for: wlan/qca_cld/wlan_mac.bin
+[   80.375623] firmware wlan!qca_cld!wlan_mac.bin: firmware_loading_store: map pages failed
+[   81.198216] IPv6: ADDRCONF(NETDEV_CHANGE): wlan0: link becomes ready
+[  183.117101] perf: interrupt took too long (848 > 847), lowering kernel.perf_event_max_sample_rate to 47100
+[  396.025458] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.
+[  396.026788] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.
+[  396.028659] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.
+[  396.042626] ipa-wan ipa_wwan_ioctl:1560 dev(rmnet_data0) register to IPA
+[  426.086827] device rmnet_ipa0 entered promiscuous mode
+[  427.304406] NOHZ: local_softirq_pending 08
+[  427.306791] NOHZ: local_softirq_pending 08
+[  427.309979] NOHZ: local_softirq_pending 08
+[  428.300575] NOHZ: local_softirq_pending 08
+[  428.303470] NOHZ: local_softirq_pending 08
+[  428.306646] NOHZ: local_softirq_pending 08
+[  429.304255] NOHZ: local_softirq_pending 08
+[  429.306796] NOHZ: local_softirq_pending 08
+[  429.310001] NOHZ: local_softirq_pending 08
+[  430.303445] NOHZ: local_softirq_pending 08
+[  440.474304] device rmnet_ipa0 left promiscuous mode
+BOOT_END 8bbd4286-3c3e-4a0c-a635-8b3c38f858b9

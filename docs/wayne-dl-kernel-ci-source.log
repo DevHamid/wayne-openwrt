@@ -1,0 +1,30 @@
+Build Kernel by LKGT	Prepare Configuration	2026-12-03T12:18:35.6355849Z echo "KERNEL_SOURCE_BRANCH=fix/wayne-dl-filter-ack" >> $GITHUB_ENV
+Build Kernel by LKGT	Set swap to 15G	2026-12-03T12:18:35.7965953Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Set swap to 15G	2026-12-03T12:18:35.8152626Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Set swap to 15G	2026-12-03T12:18:35.8483458Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Set swap to 15G	2026-12-03T12:18:35.9690165Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Install Build Dependencies	2026-12-03T12:18:35.9964769Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup build kernel environment	2026-12-03T12:18:45.6882028Z echo "DEVICE=$(echo vendor/wayne-oss-perf_defconfig | sed 's!vendor/!!;s/_defconfig//;s/_user//;s/-perf//')" >> $GITHUB_ENV
+Build Kernel by LKGT	Setup build kernel environment	2026-12-03T12:18:45.6949994Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Download Custom-Clang	2026-12-03T12:19:11.5579327Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Download Gcc-aosp	2026-12-03T12:19:28.2141967Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Download mkbootimg tools	2026-12-03T12:19:44.5983459Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Download kernel source	2026-12-03T12:19:45.1249604Z git clone --recursive https://github.com/DevHamid/LKGeek_sdm660 -b fix/wayne-dl-filter-ack android-kernel --depth=1
+Build Kernel by LKGT	Download kernel source	2026-12-03T12:19:45.1314188Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Download source boot image	2026-12-03T12:20:36.4640422Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0823850Z     echo "CONFIG_MODULES=y" >> arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0824408Z     echo "CONFIG_KPROBES=y" >> arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0824985Z     echo "CONFIG_HAVE_KPROBES=y" >> arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0825591Z     echo "CONFIG_KPROBE_EVENTS=y" >> arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0826617Z     echo "CONFIG_OVERLAY_FS=y" >> arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0827714Z     sed -i 's/CONFIG_LTO=y/CONFIG_LTO=n/' arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0828395Z     sed -i 's/CONFIG_LTO_CLANG=y/CONFIG_LTO_CLANG=n/' arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0829092Z     sed -i 's/CONFIG_THINLTO=y/CONFIG_THINLTO=n/' arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0829710Z     echo "CONFIG_LTO_NONE=y" >> arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0830761Z     echo "CONFIG_CC_WERROR=n" >> arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Setup Configuration for Kernel	2026-12-03T12:20:37.0894376Z   KERNEL_CONFIG: vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Inject KSU/SusFS vars into defconfig	﻿2026-12-03T12:20:37.1027237Z ##[group]Run cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
+Build Kernel by LKGT	Inject KSU/SusFS vars into defconfig	2026-12-03T12:20:37.1027818Z cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
+Build Kernel by LKGT	Inject KSU/SusFS vars into defconfig	2026-12-03T12:20:37.1028180Z if [ "y" = "n" ]; then
+Build Kernel by LKGT	Inject KSU/SusFS vars into defconfig	2026-12-03T12:20:37.1028616Z     echo "CONFIG_KSU_SUSFS_SUS_MOUNT=n" >> arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+Build Kernel by LKGT	Inject KSU/SusFS vars into defconfig	2026-12-03T12:20:37.1029064Z fi
