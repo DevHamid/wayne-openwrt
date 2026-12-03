@@ -1,44 +1,72 @@
 #!/bin/sh /etc/rc.common
-# Re-play the IPA net-port add-event to a running ModemManager.
+# Re-play the IPA net-port add-event to a running ModemManager — but only once
+# the qrtr0 control port has actually reached it.
 #
-# Root cause (2026-11-30): ModemManager (S70) builds the qcom-soc modem from the
-# ports it has SEEN. At S70 the IPA netdev rmnet_ipa0 exists but its net add-event
-# was consumed by hotplug BEFORE ModemManager was ready, so MM only has the qrtr0
-# control port and aborts modem creation with:
-#     creating modem with plugin 'qcom-soc' and '1' ports
-#     couldn't create modem ... Failed to find a net port in the QMI modem
-# MM then retries on every subsequent event, so the modem object flaps (it was
-# observed at index 15 after repeated boot cycles).
+# Root cause (kanban t_3fd083dc, 2026-12-03): this script waited for a NETDEV
+# named qrtr0 (WAIT_IFACE=qrtr0 -> /sys/class/net/qrtr0). No such netdev exists
+# on this build — MM's qrtr control port is a SOCKET-level port (qrtr://0 via the
+# qrtr-ns daemon), not /sys/class/net/qrtr0. So wait_for_iface() always timed out
+# and the replay was skipped ("rmnet_ipa0 never appeared").
 #
-# Fix: once rmnet_ipa0 is up, re-fire the net add-event through the stock
-# 25-modemmanager-net hotplug script so the RUNNING ModemManager picks up the
-# data port. This makes the '2 ports' pairing deterministic on every boot instead
-# of depending on IPA-init timing racing MM startup.
+# Why ordering matters (device-verified): reporting rmnet_ipa0 BEFORE the qrtr0
+# control port reaches MM makes MM see the net port alone and reject it —
+#     [plugin-manager] task N,rmnet_ipa0: not supported by any plugin
+#     [device qcom-soc] fully ignoring port rmnet_ipa0 from now on
+# MM auto-discovers qrtr0 itself once the modem subsystem is online; only after
+# that does it build the qcom-soc device that needs the net port. So we wait for
+# the control port (qrtr-ns up + qmicli reachability, cross-checked against the
+# MM debug log), then re-fire the net add-event in a loop (~30s) so MM pairs
+# BOTH ports:
+#     [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+#     [modem0] qrtr/qrtr0: qmi
 #
-# Verified on device: firing this event moves MM from '1 port / Failed to find a
-# net port' to 'creating modem ... and 2 ports' (qrtr0 qmi + rmnet_ipa0 net).
-#
-# START=98: AFTER modem-boot-trigger (S97) so the modem subsystem is online
-# and qrtr0 exists. The script waits for qrtr0 (up to 60s) before replaying.
-START=98
+# START=99: AFTER wayne-dpm-open (S98) so the IPA endpoint is open and MM has
+# been restarted, and after modem-boot-trigger (S97). The qrtr0 control port is
+# a socket-level port — it is NOT visible under /sys/class/net, so we never wait
+# for a netdev.
+START=99
 STOP=10
 
 MM_NET_HOTPLUG=/etc/hotplug.d/net/25-modemmanager-net
 NET_IFACE=rmnet_ipa0
 DEVPATH=/devices/virtual/net/${NET_IFACE}
-# qrtr0 is the modem's control port; it only appears after the modem subsystem
-# finishes booting (~50s after modem-boot-trigger S97). rmnet_ipa0 exists from
-# kernel load, so waiting for it passes immediately. We must wait for qrtr0
-# first so MM has both ports when we replay the net add-event.
-WAIT_IFACE=qrtr0
-MAX_WAIT_S=60
+MM_INIT=/etc/init.d/modemmanager
+MM_LOG_TAG=ModemManager
+# The control port only becomes reachable after the modem subsystem finishes
+# booting (~50s after modem-boot-trigger S97, plus wayne-dpm-open S98 waits for
+# it too). Allow up to 2 minutes.
+MAX_WAIT_S=120
+# Keep re-firing the net add-event for up to ~30s so MM catches it during its
+# qcom-soc discovery window.
+MAX_REPORT_S=30
+QMICLI=/usr/bin/qmicli
 
 log() { logger -t mm-netport "$*"; }
 
+mm_running() {
+	[ -x "$MM_INIT" ] && "$MM_INIT" running >/dev/null 2>&1
+}
+
+modem_paired() {
+	# A modem object exists once MM has paired the control + net ports.
+	mmcli -L 2>/dev/null | grep -qi '/modem'
+}
+
+# Wait for the QMI CONTROL port to be usable. This is the qrtr://0 socket-level
+# port (qrtr-ns daemon + qmicli reachability), NOT a netdev. Cross-check the MM
+# debug log for the port being added, which is the most direct signal.
+ctrl_ready() {
+	# Direct signal: MM logged the qrtr0 control port being added/paired.
+	logread 2>/dev/null | grep -qE 'adding port qrtr0|qrtr/qrtr0: qmi' && return 0
+	# Fallback: the control port answers a cheap QMI command.
+	[ -x "$QMICLI" ] && "$QMICLI" -d qrtr://0 --dms-get-operating-mode >/dev/null 2>&1
+}
+
+# Kept name (wait_for_iface) but it now waits for the control port, not a netdev.
 wait_for_iface() {
 	local waited=0
 	while [ "$waited" -lt "$MAX_WAIT_S" ]; do
-		[ -e "/sys/class/net/${WAIT_IFACE}" ] && return 0
+		ctrl_ready && return 0
 		sleep 1
 		waited=$((waited + 1))
 	done
@@ -52,20 +80,36 @@ start() {
 		log "hotplug script $MM_NET_HOTPLUG missing, skipping net-port replay"
 		return 0
 	}
-	# ModemManager must be running to receive the event.
-	[ -x /etc/init.d/modemmanager ] && /etc/init.d/modemmanager running || {
+	# ModemManager may still be starting/restarting (wayne-dpm-open S98 restarts
+	# it); wait for it to be up before replaying.
+	local w=0
+	while ! mm_running && [ "$w" -lt 30 ]; do
+		sleep 1
+		w=$((w + 1))
+	done
+	if ! mm_running; then
 		log "ModemManager not running, skipping net-port replay"
 		return 0
-	}
-	log "waiting for ${NET_IFACE} (up to ${MAX_WAIT_S}s)..."
+	fi
+	log "waiting for the qrtr0 control port (up to ${MAX_WAIT_S}s)..."
 	if ! wait_for_iface; then
-		log "${NET_IFACE} never appeared, skipping net-port replay"
+		log "qrtr0 control port never became available, skipping net-port replay"
 		return 0
 	fi
-	log "replaying net add-event for ${NET_IFACE} to running ModemManager"
-	ACTION=add INTERFACE=${NET_IFACE} DEVPATH=${DEVPATH} SUBSYSTEM=net \
-		sh "$MM_NET_HOTPLUG"
-	log "net-port replay done (MM should now pair qrtr0 + ${NET_IFACE})"
+	log "qrtr0 control port up; replaying net add-event for ${NET_IFACE} (up to ${MAX_REPORT_S}s)..."
+	local n=0
+	while [ "$n" -lt "$MAX_REPORT_S" ]; do
+		ACTION=add INTERFACE=${NET_IFACE} DEVPATH=${DEVPATH} SUBSYSTEM=net \
+			sh "$MM_NET_HOTPLUG"
+		# stop early once MM has paired both ports into a modem
+		modem_paired && {
+			log "ModemManager paired the modem (net-port replay satisfied)"
+			return 0
+		}
+		sleep 2
+		n=$((n + 2))
+	done
+	log "${NET_IFACE} replayed for ${MAX_REPORT_S}s; modem not paired yet (MM may still be probing)"
 	return 0
 }
 

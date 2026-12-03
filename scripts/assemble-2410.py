@@ -530,17 +530,20 @@ def main():
         *([('build/uim-activate-out/wayne-uim-activate', 'usr/lib/wayne/wayne-uim-activate')]
           if (repo / 'build/uim-activate-out/wayne-uim-activate').exists() else []),
         ('overlay-openwrt/etc/init.d/wayne-uim-activate', 'etc/init.d/wayne-uim-activate'),
-        # wayne-dpm-open: run the IPA "DPM Open Port" QMI sequence once the
-        # modem is online, so ModemManager's WDA Set-Data-Format on rmnet_ipa0
-        # no longer fails with QMI error 48 'InvalidArgument' (kanban #1).
-        # Uses the installed qmicli (qmi-utils); safe/reversible no-op if the
-        # endpoint is already open. Ordered START=99 (after net-port replay S98).
+        # wayne-dpm-open: open the IPA "DPM Open Port" QMI endpoint once the
+        # qrtr0 control port is reachable (qrtr-ns + qmicli — there is no
+        # /dev/qrtr or /proc/net/qrtr on this build), so ModemManager's WDA
+        # Set-Data-Format on rmnet_ipa0 no longer fails. Restarts MM so it opens
+        # the QMI port with the endpoint already open. Ordered START=98 (before
+        # the net-port replay S99).
         ('overlay-openwrt/etc/init.d/wayne-dpm-open', 'etc/init.d/wayne-dpm-open'),
         # wayne-mm-netport: re-play the IPA net-port (rmnet_ipa0) add-event to a
-        # running ModemManager. MM (S70) races the IPA netdev's add-event and
-        # otherwise aborts modem creation with 'Failed to find a net port',
-        # flapping the modem object. Re-firing the event after MM is up makes
-        # the qrtr0 + rmnet_ipa0 pairing deterministic. Ordered START=98.
+        # running ModemManager, but only AFTER the socket-level qrtr0 control
+        # port has reached MM (waiting on a qrtr0 netdev never works — MM's qrtr
+        # port is not a netdev). Reporting the net port before qrtr0 makes MM
+        # reject it ("not supported by any plugin"); re-firing it after the
+        # control port is up makes the qrtr0 + rmnet_ipa0 pairing deterministic.
+        # Ordered START=99 (after wayne-dpm-open S98).
         ('overlay-openwrt/etc/init.d/wayne-mm-netport', 'etc/init.d/wayne-mm-netport'),
         ('modem/rmtfs', 'etc/init.d/rmtfs'),
         ('scripts/modem-boot-trigger.init', 'etc/init.d/modem-boot-trigger'),
@@ -585,15 +588,22 @@ def main():
                         ('pd-mapper', 96), ('tqftpserv', 96),
                         ('modem-boot-trigger', 97), ('wayne-wlan', 99),
                         ('burnin-guard', 99), ('diag-reader', 25),
-                        # UIM activation and DPM-open need the modem (both
-                        # ports) created by netport (S98), so they run at S99.
-                        ('wayne-uim-activate', 99),
-                        ('wayne-dpm-open', 99),
-                        # Net-port replay must run AFTER modem-boot-trigger (97)
-                        # so the modem subsystem is online and qrtr0 exists.
-                        # Previously S72 which fired before the modem booted,
-                        # so the replay was a no-op on cold boot.
-                        ('wayne-mm-netport', 98)]:
+                        # DPM-open must run BEFORE the net-port replay and before
+                        # MM opens the qrtr0 QMI control port, so the IPA data
+                        # endpoint is open first. It waits for the control port
+                        # (qrtr-ns + qmicli reachability — there is no /dev/qrtr
+                        # or /proc/net/qrtr on this build) and restarts MM.
+                        ('wayne-dpm-open', 98),
+                        # Net-port replay must run AFTER wayne-dpm-open (98) so
+                        # the endpoint is open, and AFTER modem-boot-trigger (97)
+                        # so the modem subsystem is online. It waits for the
+                        # socket-level qrtr0 control port (NOT a netdev) before
+                        # re-firing the rmnet_ipa0 net add-event. Previously S98
+                        # and gated on a qrtr0 netdev that never exists.
+                        ('wayne-mm-netport', 99),
+                        # UIM activation needs the modem (both ports) created by
+                        # netport (S99), so it runs at S99.
+                        ('wayne-uim-activate', 99)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)
         link.symlink_to('../init.d/' + name)
