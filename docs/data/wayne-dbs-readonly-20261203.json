@@ -1,0 +1,43 @@
+{
+  "observed_at_utc": "2026-12-03T18:30:25.845822+00:00",
+  "method": "read-only SSH diagnostics and nl80211 QCA GET_FEATURES subcmd 55; ucode uses dev attribute",
+  "identity": "Linux ImmortalWrt 4.19.325-LKGeek-devhamid-remastered #1 SMP PREEMPT Thu Dec 3 04:15:14 UTC 2026 aarch64 GNU/Linux\n8bbd4286-3c3e-4a0c-a635-8b3c38f858b9\n23123.45 180606.08",
+  "hashes": "e59ac0c7b0116283fb03b369fc18000018934ea2f883c06cfccd13c19811ff32  /etc/config/wireless\n61bb3a84ece5030382411efae19e92ddefbd89e2aed243d0492a8f6b5912816a  /etc/init.d/wayne-wlan\n25eb6188307a92c057019fc2f034f034e14673c543fc52700c4c1043d6c7d8b5  /etc/init.d/wayne-wlan-fw\n01784244b34fbc9605c6d133ba0cfcb98fc83181745de0806b9770997057501d  /var/run/hostapd-phy0.conf\ncb3d5aba524dd7a23eef4cfa1f5200349c4f4730928305c1bc4dcfbf568ce4e5  /lib/modules/4.19.325-LKGeek-devhamid-remastered/wlan.ko",
+  "firmware_hashes": "f77e315414f47a421c6020800a9f54d29f68971998b938243bd5f5f337549f50  /lib/firmware/wlanmdsp.mbn\nf77e315414f47a421c6020800a9f54d29f68971998b938243bd5f5f337549f50  /mnt/mmcblk0p56/image/wlanmdsp.mbn\n3b2dd6759b5bcfb4bc7f8adf9a6beeaa88d08478d549e89ab1c8d32176648937  /lib/firmware/bdwlan.bin\n3b2dd6759b5bcfb4bc7f8adf9a6beeaa88d08478d549e89ab1c8d32176648937  /mnt/mmcblk0p56/image/bdwlan.bin",
+  "module_parameters": "/sys/module/wlan/parameters/con_mode=0\n/sys/module/wlan/parameters/con_mode_ftm=0\n/sys/module/wlan/parameters/country_code=(null)\n/sys/module/wlan/parameters/enable_11d=-1\n/sys/module/wlan/parameters/enable_dfs_chan_scan=-1\n/sys/module/wlan/parameters/fwpath=\n/sys/module/wlan/parameters/prealloc_disabled=1\n/sys/module/wlan/parameters/timer_multiplier=1",
+  "firmware_version": "5.2.05.23C\nFW:1.0.1.0.538.1 HW:HW_VERSION=40050000. Board version: 0 Ref design id: 0 Customer id: 0 Project id: 0 Board Data Rev: 0",
+  "debugfs_and_control_paths": "ls: /sys/kernel/debug: No such file or directory\nls: /sys/module/qcacld*: No such file or directory\n--w--w----    1 root     root          4096 Dec  3 19:19 /sys/kernel/wifi/set_fw_mode_cfg",
+  "qca_get_features": {
+    "vendor_id": "0x001374",
+    "vendor_subcmd": 55,
+    "raw_vendor_data_hex": "06000700db080000080009000000000008000a000200000008000b0002000000",
+    "decoded_nla": {
+      "7": "db08",
+      "9": 0,
+      "10": 2,
+      "11": 2
+    },
+    "concurrency_capability": 0,
+    "meaning": "DRV_DBS_CAPABILITY_DISABLED: not supported or disabled; NOT a raw WMI bitmap"
+  },
+  "ap_status": {
+    "status": "ENABLED",
+    "ssid": "ImmortalWrt",
+    "freq": 5180,
+    "channel": 36,
+    "op_class": 128,
+    "phy": "phy0"
+  },
+  "verification": {
+    "same_boot": true,
+    "wireless_config_unchanged": true,
+    "wlan_init_scripts_unchanged": true,
+    "ap_channel36_enabled": true
+  },
+  "limits": [
+    "No new dual-AP attempt; prior failed test is user-supplied evidence.",
+    "Raw WMI service bit 70, firmware HW mode list and current dual_mac_cfg are not exposed by this readout.",
+    "Existing build manifest kernel banner differs from running banner, so source-to-loaded-binary provenance is incomplete.",
+    "No reboot or RF/thermal qualification performed."
+  ]
+}
