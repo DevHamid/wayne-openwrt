@@ -1,0 +1,30 @@
+name: Build wayne WDS helper
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wget curl xz-utils file
+
+      - name: Build wayne-wds-refresh (static aarch64)
+        run: |
+          chmod +x scripts/build-wds-refresh.sh
+          ./scripts/build-wds-refresh.sh "$GITHUB_WORKSPACE/build/wds-refresh-out"
+          test -x "$GITHUB_WORKSPACE/build/wds-refresh-out/wayne-wds-refresh"
+          file "$GITHUB_WORKSPACE/build/wds-refresh-out/wayne-wds-refresh"
+
+      - name: Upload helper
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayne-wds-refresh-aarch64
+          path: build/wds-refresh-out/wayne-wds-refresh
+          if-no-files-found: error
