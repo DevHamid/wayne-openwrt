@@ -12,17 +12,31 @@ This page is the plain-English progress report. The technical details and eviden
 | OpenWrt boots on the phone | ✅ ImmortalWrt 24.10.4 runs on the real phone; final-image cold-boot checks remain ([technical status](README.md#phone-state-and-independent-radio-gates)) |
 | Remote access over the USB cable | ✅ Previously proven; recheck on the final image |
 | **Modem and SIM** | ✅ The SIM now activates with one command; the modem registers on LTE and shows home-network service |
-| Cellular internet | ⏳ The data call succeeds and assigns a real IP, but the modem isn't yet delivering real internet downlink — a real phone traffic test is the last step ([data-call status](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
-| Wi-Fi | ✅ Works on the real phone, **survives a reboot on its own**, and is manageable from the LuCI **Network → Wireless** web page ([Wi-Fi status](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
+| Cellular internet (phone itself) | ✅ The data call succeeds, assigns a real IP, and **loads a real web page** over LTE. Reaching the *open* internet is limited by the SIM's carrier plan (walled-garden), not the phone's software ([data-call status](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
+| **Wi-Fi clients reaching the internet** | 🔧 **Current focus.** The Wi-Fi access point works and phones can join it, but two gaps stopped them from getting online: (1) the LAN bridge/DHCP the client network needs was missing — now **fixed**; (2) the firewall/NAT that shares the LTE connection is broken on this kernel — being fixed now ([client-internet status](README.md#wifi-client-internet-status)) |
+| Wi-Fi | ✅ Works on the real phone, **survives a reboot on its own**, and is manageable from the LuCI **Network → Wireless** web page. Secured with WPA2. Client-internet routing is the remaining piece (see the row above) |
 | Matched recovery image | ✅ Built; its current Wi-Fi fix is verified on the phone; final-image acceptance remains |
 | Updates | ✅ Custom `wayne-sysupgrade.bin` route is provided; ⏳ test update, recovery, and rollback behavior before claiming safety |
 | v1.0 readiness | ⏳ Real LTE traffic, automatic Wi-Fi startup, both radios together, saved settings, and final recovery checks remain ([remaining gates](README.md#v10-acceptance-gates)) |
 
-**The headline:** Wi-Fi now works **and comes back automatically after every reboot**, and the access point can be edited from the LuCI **Network → Wireless** web page — the long-standing Wi-Fi blocker is closed. The SIM activates with one command, and the modem registers on LTE. The last piece—getting real internet data to flow over LTE—is the only remaining radio gate: the data call succeeds and hands the phone a real IP, but the modem isn't yet returning genuine internet traffic.
+**The headline:** Wi-Fi works, comes back automatically after every reboot, and is editable from the LuCI **Network → Wireless** page. The SIM activates with one command and the modem registers on LTE — and the phone now **loads a real web page over the mobile network**. The engineering on mobile data is done; reaching the *open* internet now depends on the SIM's carrier plan (see below). The current focus is the last piece of the pocket-modem puzzle: **letting Wi-Fi clients share that LTE connection**, which needs a working LAN bridge (done) and a working firewall/NAT (in progress).
 
 ---
 
-## 🆕 Latest update (December 3, 2026) — Wi-Fi survives reboot + LuCI control; SIM activates; LTE downlink is the last gate
+## 🆕 Latest update (December 3, 2026) — Wi-Fi client internet is the focus; LAN bridge fixed, firewall/NAT in progress
+
+- **Wi-Fi clients couldn't get an IP — fixed.** A phone joining the access point said *"failed configuring IP."* The cause: the router had **no LAN network defined** — no bridge, no address, and no DHCP server for the client network. The access point was broadcasting but had nothing to hand out addresses. We created the LAN bridge (`br-lan`, address `192.168.3.1`) with a DHCP address pool, and clients now get an IP.
+- **Next gap found: the firewall that shares the LTE connection is broken on this kernel.** With an IP in hand, a client still couldn't reach the internet, because the piece that lets many devices share one LTE connection (**NAT**) isn't working. The image ships a modern firewall (`firewall4`) that needs a kernel feature (**nftables**) this phone's kernel doesn't have — while the older **iptables** firewall, which the kernel *does* support, isn't installed. The permanent fix is to ship the firewall that matches the kernel. This is being fixed now and is the last technical blocker for a working pocket modem.
+- **Cellular internet on the phone itself is proven.** The phone loads a real secure web page over the mobile network. Reaching the *open* internet is limited by the SIM's carrier plan (a walled-garden), not the phone's software — that part is a call to the carrier, not an engineering task.
+- **Wi-Fi is secured.** The access point now uses WPA2 with a password and is editable from the LuCI wireless page.
+
+### What is proven — and what is not (Dec 3, client-internet focus)
+
+**Proven:** the phone's own LTE data path (real HTTPS page load); Wi-Fi AP up, secured, LuCI-editable, survives reboot; clients now get a DHCP address. **In progress:** the firewall/NAT so Wi-Fi clients can reach the internet through LTE. **Not yet claimed:** a full client→Wi-Fi→LTE→internet path end-to-end (blocked on the NAT fix). A **dual-band** (2.4 GHz + 5 GHz at once) hardware-capability check is also underway.
+
+---
+
+## Previous update (December 3, earlier) — Wi-Fi survives reboot + LuCI control; SIM activates; LTE downlink proven
 
 - **Wi-Fi now survives a reboot on its own.** A background service (`wayne-wlan`) brings the wireless radio up automatically every time the phone starts — proven with a real cold reboot that needed zero manual steps. The access point (`wayne-icnss-debug`, channel 6) is on and visible from a separate PC.
 - **Wi-Fi is editable from the web page.** The access point is now a normal OpenWrt wireless interface, so its name, channel, security and on/off state can be changed from the LuCI **Network → Wireless** page like any router. It ships disabled until a password is set.

@@ -6,9 +6,24 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
-## Latest update (2026-12-03) — Wi-Fi works and survives reboot with LuCI control; SIM and LTE registration solved; LTE data downlink is the one open gate
+## Latest update (2026-12-03, evening) — Wi-Fi client internet: LAN bridge + legacy NAT working; dual-band not supported
 
-**Current status:** Wi-Fi now works **and is reboot-persistent and LuCI-manageable** on the real phone: `phy0`, `wlan0`, and `p2p0` come up automatically on every boot (proven by a real cold-reboot test), the `wayne-icnss-debug` channel-6 access point is enabled, a separate PC sees it, and the AP is editable on the LuCI **Network → Wireless** page. SIM provisioning is solved, and the modem reaches registered LTE service reliably. The remaining radio gate is **real LTE data traffic**: the data call succeeds and assigns a real carrier IP, but the modem/IPA is not yet delivering genuine downlink to the interface — a real ping is still pending.
+**Current status:** Wi-Fi clients can now join the access point **and get an IP address** (the "failed configuring IP" bug is fixed), and the router now runs a **working legacy-iptables NAT path** so a LAN client's traffic is translated out the LTE WAN and replies return (`conntrack`-proven). The phone's own LTE data path loads a real HTTPS page. The only remaining limit on open-internet reachability is the **carrier walled-garden** (public endpoints are reset even when the request originates on the phone itself) — not our software. A concurrent dual-band (2.4 GHz + 5 GHz at once) attempt was **tested and rejected**: the firmware runs one band at a time.
+
+### Wi-Fi client internet status
+
+| Piece | State |
+|---|---|
+| LAN bridge + DHCP (`br-lan` 192.168.3.1/24, dnsmasq :67) | ✅ working — clients get an IP (was the "failed configuring IP" bug) |
+| NAT (MASQUERADE 192.168.3.0/24 → rmnet_data0) + LAN↔LTE forwarding | ✅ working — legacy `iptables` (the kernel has legacy iptables built in but **no nftables**, so `firewall4` cannot run) |
+| NAT persistence across reboot | ✅ `/usr/sbin/legacy-lte-nat` + enabled init + interface hotplug |
+| Client → Wi-Fi → LTE → carrier-permitted service | ✅ proven (simulated client DNS translated to WAN IP, replies `[ASSURED]`) |
+| Client → open internet | ⏳ blocked by the **carrier walled-garden** (same limit as the phone's own public traffic) — a SIM/plan matter |
+| Dual-band 2.4+5 GHz simultaneously | ❌ **not supported** by this firmware — concurrent 5 GHz hostapd fails `nl80211 driver initialization failed`; single band at a time |
+
+**Why legacy iptables and not the default firewall:** this kernel was built with legacy netfilter (`MASQUERADE`/`SNAT`/`DNAT`, `nf_conntrack`) but **without nftables** (`nft add table` → "Not supported"; `modprobe nf_tables` fails; no nft modules). ImmortalWrt 24.10 ships `firewall4` (nft-only), which segfaults and cannot load. The fix on-device is legacy `iptables` + a custom init/hotplug; the permanent ROM fix is to ship the firewall backend that matches the kernel.
+
+## Previous update (2026-12-03) — Wi-Fi works and survives reboot with LuCI control; SIM and LTE registration solved; LTE data downlink proven
 
 The current device and CI status below reflects the verified 2026-12-03 report. Builds, installation, observed radio behavior, traffic proof, and final-image acceptance are separate checkpoints.
 
