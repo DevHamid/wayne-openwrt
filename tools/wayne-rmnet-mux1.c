@@ -50,6 +50,7 @@ static int extended(int fd,unsigned cmd,unsigned value,int mux) {
  if(cmd==RMNET_IOCTL_GET_EP_PAIR && !rc)printf("ipa_consumer=%u producer=%u\n",x.u.ipa_ep_pair.consumer_pipe_num,x.u.ipa_ep_pair.producer_pipe_num);
  return rc;
 }
+#ifndef WAYNE_RMNET_LIBRARY
 int main(int argc,char **argv) {
  setvbuf(stdout,NULL,_IOLBF,0);
  if(argc==2 && !strcmp(argv[1],"--selftest")){if(sizeof(struct rmnet_ioctl_extended_s)!=24)return 1;puts("PASS: pinned RMNET extended ioctl ABI is 24 bytes; no sockets opened");return 0;}
@@ -66,3 +67,4 @@ int main(int argc,char **argv) {
  if(!rc)rc=extended(fd,RMNET_IOCTL_ADD_MUX_CHANNEL,0,1);
  close(fd);return rc?5:0;
 }
+#endif
