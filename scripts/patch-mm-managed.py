@@ -149,8 +149,14 @@ def patch(root):
         'if (g_strcmp0 (net_port_driver, "ipa") == 0 ||\n'
         '        g_strcmp0 (net_port_driver, "rmnet_ipa") == 0)')
     p = "src/meson.build"
-    out[p] = replace(out[p], "    'mm-bearer-qmi.c',", "    'mm-bearer-qmi.c',\n"
-        "    'wayne-managed-ipa.c',\n    'wayne-wan-dl.c',\n    'wayne-rmnet-managed.c',")
+    out[p] = replace(out[p], "# Additional QMI support in ModemManager\nif enable_qmi\n  sources += files(",
+        "# Additional QMI support in ModemManager\nif enable_qmi\n"
+        "  # Keep upstream MM gnu89; compile only the imported IPACM/RMNET glue as gnu11.\n"
+        "  wayne_ipa = static_library('wayne-ipa',\n"
+        "    files('wayne-managed-ipa.c', 'wayne-wan-dl.c', 'wayne-rmnet-managed.c'),\n"
+        "    include_directories: top_inc, override_options: ['c_std=gnu11'])\n"
+        "  deps += declare_dependency(link_with: wayne_ipa)\n"
+        "  sources += files(")
     for p, text in out.items():
         (root / p).write_text(text)
     for name in ["wayne-managed-ipa.c", "wayne-managed-ipa.h", "wayne-wan-dl.c", "wayne-wan-dl.h",

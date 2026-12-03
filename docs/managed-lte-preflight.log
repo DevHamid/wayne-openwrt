@@ -1,0 +1,4 @@
+7d1c778351062602b2585ab81dca508d  /tmp/wayne-managed-preflight
+WAYNE_RMNET validated existing native child parent=rmnet_ipa0 mux=1; no ingress reallocation
+WAYNE_MANAGED_IPA acquired endpoint=embedded/1 mux=1 child=rmnet_data0
+WAYNE_MANAGED_IPA released cleanup_status=0

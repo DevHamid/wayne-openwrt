@@ -1,0 +1,31 @@
+#!/bin/sh
+# Bounded fresh pairing check on EVERY ModemManager start, not just boot.
+# QRTR is a socket, not /sys/class/net/qrtr0. Cached log lines are not state.
+MMCLI=${MMCLI:-/usr/bin/mmcli}
+QMICLI=${QMICLI:-/usr/bin/qmicli}
+NET_SYSFS=${NET_SYSFS:-/sys/class/net/rmnet_ipa0}
+MAX_REPORT_S=${MAX_REPORT_S:-60}
+modem_paired() {
+    local path status
+    for path in $("$MMCLI" -L 2>/dev/null | awk '/\/org\/freedesktop\/ModemManager1\/Modem\// {print $1}'); do
+        status=$("$MMCLI" -m "$path" -K 2>/dev/null) || continue
+        printf '%s\n' "$status" | grep -q 'qrtr0 (qmi)' || continue
+        printf '%s\n' "$status" | grep -q 'rmnet_ipa0 (net)' && return 0
+    done
+    return 1
+}
+[ -d "$NET_SYSFS" ] || exit 1
+waited=0
+while [ "$waited" -lt "$MAX_REPORT_S" ]; do
+    if "$MMCLI" -L >/dev/null 2>&1; then
+        modem_paired && exit 0
+        if "$QMICLI" -d qrtr://0 --dms-get-operating-mode >/dev/null 2>&1; then
+            "$MMCLI" --report-kernel-event="action=add,name=rmnet_ipa0,subsystem=net,uid=qcom-soc" >/dev/null 2>&1 || exit 1
+        fi
+    fi
+    sleep 2
+    waited=$((waited + 2))
+done
+modem_paired && exit 0
+logger -t mm-netport 'pairing not confirmed after bounded replay; no daemon restart loop'
+exit 1
