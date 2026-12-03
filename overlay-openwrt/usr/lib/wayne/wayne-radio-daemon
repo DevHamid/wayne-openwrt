@@ -1,0 +1,12 @@
+#!/bin/sh
+# Passive collector only: no setter, reconnect, provisioning or signal-setup.
+umask 022
+mkdir -p /var/run/wayne-radio || exit 1
+while :; do
+	/usr/bin/flock -n /var/run/wayne-radio/lock /usr/bin/ucode /usr/lib/wayne/wayne-radio.uc collect >/dev/null
+	interval="$(uci -q get wayne-radio.main.poll_interval)"
+	case "$interval" in ''|*[!0-9]*) interval=60;; esac
+	[ "$interval" -ge 30 ] 2>/dev/null && [ "$interval" -le 600 ] 2>/dev/null || interval=60
+	sleep "$interval" &
+	wait $!
+done

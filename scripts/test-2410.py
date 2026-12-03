@@ -335,5 +335,34 @@ class LuCIAppTests(unittest.TestCase):
         self.assertIn("option apn", cfg)
 
 
+class RadioPackagingTests(unittest.TestCase):
+    def test_radio_installed_tree_has_all_entrypoints_and_passive_boot(self):
+        import json
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            assembly.install_wayne_radio(BASE, root)
+            expected = [
+                'etc/config/wayne-radio', 'etc/init.d/wayne-radio',
+                'usr/lib/wayne/radio-lib.uc', 'usr/lib/wayne/wayne-radio.uc',
+                'usr/lib/wayne/wayne-radio-status', 'usr/lib/wayne/wayne-radio-ctl',
+                'usr/lib/wayne/wayne-radio-daemon',
+                'usr/share/rpcd/acl.d/luci-app-wayne-radio.json',
+                'usr/share/luci/menu.d/luci-app-wayne-radio.json',
+                'www/luci-static/resources/view/wayne-modem/radio.js',
+            ]
+            for rel in expected:
+                self.assertEqual((root / rel).read_bytes(), (BASE / 'overlay-openwrt' / rel).read_bytes())
+            self.assertEqual((root / 'etc/rc.d/S96wayne-radio').readlink(), Path('../init.d/wayne-radio'))
+            self.assertIn("option allow_changes '0'", (root / 'etc/config/wayne-radio').read_text())
+            acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-radio.json').read_text())['luci-app-wayne-radio']
+            self.assertEqual(set(acl['read']['file']), {'/usr/lib/wayne/wayne-radio-status'})
+            self.assertEqual(set(acl['write']['file']), {'/usr/lib/wayne/wayne-radio-ctl'})
+            self.assertNotIn('uci', acl['write'])
+            for rel in ['etc/init.d/wayne-radio', 'usr/lib/wayne/wayne-radio-status',
+                        'usr/lib/wayne/wayne-radio-ctl', 'usr/lib/wayne/wayne-radio-daemon']:
+                self.assertTrue((root / rel).stat().st_mode & 0o111)
+                subprocess.run(['sh', '-n', str(root / rel)], check=True)
+
+
 if __name__ == '__main__':
     unittest.main()

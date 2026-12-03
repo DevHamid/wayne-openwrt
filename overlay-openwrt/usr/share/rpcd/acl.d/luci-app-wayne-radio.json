@@ -1,0 +1,29 @@
+{
+  "luci-app-wayne-radio": {
+    "description": "Wayne radio cache and confirmed, validated ModemManager settings",
+    "read": {
+      "ubus": {
+        "file": [
+          "exec"
+        ]
+      },
+      "file": {
+        "/usr/lib/wayne/wayne-radio-status": [
+          "exec"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "file": [
+          "exec"
+        ]
+      },
+      "file": {
+        "/usr/lib/wayne/wayne-radio-ctl": [
+          "exec"
+        ]
+      }
+    }
+  }
+}
