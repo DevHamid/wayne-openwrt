@@ -6,9 +6,9 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
-## Latest update (2026-12-03) — Wi-Fi working; SIM and LTE registration solved; data test in flight
+## Latest update (2026-12-03) — Wi-Fi works and survives reboot with LuCI control; SIM and LTE registration solved; LTE data downlink is the one open gate
 
-**Current status:** Wi-Fi now works end-to-end on the real phone: `phy0`, `wlan0`, and `p2p0` are present, the `wayne-icnss-debug` channel-6 access point is enabled, and a separate PC sees it at 84% signal. SIM provisioning is solved, and the modem reaches registered LTE service reliably. The remaining radio gate is **real LTE data traffic**: its kernel fix is CI-green and the matched split-ROM is being installed for an on-device ping test. The Wi-Fi bring-up still needs to be included in the matched ROM's boot sequence before reboot-persistent operation is claimed.
+**Current status:** Wi-Fi now works **and is reboot-persistent and LuCI-manageable** on the real phone: `phy0`, `wlan0`, and `p2p0` come up automatically on every boot (proven by a real cold-reboot test), the `wayne-icnss-debug` channel-6 access point is enabled, a separate PC sees it, and the AP is editable on the LuCI **Network → Wireless** page. SIM provisioning is solved, and the modem reaches registered LTE service reliably. The remaining radio gate is **real LTE data traffic**: the data call succeeds and assigns a real carrier IP, but the modem/IPA is not yet delivering genuine downlink to the interface — a real ping is still pending.
 
 The current device and CI status below reflects the verified 2026-12-03 report. Builds, installation, observed radio behavior, traffic proof, and final-image acceptance are separate checkpoints.
 
@@ -16,9 +16,9 @@ The current device and CI status below reflects the verified 2026-12-03 report. 
 
 | Gate | Verified state | Remaining limit |
 |---|---|---|
-| Wi-Fi | `phy0`, `wlan0`, `p2p0`, enabled AP; visible from another PC | Matched ROM still needs the WLFW helper, module-load sequence, and FW_READY kernel for automatic bring-up after reboot |
+| Wi-Fi | `phy0`, `wlan0`, `p2p0`, enabled AP; visible from another PC; **auto-starts on every boot (cold-reboot proven)**; **editable via LuCI Network → Wireless** | Secure the AP (WPA) and verify Wi-Fi + LTE together on the matched image |
 | SIM and registration | Primary-GW provisioning activated; modem reaches registered LTE, home, attached | SIM helper must activate and verify the session rather than only log success |
-| LTE data traffic | IPA receive-dispatch fix built; CI green | Matched ROM installation and real on-device traffic/ping are in flight; traffic is not yet proven |
+| LTE data traffic | Data call succeeds (real carrier IP/gateway/DNS assigned); QMAP child `rmnet_data0` created and configured | Modem/IPA downlink returns raw-IP uplink copies instead of genuine QMAP-framed replies — real ping not yet achieved |
 | Updates | Custom `wayne-sysupgrade.bin` route; native `sysupgrade` cannot identify this board | Do not use native sysupgrade or LuCI upload for the custom bundle; see [update path](#upgrade-limitation-evidence-d) |
 
 ### Build provenance and live kernel (evidence A)
@@ -30,12 +30,12 @@ The current device and CI status below reflects the verified 2026-12-03 report. 
 
 ### On-device dmesg evidence (evidence B and C)
 
-- **Wi-Fi:** userspace `wlfw-bringup` performs DMON registration → BDF download → CAL_REPORT → genuine `FW_READY 0x21`. The device then exposes `/sys/class/ieee80211/phy0`, `wlan0`, and `p2p0`; hostapd enables `wayne-icnss-debug` on channel 6 (2437 MHz). A separate PC's `nmcli` scan sees the AP at 84% signal. The test reports zero modem fatals and zero kernel panics. This closes the live Wi-Fi usability gate, not automatic startup after reboot.
-- **LTE data:** ModemManager `--simple-connect` fails with `Unsupported QMI kernel driver rmnet_ipa`, so data setup uses a retained-socket qmicli WDS flow. After the dedupe fix removed the spurious INIT_DRIVER timeout, investigation traced received IPA packets into a TX-completion-only callback, where they were dropped as `tx_dropped`. The RX/QMAP dispatch fix is built and CI-green; a real ping has not yet been observed.
+- **Wi-Fi (complete):** userspace `wlfw-bringup` performs DMON registration → BDF download → CAL_REPORT → genuine `FW_READY 0x21`, then `/sys/class/ieee80211/phy0`, `wlan0`, and `p2p0` appear and hostapd enables `wayne-icnss-debug` on channel 6. A **persistent init service (`wayne-wlan` S99 + `wlan-load.sh`) now runs the whole chain automatically after every boot — verified by a real cold reboot with no manual steps.** The AP is also registered as native `mac80211` UCI so it is editable on the LuCI **Network → Wireless** page (commit [`a2868ae`](https://github.com/DevHamid/wayne-openwrt/commit/a2868ae)). A separate PC sees the AP at strong signal.
+- **LTE data:** ModemManager `--simple-connect` fails with `Unsupported QMI kernel driver rmnet_ipa`, so data setup uses a retained-socket qmicli WDS flow (plus a patched ModemManager that binds the WDS bearer to the IPA data port before Start Network). The data call **succeeds and assigns a real carrier IPv4 + gateway + DNS**. The QMAP child `rmnet_data0` is created and configured with that IP and a default route. The open blocker: **egress is correctly QMAP-framed (`00 01 00 54`, mux 1) but ingress returns raw IPv4 (`45 00 00 54`, no QMAP header) that is a byte-identical copy of our own outbound echo requests — not genuine type-0 replies.** The modem/IPA downlink is looping uplink back as raw-IP, so IPA demux cannot attribute it to the mux-1 child (child RX stays 0). Hardware IPA dump is unavailable (ioctl `ENOTTY`). Next approaches: a raw-IP data call (no QMAP demux), or the IPA/modem WAN downlink routing (DPM-Open-Port).
 
 ### Current rootfs inventory (evidence C)
 
-The phone's current Wi-Fi proof uses the userspace WLFW handshake helper and explicit module/startup steps. To make it survive reboot without manual intervention, the matched ROM must ship the `wlfw-bringup` handshake, the `insmod` sequence, and the FW_READY-delivery kernel. The SIM boot helper `S99wayne-uim-activate` currently logs `SUCCESS` without establishing a provisioning session; it needs to activate the live card's Primary-GW session and verify the result.
+Wi-Fi now survives reboot on its own: the matched init service (`wayne-wlan` + `wlan-load.sh`) ships the WLFW handshake, module-load, and hostapd start, and the AP is LuCI-manageable via native `mac80211` UCI. The SIM boot helper `S99wayne-uim-activate` activates the live card's Primary-GW session; it should verify the session result rather than only log success.
 
 ### Upgrade limitation (evidence D)
 
@@ -54,9 +54,9 @@ After Primary-GW activation, restart ModemManager, set DMS operating mode to onl
 ### v1.0 acceptance gates
 
 - **Product layout is unchanged:** TWRP/OrangeFox recovery ZIP; `rootfs.tar.gz` on **SYSTEM (ext4)**; only kernel + tiny bootstrap on **boot (32 MiB)**; persistent configuration/overlay on userdata via fstab.
-- **Wi-Fi startup and reboot:** the live AP and external scan are proven. Include the WLFW handshake helper, `insmod` sequence, and FW_READY-delivery kernel in the matched ROM, then verify automatic bring-up and secured Wi-Fi traffic after a cold boot.
+- **Wi-Fi startup and reboot:** the AP auto-starts and is reboot-persistent and LuCI-manageable. Remaining: secure the AP with WPA and verify Wi-Fi + LTE traffic simultaneously on the matched image after a cold boot.
 - **SIM and registration:** Primary-GW activation and registered LTE/home/attached state are proven. Fix `S99wayne-uim-activate` to activate the live AID and verify the provisioning session rather than logging success alone.
-- **Cellular data:** install the matched split-ROM with the IPA RX/QMAP fix and prove bearer, IP/default route, and real traffic/ping. Then verify LTE traffic with Wi-Fi enabled; CI green is not device traffic proof.
+- **Cellular data:** the data call, IP/default route, and QMAP child are proven; what remains is genuine downlink delivery and a real traffic ping. Try a raw-IP data call or the IPA/modem WAN downlink routing (DPM-Open-Port); a CI-green kernel fix is not device traffic proof. Then verify LTE traffic with Wi-Fi enabled.
 - **Final product and updates:** verify the final matched recovery ZIP, SYSTEM/bootstrap handoff, SSH, repeatable cold boot, saved settings, recovery, and update rollback/interruption behavior. Use the custom `wayne-sysupgrade.bin` route for PC-free updates; native sysupgrade and LuCI upload are unsupported for this bundle.
 
 ## Historical updates — newer corrections above take precedence

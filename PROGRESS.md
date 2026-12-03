@@ -12,32 +12,33 @@ This page is the plain-English progress report. The technical details and eviden
 | OpenWrt boots on the phone | ✅ ImmortalWrt 24.10.4 runs on the real phone; final-image cold-boot checks remain ([technical status](README.md#phone-state-and-independent-radio-gates)) |
 | Remote access over the USB cable | ✅ Previously proven; recheck on the final image |
 | **Modem and SIM** | ✅ The SIM now activates with one command; the modem registers on LTE and shows home-network service |
-| Cellular internet | ⏳ The remaining LTE data-path fix is built and passing CI; a real phone traffic test is in progress ([data-call status](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
-| Wi-Fi | ✅ Works on the real phone: access point is on and visible from another device; ⏳ automatic startup after reboot still needs to be included in the matched image ([Wi-Fi status](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
+| Cellular internet | ⏳ The data call succeeds and assigns a real IP, but the modem isn't yet delivering real internet downlink — a real phone traffic test is the last step ([data-call status](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
+| Wi-Fi | ✅ Works on the real phone, **survives a reboot on its own**, and is manageable from the LuCI **Network → Wireless** web page ([Wi-Fi status](README.md#on-device-dmesg-evidence-evidence-b-and-c)) |
 | Matched recovery image | ✅ Built; its current Wi-Fi fix is verified on the phone; final-image acceptance remains |
 | Updates | ✅ Custom `wayne-sysupgrade.bin` route is provided; ⏳ test update, recovery, and rollback behavior before claiming safety |
 | v1.0 readiness | ⏳ Real LTE traffic, automatic Wi-Fi startup, both radios together, saved settings, and final recovery checks remain ([remaining gates](README.md#v10-acceptance-gates)) |
 
-**The headline:** Wi-Fi, which had been blocked for weeks, now works on the real phone: its access point is enabled and visible from another device. The SIM activates with one command, and the modem registers on LTE. The last piece—getting internet data to flow over LTE—has a fix built and is being tested on the phone. Wi-Fi still needs automatic startup in the matched image after a reboot.
+**The headline:** Wi-Fi now works **and comes back automatically after every reboot**, and the access point can be edited from the LuCI **Network → Wireless** web page — the long-standing Wi-Fi blocker is closed. The SIM activates with one command, and the modem registers on LTE. The last piece—getting real internet data to flow over LTE—is the only remaining radio gate: the data call succeeds and hands the phone a real IP, but the modem isn't yet returning genuine internet traffic.
 
 ---
 
-## 🆕 Latest update (December 3, 2026) — Wi-Fi works; SIM activates; LTE data test in progress
+## 🆕 Latest update (December 3, 2026) — Wi-Fi survives reboot + LuCI control; SIM activates; LTE downlink is the last gate
 
-- **Wi-Fi works on the real phone.** Its wireless radio appears, the phone broadcasts the `wayne-icnss-debug` access point on channel 6, and a separate PC sees it at 84% signal. This closes the long-standing live Wi-Fi blocker. The current result uses a manual startup helper; the matched system image still needs the helper and driver-loading steps so Wi-Fi comes up automatically after reboot.
-- **The SIM now activates with one command.** The issue was a missing activation of the SIM's main service, not a bad SIM. Using the live card ID, one command activates it; after bringing the modem online and refreshing its network events, the modem registers on LTE and shows home-network service. A boot-time helper still needs to perform and verify this activation rather than merely logging success.
-- **The modem registers on LTE.** Registration and home-network attachment are proven, but registration alone does not mean internet traffic is flowing.
-- **LTE data is the remaining radio test.** A kernel fix for how received data reaches the phone's network stack is built and passing CI. The matching system image is being installed for a real traffic test; do not count mobile internet as working until that test succeeds.
-- **Updates use the project's custom bundle.** Native Android/OpenWrt `sysupgrade` cannot identify this phone. The custom `wayne-sysupgrade.bin` is installed by the project's own updater, not by native sysupgrade or the web upload page. Keep updates distinct from the recovery ZIP used for a full install; test recovery and rollback behavior before relying on an update.
+- **Wi-Fi now survives a reboot on its own.** A background service (`wayne-wlan`) brings the wireless radio up automatically every time the phone starts — proven with a real cold reboot that needed zero manual steps. The access point (`wayne-icnss-debug`, channel 6) is on and visible from a separate PC.
+- **Wi-Fi is editable from the web page.** The access point is now a normal OpenWrt wireless interface, so its name, channel, security and on/off state can be changed from the LuCI **Network → Wireless** page like any router. It ships disabled until a password is set.
+- **The SIM activates with one command.** The issue was a missing activation of the SIM's main service, not a bad SIM. After bringing the modem online, it registers on LTE and shows home-network service.
+- **LTE data is the last radio gate — and it is precisely understood.** The data call now **succeeds and the modem assigns the phone a real internet IP, gateway and DNS**. The phone even builds the correct network interface for it. But when the phone pings out, what comes back is a copy of its own outgoing request, not a real reply from the internet — so the modem isn't yet delivering genuine downlink traffic. The next attempts are a simpler "raw-IP" data-call mode and a deeper modem/IPA routing path. Mobile internet is not counted as working until a real ping succeeds.
+- **A matched, flashable image is built and ready.** The properly-paired boot + system image (the kind that boots cleanly, unlike the earlier standalone attempts) is built and verified, so a clean install is ready whenever the owner is present.
+- **Updates use the project's custom bundle.** Native Android/OpenWrt `sysupgrade` cannot identify this phone. The custom `wayne-sysupgrade.bin` is installed by the project's own updater. Keep updates distinct from the recovery ZIP used for a full install.
 
 ### What is proven — and what is not
 
-**Proven:** Wi-Fi is usable in the current phone session and externally visible; the SIM's primary service is activated; and the modem registers on LTE. The LTE receive-path fix passes CI. **Still in progress:** verifying real LTE internet traffic on the matched image and making Wi-Fi start automatically after reboot. Neither real LTE data traffic nor the complete v1.0 experience is claimed yet. Technical evidence and exact build references are in the [main README](README.md#phone-state-and-independent-radio-gates).
+**Proven:** Wi-Fi works, auto-starts after every reboot, and is LuCI-manageable; the SIM's primary service is activated; the modem registers on LTE and the data call assigns a real IP. **Still open:** getting genuine LTE internet traffic through (a real ping). Mobile internet is not claimed as working yet. Technical evidence and exact build references are in the [main README](README.md#phone-state-and-independent-radio-gates).
 
 **Next gates to v1.0** ([technical acceptance checklist](README.md#v10-acceptance-gates)):
 
-1. Install the matched image with the LTE data fix and prove a real internet ping and working data connection.
-2. Include the Wi-Fi handshake and driver startup in the matched image; verify Wi-Fi automatically returns after a cold reboot.
+1. Prove a real LTE internet ping / working data connection (genuine downlink delivery).
+2. Secure the Wi-Fi AP with a password and verify Wi-Fi + LTE working together after a cold boot.
 3. Test LTE internet and secured Wi-Fi together, then confirm remote access and saved settings survive repeat boots.
 4. Test recovery, update interruption, and rollback. Use the custom `wayne-sysupgrade.bin` path—not native sysupgrade or LuCI upload—and do not assume rollback is proven until tested.
 
