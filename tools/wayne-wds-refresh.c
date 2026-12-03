@@ -103,6 +103,15 @@ static void hexdump(const uint8_t *b, ssize_t n) {
     }
 }
 
+static int do_fmt(void);
+static int do_ingress_format(unsigned mux);
+static int configure_iface(unsigned mux);
+static int add_host_route(int nl, unsigned idx, const uint8_t *dst, const uint8_t *src);
+
+static void ip_to_str(const uint8_t *ip, char *out) {
+    sprintf(out, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+}
+
 static int lookup_svc(unsigned id, int *node, int *port) {
     struct sockaddr_qrtr sq;
     socklen_t sl = sizeof(sq);
@@ -275,6 +284,119 @@ static int do_settings(void) {
     return rc;
 }
 
+static void stat_u32(const uint8_t *r, ssize_t n, uint8_t type, const char *name) {
+    uint16_t l; const uint8_t *v = tlv(r, n, type, &l);
+    if (v && l >= 4) printf("  %-22s = %u\n", name, v[0] | (v[1] << 8) | (v[2] << 16) | ((unsigned)v[3] << 24));
+}
+
+/* WDS Get Packet Statistics (0x0024). Mask TLV 0x01 (u32) requests the
+ * counter set; 0x7 = rx/tx ok + rx/tx error. RX counters advancing while
+ * rmnet_ipa0 rx stays flat => modem IS receiving downlink and IPA is
+ * dropping/mis-routing it (mux_id/QMAP). RX staying 0 => DL bearer down. */
+static int do_pktstats(void) {
+    uint8_t tl[8], resp[2048]; size_t t = 0;
+    uint32_t mask = 0xFFFFFFFFu;
+    tl[t++] = 0x01; tl[t++] = 4; tl[t++] = 0; memcpy(tl + t, &mask, 4); t += 4;
+    ssize_t n = xchg(QMI_SVC_WDS, wds_node, wds_port, 0x0024, tl, t, resp, sizeof(resp), 15);
+    printf("WDS Get Packet Statistics (0x0024):\n");
+    if (n <= 0) { printf("  no response (%s)\n", strerror(errno)); return -1; }
+    int rc = show_result(resp, n);
+    stat_u32(resp, n, 0x10, "tx packets ok");
+    stat_u32(resp, n, 0x11, "rx packets ok");
+    stat_u32(resp, n, 0x12, "tx packets err");
+    stat_u32(resp, n, 0x13, "rx packets err");
+    stat_u32(resp, n, 0x19, "tx bytes ok");
+    stat_u32(resp, n, 0x1A, "rx bytes ok");
+    return rc;
+}
+
+/* Full bring-up + live downlink probe on ONE retained QRTR socket:
+ * WDA fmt -> Bind -> Start -> Settings -> configure rmnet_data<mux> ->
+ * arm EP5 ingress -> stats snapshot -> ping gw -> stats snapshot.
+ * The socket (and thus the WDS client + call handle) stays open across the
+ * ping so the modem's RX counters are read on the SAME client that owns the
+ * call. This splits "modem DL bearer down" from "IPA drops/mis-routes DL". */
+static int do_probe(const char *apn, unsigned mux, const uint8_t *dst) {
+    /* busybox on this rootfs has no `timeout`; self-terminate so a blocked
+     * QMI recv can never wedge the device shell. 75s covers the full probe. */
+    alarm(75);
+    do_fmt();
+    if (do_bind(mux) != 0) fprintf(stderr, "warn: bind non-zero, continuing\n");
+    int rc = do_start(apn, 1);
+    if (rc != 0) { fprintf(stderr, "start failed rc=%d\n", rc); return rc; }
+    do_settings();
+    if (configure_iface(mux) != 0) fprintf(stderr, "warn: iface configure failed\n");
+    if (do_ingress_format(0) != 0) fprintf(stderr, "warn: ingress ioctl failed\n");
+
+    char dststr[32]; ip_to_str(dst, dststr);
+    printf("\n===== DL probe: gw=%s mux=%u =====\n", dststr, mux);
+    printf("[stage] bring-up done, arming EP5 ingress\n");
+
+    /* Route the probe traffic through THIS call, not the MM bearer's call.
+     * The probe call owns g_ipv4/g_gw. Add a host route to dst via rmnet_data0
+     * with src=g_ipv4 so the ICMP echo goes out (and any reply comes back on)
+     * the probe's own WDS call -> the modem's per-call RX counter below actually
+     * measures the solicited downlink. */
+    if (g_have_ipv4 && g_have_gw) {
+        char probe_src[32]; ip_to_str(g_ipv4, probe_src);
+        char probe_gw[32]; ip_to_str(g_gw, probe_gw);
+        int nl = socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
+        if (nl >= 0) {
+            struct sockaddr_nl sa = { .nl_family = AF_NETLINK };
+            if (bind(nl, (struct sockaddr *)&sa, sizeof(sa)) == 0) {
+                unsigned idx = 0;
+                struct {
+                    struct nlmsghdr nh;
+                    struct ifinfomsg ifi;
+                    char buf[64];
+                } req;
+                memset(&req, 0, sizeof(req));
+                req.nh.nlmsg_len = NLMSG_LENGTH(sizeof(struct ifinfomsg));
+                req.nh.nlmsg_type = RTM_GETLINK;
+                req.nh.nlmsg_flags = NLM_F_REQUEST;
+                req.ifi.ifi_family = AF_UNSPEC;
+                int nlen = strlen("rmnet_data0") + 1;
+                struct rtattr *rta = (struct rtattr *)((char *)&req + NLMSG_ALIGN(req.nh.nlmsg_len));
+                rta->rta_type = IFLA_IFNAME; rta->rta_len = RTA_LENGTH(nlen);
+                memcpy(RTA_DATA(rta), "rmnet_data0", nlen);
+                req.nh.nlmsg_len = NLMSG_ALIGN(req.nh.nlmsg_len) + rta->rta_len;
+                if (send(nl, &req, req.nh.nlmsg_len, 0) > 0) {
+                    static char rb[8192];
+                    ssize_t rn = recv(nl, rb, sizeof(rb), 0);
+                    for (struct nlmsghdr *nh = (struct nlmsghdr *)rb; NLMSG_OK(nh, rn); nh = NLMSG_NEXT(nh, rn))
+                        if (nh->nlmsg_type == RTM_NEWLINK) { idx = ((struct ifinfomsg *)NLMSG_DATA(nh))->ifi_index; break; }
+                }
+                if (idx) {
+                    uint8_t dbytes[4] = { dst[0], dst[1], dst[2], dst[3] };
+                    if (add_host_route(nl, idx, dbytes, g_ipv4) == 0)
+                        printf("  host route %s via %s src %s dev rmnet_data0 (probe call)\n", dststr, probe_gw, probe_src);
+                    else
+                        printf("  host route add failed (ping will use default route / MM call)\n");
+                }
+                close(nl);
+            } else close(nl);
+        }
+    }
+
+    printf("--- stats BEFORE ping ---\n");
+    do_pktstats();
+    printf("[stage] stats-before done\n");
+    printf("--- ipa0/rd0 rx before ---\n");
+    char cmd[256];
+    snprintf(cmd, sizeof(cmd),
+        "cat /sys/class/net/rmnet_ipa0/statistics/rx_packets /sys/class/net/rmnet_data0/statistics/rx_packets");
+    fflush(stdout); system(cmd);
+    snprintf(cmd, sizeof(cmd),
+        "ping -c 12 -i 1 -W 3 -I rmnet_data0 %s 2>&1 | tail -3", dststr);
+    printf("--- ping x10 over rmnet_data0 ---\n");
+    fflush(stdout); system(cmd);
+    printf("--- ipa0/rd0 rx after ---\n");
+    fflush(stdout); system(cmd);
+    printf("--- stats AFTER ping ---\n");
+    do_pktstats();
+    return 0;
+}
+
 static int do_stop(void) {
     uint8_t tl[16], resp[1024]; size_t t = 0;
     tl[t++] = 0x01; tl[t++] = 4; tl[t++] = 0;
@@ -286,7 +408,6 @@ static int do_stop(void) {
     hexdump(resp, n);
     return show_result(resp, n);
 }
-
 static int do_fmt(void) {
     int node, port;
     if (lookup_svc(QMI_SVC_WDA, &node, &port) < 0) { printf("WDA not found\n"); return -1; }
@@ -341,6 +462,10 @@ static unsigned ifindex_by_name(int nl, const char *name) {
 
 static int nl_request(int nl, struct nlmsghdr *nh) {
     static char rbuf[8192];
+    /* Bound the netlink recv: a bare recv() here blocked the whole probe
+     * (configure_iface -> if_up/route) with no timeout, wedging the run. */
+    struct timeval tv = { .tv_sec = 5 };
+    setsockopt(nl, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     if (send(nl, nh, nh->nlmsg_len, 0) < 0) return -1;
     ssize_t n = recv(nl, rbuf, sizeof(rbuf), 0);
     if (n <= 0) return -1;
@@ -355,9 +480,6 @@ static int nl_request(int nl, struct nlmsghdr *nh) {
     return 0;
 }
 
-static void ip_to_str(const uint8_t *ip, char *out) {
-    sprintf(out, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
-}
 
 static int if_up(int nl, unsigned idx) {
     struct {
@@ -418,6 +540,41 @@ static int add_default_route(int nl, unsigned idx, const uint8_t *gw) {
     struct rtattr *rta = (struct rtattr *)((char *)&req + NLMSG_ALIGN(req.nh.nlmsg_len));
     rta->rta_type = RTA_GATEWAY; rta->rta_len = RTA_LENGTH(4);
     memcpy(RTA_DATA(rta), gw, 4);
+    req.nh.nlmsg_len = NLMSG_ALIGN(req.nh.nlmsg_len) + rta->rta_len;
+    rta = (struct rtattr *)((char *)&req + NLMSG_ALIGN(req.nh.nlmsg_len));
+    rta->rta_type = RTA_OIF; rta->rta_len = RTA_LENGTH(4);
+    unsigned oif = idx; memcpy(RTA_DATA(rta), &oif, 4);
+    req.nh.nlmsg_len = NLMSG_ALIGN(req.nh.nlmsg_len) + rta->rta_len;
+    return nl_request(nl, &req.nh);
+}
+
+/* Host route to a single /32 dst, preferred source = the probe call's own IPv4.
+ * This pins the probe's ICMP echo (and its reply) to the probe's own WDS call
+ * instead of the MM bearer's default route, so the modem's per-call RX counter
+ * measures the downlink actually solicited by this probe. */
+static int add_host_route(int nl, unsigned idx, const uint8_t *dst, const uint8_t *src) {
+    struct {
+        struct nlmsghdr nh;
+        struct rtmsg rt;
+        char buf[96];
+    } req;
+    memset(&req, 0, sizeof(req));
+    req.nh.nlmsg_len = NLMSG_LENGTH(sizeof(struct rtmsg));
+    req.nh.nlmsg_type = RTM_NEWROUTE;
+    req.nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_CREATE;
+    req.rt.rtm_family = AF_INET;
+    req.rt.rtm_table = RT_TABLE_MAIN;
+    req.rt.rtm_protocol = RTPROT_STATIC;
+    req.rt.rtm_scope = RT_SCOPE_UNIVERSE;
+    req.rt.rtm_type = RTN_UNICAST;
+    req.rt.rtm_dst_len = 32;
+    struct rtattr *rta = (struct rtattr *)((char *)&req + NLMSG_ALIGN(req.nh.nlmsg_len));
+    rta->rta_type = RTA_DST; rta->rta_len = RTA_LENGTH(4);
+    memcpy(RTA_DATA(rta), dst, 4);
+    req.nh.nlmsg_len = NLMSG_ALIGN(req.nh.nlmsg_len) + rta->rta_len;
+    rta = (struct rtattr *)((char *)&req + NLMSG_ALIGN(req.nh.nlmsg_len));
+    rta->rta_type = RTA_PREFSRC; rta->rta_len = RTA_LENGTH(4);
+    memcpy(RTA_DATA(rta), src, 4);
     req.nh.nlmsg_len = NLMSG_ALIGN(req.nh.nlmsg_len) + rta->rta_len;
     rta = (struct rtattr *)((char *)&req + NLMSG_ALIGN(req.nh.nlmsg_len));
     rta->rta_type = RTA_OIF; rta->rta_len = RTA_LENGTH(4);
@@ -516,6 +673,9 @@ static int do_run(const char *apn, unsigned mux) {
 }
 
 int main(int argc, char **argv) {
+    /* line-buffer stdout: if the probe wedges on a QMI recv and is killed by
+     * the alarm(), everything printed up to that point still reaches the log. */
+    setvbuf(stdout, NULL, _IOLBF, 0);
     fd = socket(AF_QIPCRTR, SOCK_DGRAM, 0);
     if (fd < 0) { perror("qrtr socket"); return 1; }
     struct sockaddr_qrtr sa = { .sq_family = AF_QIPCRTR, .sq_node = 0, .sq_port = 0 };
@@ -543,6 +703,18 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "settings")) return do_settings();
     if (!strcmp(argv[1], "fmt")) return do_fmt();
     if (!strcmp(argv[1], "ingress")) return do_ingress_format((unsigned)strtoul(argc > 2 ? argv[2] : "0", NULL, 0));
+    if (!strcmp(argv[1], "pktstats")) return do_pktstats();
+    if (!strcmp(argv[1], "probe")) {
+        const char *apn = argc > 2 ? argv[2] : "internet";
+        unsigned mux = argc > 3 ? (unsigned)strtoul(argv[3], NULL, 0) : 0;
+        const char *dsts = argc > 4 ? argv[4] : "157.248.128.10";
+        uint8_t d[4]; unsigned o[4];
+        if (sscanf(dsts, "%u.%u.%u.%u", &o[0], &o[1], &o[2], &o[3]) != 4) {
+            fprintf(stderr, "bad dst ip '%s'\n", dsts); return 1;
+        }
+        for (int i = 0; i < 4; i++) d[i] = (uint8_t)o[i];
+        return do_probe(apn, mux, d);
+    }
     printf("unknown command\n");
     return 1;
 }
