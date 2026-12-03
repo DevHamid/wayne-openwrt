@@ -63,6 +63,14 @@ def patch(root):
         '        return;\n'
         '    }\n'
         '    internal_reset (self,\n                    data,\n                    ctx->device,')
+    text = replace(text,
+        '    task = g_task_new (self, NULL, callback, user_data);\n\n    ctx = g_slice_new0 (InternalResetContext);',
+        '    task = g_task_new (self, NULL, callback, user_data);\n'
+        '    /* Vendor IPA-v2 pipe and mux cache outlive MM probing/reset. */\n'
+        '    if (!g_strcmp0 (self->priv->net_driver, "rmnet_ipa")) {\n'
+        '        g_task_return_boolean (task, TRUE);\n'
+        '        g_object_unref (task); return;\n'
+        '    }\n\n    ctx = g_slice_new0 (InternalResetContext);')
     out[p] = text
     p = "src/mm-bearer-qmi.c"
     text = out[p]
