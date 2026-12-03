@@ -1,0 +1,23 @@
+{
+	"luci-app-wayne-modem": {
+		"description": "Grant access to the LuCI Wayne Modem status and control page",
+		"read": {
+			"file": {
+				"/usr/lib/wayne/wayne-modem-status.sh": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "read" ]
+			},
+			"uci": [ "wayne-modem" ]
+		},
+		"write": {
+			"file": {
+				"/usr/lib/wayne/wayne-modem-ctl.sh": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "read" ]
+			},
+			"uci": [ "wayne-modem" ]
+		}
+	}
+}

@@ -254,6 +254,7 @@ jobs:
           tar -tzf "$T" > build/rom-rootfs.list
           for entry in ./sbin/init ./usr/lib/wayne/usb-gadget.sh ./root/screen.sh ./usr/sbin/wayne-ota \
                        ./etc/rc.d/S99burnin-guard ./etc/rc.d/S25diag-reader ./etc/rc.d/S60dbus ./etc/rc.d/S70modemmanager ./etc/init.d/diag-reader ./lib/firmware/wlan/qca_cld/wlanmdsp.mbn ./usr/sbin/ModemManager ./www/luci-static/resources/view/modemmanager/status.js \
+                       ./usr/lib/wayne/wayne-modem-status.sh ./usr/lib/wayne/wayne-modem-ctl.sh ./usr/share/luci/menu.d/luci-app-wayne-modem.json ./usr/share/rpcd/acl.d/luci-app-wayne-modem.json ./www/luci-static/resources/view/wayne-modem/status.js \
                        ./lib/firmware/modem.mdt ./lib/firmware/mba.mbn; do
             grep -Fxq "$entry" build/rom-rootfs.list || { echo "::error::rootfs missing $entry"; exit 1; }
           done

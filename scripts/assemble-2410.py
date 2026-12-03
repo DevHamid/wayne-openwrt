@@ -496,7 +496,7 @@ def main():
     # One native LF record, verified below. Never append literal backslash-n.
     configure_console(root)
     validate_console((root / 'etc/inittab').read_bytes())
-    for source, target in [
+    for source, target, *mode in [
         ('overlay-openwrt/init', 'init'),
         ('overlay-common/usb-gadget.sh', 'usb-gadget.sh'),
         # Persistent layout: init.d/usb-gadget sources this path on the ROM
@@ -551,6 +551,21 @@ def main():
         # flapping the modem object. Re-firing the event after MM is up makes
         # the qrtr0 + rmnet_ipa0 pairing deterministic. Ordered START=98.
         ('overlay-openwrt/etc/init.d/wayne-mm-netport', 'etc/init.d/wayne-mm-netport'),
+        # LuCI "Wayne Modem" status/control app (luci-app-wayne-modem).
+        # Backend helpers are STATELESS mmcli --output-json readers/drivers: the
+        # modem state already lives in ModemManager, so the page queries it on
+        # demand (client-side poll) instead of a resident poller. status.sh is a
+        # read action; ctl.sh (connect/disconnect/enable/disable/restart-mm) is a
+        # write action. The menu/acl/view are the standard LuCI client-side app
+        # triple — see acl.d/luci-app-wayne-modem.json which grants file.exec on
+        # exactly these two helpers and uci on wayne-modem. Verified on device:
+        # status.sh emits valid JSON through rpcd file.exec; ctl.sh
+        # connect/disconnect cycle re-establishes the rmnet_data0 bearer.
+        ('overlay-openwrt/usr/lib/wayne/wayne-modem-status.sh', 'usr/lib/wayne/wayne-modem-status.sh'),
+        ('overlay-openwrt/usr/lib/wayne/wayne-modem-ctl.sh', 'usr/lib/wayne/wayne-modem-ctl.sh'),
+        ('overlay-openwrt/usr/share/luci/menu.d/luci-app-wayne-modem.json', 'usr/share/luci/menu.d/luci-app-wayne-modem.json', False),
+        ('overlay-openwrt/usr/share/rpcd/acl.d/luci-app-wayne-modem.json', 'usr/share/rpcd/acl.d/luci-app-wayne-modem.json', False),
+        ('overlay-openwrt/www/luci-static/resources/view/wayne-modem/status.js', 'www/luci-static/resources/view/wayne-modem/status.js', False),
         ('modem/rmtfs', 'etc/init.d/rmtfs'),
         ('scripts/modem-boot-trigger.init', 'etc/init.d/modem-boot-trigger'),
         ('overlay-openwrt/etc/uci-defaults/90-usb0-lan', 'etc/uci-defaults/90-usb0-lan'),
@@ -569,7 +584,8 @@ def main():
         ('overlay-openwrt/usr/lib/wayne/wlan-load.sh', 'usr/lib/wayne/wlan-load.sh'),
         ('scripts/wifi-diag.sh', 'root/wifi-diag.sh'),
     ]:
-        copy(repo, root, source, target)
+        # trailing optional `False` => non-executable (0644); default is 0755.
+        copy(repo, root, source, target, *(mode or []))
     (root / 'bin/busybox-static').chmod(0o755)
     # PD maps + modem firmware: PIL probes these by name from /lib/firmware.
     for m in ('MODEMR.JSN', 'MODEMUW.JSN'):

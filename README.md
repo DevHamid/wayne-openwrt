@@ -21,6 +21,13 @@ The current device and CI status below reflects the verified 2026-12-03 report. 
 | LTE data traffic | Data call succeeds (real carrier IP/gateway/DNS assigned); QMAP child `rmnet_data0` created and configured | Modem/IPA downlink returns raw-IP uplink copies instead of genuine QMAP-framed replies — real ping not yet achieved |
 | Updates | Custom `wayne-sysupgrade.bin` route; native `sysupgrade` cannot identify this board | Do not use native sysupgrade or LuCI upload for the custom bundle; see [update path](#upgrade-limitation-evidence-d) |
 
+### LuCI modem WebUI (2026-12-03) — status + control page
+
+The modem is now controllable from the web UI via **`luci-app-wayne-modem`** (menu **Modem → Wayne Modem**). It renders live status — modem state, access technology, signal-quality %, registration (operator/registration/packet-service), LTE signal detail (RSRP/RSRQ/RSSI/SNR), and the active bearer (interface, APN, IPv4 address/gateway/DNS/MTU, RX/TX bytes, session duration) — and exposes control actions: **Connect / Disconnect / Enable radio / Disable radio / Restart ModemManager**, plus an editable data APN persisted to `wayne-modem.main.apn`.
+
+- **Backend is stateless, not a resident daemon.** The helpers `usr/lib/wayne/wayne-modem-status.sh` (read) and `wayne-modem-ctl.sh` (write) drive `mmcli --output-json` / simple-connect against the running ModemManager — MM already owns the live modem state, so the page polls it on demand (client-side, every 5 s) rather than duplicating it in a poller. Access is least-privilege: `acl.d/luci-app-wayne-modem.json` grants `file.exec` on exactly those two helpers and `uci` on `wayne-modem` only.
+- **Verified on device (2026-12-03):** `wayne-modem-status.sh` emits valid single-line JSON through the real rpcd `file.exec` path the view uses; `wayne-modem-ctl.sh` connect/disconnect cycle drops and re-establishes the `rmnet_data0` bearer (APN `internet`, carrier IP reassigned, RX/TX counters advancing). The view JS and both menu/ACL JSONs are syntax-validated, the static view is served by uhttpd (HTTP 200), and the shipped-file set is gated in `scripts/check-2410.py`-style CI + `scripts/test-2410.py::LuCIAppTests`. Interactive rendering in a logged-in browser is the remaining operator-side confirmation.
+
 ### Build provenance and live kernel (evidence A)
 
 - Wi-Fi FW_READY-delivery fix: kernel files `icnss.c` and `icnss_qmi.c`, commit [`517c164`](https://github.com/DevHamid/LKGeek_sdm660/commit/517c164) on `debug/icnss-fwready-delivery-20261202`, one commit off `351be857`. CI [run `46977945247`](https://github.com/DevHamid/LKGeek_sdm660/actions/runs/46977945247) is green; matched boot build [run `46978035950`](https://github.com/DevHamid/wayne-openwrt/actions/runs/46978035950).

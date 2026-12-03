@@ -268,5 +268,72 @@ start_service
             self.assertNotIn('UNEXPECTED MOUNT', result.stderr)
 
 
+class LuCIAppTests(unittest.TestCase):
+    """luci-app-wayne-modem: status/control page + mmcli backend ships correctly."""
+
+    def overlay(self, rel):
+        return BASE / 'overlay-openwrt' / rel
+
+    def test_backend_helpers_present_and_executable(self):
+        for rel in ('usr/lib/wayne/wayne-modem-status.sh', 'usr/lib/wayne/wayne-modem-ctl.sh'):
+            p = self.overlay(rel)
+            self.assertTrue(p.is_file(), f'missing backend helper {rel}')
+            self.assertTrue(p.stat().st_mode & 0o111, f'helper not executable: {rel}')
+
+    def test_status_helper_reads_modem_via_output_json(self):
+        src = self.overlay('usr/lib/wayne/wayne-modem-status.sh').read_text()
+        # Machine-readable JSON (not fragile human-table parsing).
+        self.assertIn('--output-json', src)
+        # Graceful no-modem path so the page renders a clean "not detected" state.
+        self.assertIn('present', src)
+
+    def test_ctl_helper_actions_are_narrow_and_json_reported(self):
+        src = self.overlay('usr/lib/wayne/wayne-modem-ctl.sh').read_text()
+        for action in ('connect', 'disconnect', 'enable', 'disable', 'restart-mm'):
+            self.assertIn(action, src)
+        # Always exits 0 and reports JSON so the view's fs.exec() never rejects.
+        self.assertIn('"ok"', src)
+        self.assertIn('exit 0', src)
+
+    def test_luci_app_triple_parses(self):
+        import json
+        menu = json.loads(self.overlay(
+            'usr/share/luci/menu.d/luci-app-wayne-modem.json').read_text())
+        self.assertIn('admin/modem/wayne-modem', menu)
+        self.assertEqual(menu['admin/modem/wayne-modem']['action']['path'], 'wayne-modem/status')
+        acl = json.loads(self.overlay(
+            'usr/share/rpcd/acl.d/luci-app-wayne-modem.json').read_text())
+        grants = acl['luci-app-wayne-modem']
+        # status helper = read exec; ctl helper = write exec (least privilege).
+        self.assertIn('/usr/lib/wayne/wayne-modem-status.sh', grants['read']['file'])
+        self.assertIn('/usr/lib/wayne/wayne-modem-ctl.sh', grants['write']['file'])
+
+    def test_view_targets_helpers_and_polls(self):
+        view = self.overlay('www/luci-static/resources/view/wayne-modem/status.js').read_text()
+        self.assertIn('/usr/lib/wayne/wayne-modem-status.sh', view)
+        self.assertIn('/usr/lib/wayne/wayne-modem-ctl.sh', view)
+        self.assertIn('fs.exec', view)
+
+    def test_assembly_ships_luci_app_files(self):
+        src = (BASE / 'scripts/assemble-2410.py').read_text()
+        for rel in ('usr/lib/wayne/wayne-modem-status.sh',
+                    'usr/lib/wayne/wayne-modem-ctl.sh',
+                    'usr/share/luci/menu.d/luci-app-wayne-modem.json',
+                    'usr/share/rpcd/acl.d/luci-app-wayne-modem.json',
+                    'www/luci-static/resources/view/wayne-modem/status.js'):
+            self.assertIn(rel, src, f'assemble-2410.py does not stage {rel}')
+        workflow = (BASE / '.github/workflows/build-2410-split-rom.yml').read_text()
+        for entry in ('./usr/lib/wayne/wayne-modem-status.sh',
+                      './usr/lib/wayne/wayne-modem-ctl.sh',
+                      './usr/share/luci/menu.d/luci-app-wayne-modem.json',
+                      './usr/share/rpcd/acl.d/luci-app-wayne-modem.json',
+                      './www/luci-static/resources/view/wayne-modem/status.js'):
+            self.assertIn(entry, workflow, f'packed-rootfs gate does not require {entry}')
+
+    def test_apn_option_present_for_connect_action(self):
+        cfg = self.overlay('etc/config/wayne-modem').read_text()
+        self.assertIn("option apn", cfg)
+
+
 if __name__ == '__main__':
     unittest.main()
