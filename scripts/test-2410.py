@@ -159,10 +159,12 @@ class ModemOneshotDispatchTests(unittest.TestCase):
     def test_boot_and_start_execute_modem_oneshots(self):
         import os
         services = {
-            'wayne-dpm-open': ('dpm -d qrtr://0 --dpm-open-port=', 99),
+            # DPM-open (98) must run BEFORE the net-port replay (99) so the IPA
+            # endpoint is open before MM opens the qrtr0 control port.
+            'wayne-dpm-open': ('dpm -d qrtr://0 --dpm-open-port=', 98),
             'wayne-uim-activate': ('uim\n', 99),
             'wayne-mm-netport': (
-                'net add rmnet_ipa0 /devices/virtual/net/rmnet_ipa0 net\n', 98),
+                'net add rmnet_ipa0 /devices/virtual/net/rmnet_ipa0 net\n', 99),
         }
         for name, (expected, order) in services.items():
             for action in ('boot', 'start'):
