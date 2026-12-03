@@ -34,6 +34,10 @@
 #include <linux/if_addr.h>
 #include <linux/if_ether.h>
 
+#ifndef IFF_UP
+#define IFF_UP 0x1
+#endif
+
 #define QRTR_TYPE_NEW_SERVER 4
 #define QRTR_TYPE_NEW_LOOKUP 10
 #define QMI_SVC_WDS 1
@@ -42,6 +46,8 @@
 static int fd;
 static unsigned txn = 0;
 static int wds_node, wds_port;
+static uint8_t active_client = 0;  /* client id placed in QMUX header for xchg() */
+static uint8_t wds_client = 0;     /* allocated WDS client id */
 static uint32_t g_call_handle = 0;
 static uint8_t g_ipv4[4], g_gw[4], g_dns[4];
 static int g_have_ipv4, g_have_gw, g_have_dns;
@@ -95,6 +101,11 @@ static int lookup_svc(unsigned id, int *node, int *port) {
 
 static ssize_t xchg(int svc, int node, int port, uint16_t msgid,
                     const uint8_t *tlvs, size_t tl, uint8_t *resp, size_t rl, int timeout_s) {
+    /* Raw QMI-over-QRTR framing (NO QMUX wrapper). This modem's qrtr QMI
+     * endpoints answer raw-QMI datagrams — a QMUX-wrapped request to the WDS
+     * endpoint is ignored outright, while this framing gets real responses
+     * (proven: settings/bind both reply). Service routing happens via the qrtr
+     * destination address, so no service/client bytes are needed in-band. */
     uint8_t req[1024];
     size_t need = 7 + tl;
     unsigned t = ++txn;
@@ -119,7 +130,7 @@ static ssize_t xchg(int svc, int node, int port, uint16_t msgid,
 }
 
 static const uint8_t *tlv(const uint8_t *r, ssize_t n, uint8_t type, uint16_t *len) {
-    ssize_t i = 7;
+    ssize_t i = 7; /* raw-QMI header is 7 bytes; TLVs start right after */
     while (i + 3 <= n) {
         uint8_t t = r[i];
         uint16_t l = r[i + 1] | (r[i + 2] << 8);
@@ -142,16 +153,45 @@ static int show_result(const uint8_t *r, ssize_t n) {
     return -1;
 }
 
+/* QMI CTL (service 0) Allocate Client Id (0x0022) for WDS. The modem rejects a
+ * WDS Bind sent without an allocated client id (error 3), so mirror what
+ * qmicli/libqmi do: allocate a WDS client up front on the same socket. */
+static int ctl_node, ctl_port;
+static int ctl_allocate_wds(void) {
+    if (lookup_svc(0, &ctl_node, &ctl_port) < 0) { printf("CTL service not found\n"); return -1; }
+    printf("CTL @ %d:%d\n", ctl_node, ctl_port);
+    uint8_t tl[8], resp[1024]; size_t t = 0;
+    tl[t++] = 0x01; tl[t++] = 1; tl[t++] = 0; tl[t++] = QMI_SVC_WDS; /* service = WDS */
+    ssize_t n = xchg(0, ctl_node, ctl_port, 0x0022, tl, t, resp, sizeof(resp), 10);
+    printf("CTL Allocate Client Id (WDS):\n");
+    if (n <= 0) { printf("  no response (%s)\n", strerror(errno)); return -1; }
+    hexdump(resp, n);
+    if (show_result(resp, n) != 0) return -1;
+    uint16_t l; const uint8_t *v = tlv(resp, n, 0x01, &l);
+    if (v && l >= 1) { wds_client = v[0]; printf("  allocated WDS client id=%u\n", wds_client); return 0; }
+    printf("  no client-id TLV\n");
+    return -1;
+}
+
 static int do_bind(unsigned mux) {
-    uint8_t tl[64], resp[2048]; size_t t = 0;
-    /* TLV 0x10 Endpoint Info: u32 endpoint type (2 = AP), u32 interface id (0) */
+    uint8_t tl[64], resp[2048];
+    /* EXACT TLVs qmicli sends for a SUCCESSFUL Bind Mux Data Port (decoded from
+     * `qmicli --wds-bind-mux-data-port=... --verbose`):
+     *   Endpoint Info (0x10) len 8: endpoint_type=4 (embedded), iface=0  [u32,u32]
+     *   Mux ID        (0x11) len 1: mux                             [u8]
+     *   Client Type   (0x13) len 4: 1 ("tethered")                  [u32 LE]
+     * Earlier revisions used endpoint_type 2/3 and a 1-byte Client Type, which
+     * the modem rejected (error 3 invalid-arg, then error 1 internal). */
+    size_t t = 0;
     tl[t++] = 0x10; tl[t++] = 8; tl[t++] = 0;
-    uint32_t vals[2] = { 2, 0 };
-    memcpy(tl + t, vals, 8); t += 8;
-    /* TLV 0x11 Mux Id */
+    uint32_t ep[2] = { 4, 0 };
+    memcpy(tl + t, ep, 8); t += 8;
     tl[t++] = 0x11; tl[t++] = 1; tl[t++] = 0; tl[t++] = (uint8_t)mux;
+    tl[t++] = 0x13; tl[t++] = 4; tl[t++] = 0;
+    uint32_t ct = 1;
+    memcpy(tl + t, &ct, 4); t += 4;
     ssize_t n = xchg(QMI_SVC_WDS, wds_node, wds_port, 0x00A2, tl, t, resp, sizeof(resp), 15);
-    printf("WDS Bind Mux Data Port (mux=0x%02x):\n", mux);
+    printf("WDS Bind Mux Data Port (mux=0x%02x ep_type=4 client_type=1):\n", mux);
     if (n <= 0) { printf("  no response (%s)\n", strerror(errno)); return -1; }
     hexdump(resp, n);
     return show_result(resp, n);
@@ -159,16 +199,21 @@ static int do_bind(unsigned mux) {
 
 static int do_start(const char *apn, unsigned prof) {
     uint8_t tl[128], resp[4096]; size_t t = 0;
-    tl[t++] = 0x14; tl[t++] = 6; tl[t++] = 0; tl[t++] = 4; tl[t++] = 0; tl[t++] = 0; tl[t++] = 0; tl[t++] = 0; tl[t++] = 0;
-    tl[t++] = 0x19; tl[t++] = 1; tl[t++] = 0; tl[t++] = 1;
-    tl[t++] = 0x31; tl[t++] = 3; tl[t++] = 0; tl[t++] = 0; tl[t++] = (uint8_t)prof; tl[t++] = 0;
+    /* Match qmicli's SUCCESSFUL Start Network encoding exactly:
+     *   APN               (0x14) len N: ASCII apn bytes (no ip-type prefix)
+     *   IP Family Pref    (0x19) len 1: 4 = ipv4
+     * An earlier revision sent a malformed APN (length 6 with 7 non-ASCII
+     * bytes), IP-family=1, and an extra profile TLV (0x31); the modem
+     * rejected that with error 1 (internal). */
+    (void)prof;
+    tl[t++] = 0x19; tl[t++] = 1; tl[t++] = 0; tl[t++] = 4;
     if (apn && *apn) {
         size_t al = strlen(apn);
-        tl[t++] = 0x01; tl[t++] = (uint8_t)al; tl[t++] = 0;
+        tl[t++] = 0x14; tl[t++] = (uint8_t)al; tl[t++] = 0;
         memcpy(tl + t, apn, al); t += al;
     }
     ssize_t n = xchg(QMI_SVC_WDS, wds_node, wds_port, 0x0020, tl, t, resp, sizeof(resp), 45);
-    printf("WDS Start Network (apn=%s prof=%u):\n", (apn && *apn) ? apn : "(default)", prof);
+    printf("WDS Start Network (apn=%s ip-family=4):\n", (apn && *apn) ? apn : "(default)");
     if (n <= 0) { printf("  no response (%s)\n", strerror(errno)); return -1; }
     hexdump(resp, n);
     int rc = show_result(resp, n);
@@ -214,12 +259,17 @@ static int do_fmt(void) {
     int node, port;
     if (lookup_svc(QMI_SVC_WDA, &node, &port) < 0) { printf("WDA not found\n"); return -1; }
     uint8_t tl[64], resp[2048]; size_t t = 0;
-    tl[t++] = 0x10; tl[t++] = 1; tl[t++] = 0; tl[t++] = 4;
-    tl[t++] = 0x11; tl[t++] = 1; tl[t++] = 0; tl[t++] = 1;
-    tl[t++] = 0x12; tl[t++] = 1; tl[t++] = 0; tl[t++] = 1;
-    tl[t++] = 0x13; tl[t++] = 4; tl[t++] = 0; tl[t++] = 1; tl[t++] = 0; tl[t++] = 0; tl[t++] = 0;
+    /* Match qmicli --wda-set-data-format=link-layer-protocol=raw-ip exactly.
+     * All three are u32 LE. An earlier revision sent u8 values + a bogus
+     * 0x10 TLV, which the modem rejected with error 1. */
+    uint32_t llp = 2;   /* 0x11 Link Layer Protocol = raw-ip */
+    uint32_t ul  = 0;   /* 0x12 Uplink Data Aggregation = disabled */
+    uint32_t dl  = 0;   /* 0x13 Downlink Data Aggregation = disabled */
+    tl[t++] = 0x11; tl[t++] = 4; tl[t++] = 0; memcpy(tl + t, &llp, 4); t += 4;
+    tl[t++] = 0x12; tl[t++] = 4; tl[t++] = 0; memcpy(tl + t, &ul, 4);  t += 4;
+    tl[t++] = 0x13; tl[t++] = 4; tl[t++] = 0; memcpy(tl + t, &dl, 4);  t += 4;
     ssize_t n = xchg(QMI_SVC_WDA, node, port, 0x0020, tl, t, resp, sizeof(resp), 15);
-    printf("WDA Set Data Format:\n");
+    printf("WDA Set Data Format (raw-ip, no agg):\n");
     if (n <= 0) { printf("  no response (%s)\n", strerror(errno)); return -1; }
     hexdump(resp, n);
     return show_result(resp, n);
@@ -375,6 +425,9 @@ static int configure_iface(unsigned mux) {
 }
 
 static int do_run(const char *apn, unsigned mux) {
+    /* Set the WDA link-layer format (raw-ip, no aggregation) before the call so
+     * downlink frames are demuxed to the rmnet child correctly. */
+    do_fmt();
     if (do_bind(mux) != 0) fprintf(stderr, "warn: bind returned non-zero, continuing\n");
     int rc = do_start(apn, 1);
     if (rc != 0) { fprintf(stderr, "start failed rc=%d\n", rc); return rc; }
@@ -387,9 +440,17 @@ int main(int argc, char **argv) {
     fd = socket(AF_QIPCRTR, SOCK_DGRAM, 0);
     if (fd < 0) { perror("qrtr socket"); return 1; }
     struct sockaddr_qrtr sa = { .sq_family = AF_QIPCRTR, .sq_node = 0, .sq_port = 0 };
-    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) { perror("qrtr bind"); return 1; }
+    /* Non-fatal: qrtr assigns the local port on first sendto if this bind
+     * reports EINVAL before qrtr-ns has fully registered the local node. */
+    if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0)
+        fprintf(stderr, "qrtr bind: %s (continuing)\n", strerror(errno));
     if (lookup_svc(QMI_SVC_WDS, &wds_node, &wds_port) < 0) { printf("WDS service not found\n"); return 1; }
     printf("WDS @ %d:%d\n", wds_node, wds_port);
+    /* NOTE: no CTL client allocation is needed — this modem's raw-QMI WDS
+     * endpoint accepts the Bind with the correct TLVs (endpoint_type=4,
+     * client_type=1) without a pre-allocated client id, and looking up the CTL
+     * service (id 0) via qrtr blocks indefinitely because CTL is not in the
+     * name-server lookup list. */
 
     if (argc < 2) { printf("usage: %s --run <apn> [mux] | bind <mux> | start <apn> [prof] | stop | settings | fmt\n", argv[0]); return 1; }
     if (!strcmp(argv[1], "--run")) {
