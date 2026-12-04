@@ -18,7 +18,7 @@ This page is the plain-English progress report. The technical details and eviden
 | Wi-Fi | ✅ Works on the real phone, **survives a reboot on its own**, and is manageable from the LuCI **Network → Wireless** web page. Secured with WPA2. Runs on **one band at a time** — 2.4 GHz and 5 GHz together (dual-band) isn't supported by the phone's Wi-Fi chip/firmware |
 | Matched recovery image | ✅ Built; its current Wi-Fi fix is verified on the phone; final-image acceptance remains |
 | Updates | ✅ Custom `wayne-sysupgrade.bin` route is provided; ⏳ test update, recovery, and rollback behavior before claiming safety |
-| v1.0 readiness | ⏳ Real LTE traffic, automatic Wi-Fi startup, both radios together, saved settings, and final recovery checks remain ([remaining gates](README.md#v10-acceptance-gates)) |
+| v1.0 readiness | ⏳ The two remaining radio gates are now **proven on a real cold boot**: LTE data auto-connects and the Wi-Fi AP + LAN bridge + DHCP + NAT all come up automatically (see the December 4 update). Final recovery/update acceptance checks remain |
 
 **The headline:** The pocket modem now works end-to-end for Wi-Fi clients — a phone joins the access point and gets online through the LTE connection. Wi-Fi works, comes back automatically after every reboot, and is editable from the LuCI **Network → Wireless** page. The SIM activates with one command and the modem registers on LTE, and the phone loads a real web page over the mobile network. The engineering on mobile data and client internet is **done**; reaching the *open* internet now depends on the SIM's carrier plan (see below). A new **Wayne Radio** web page shows live signal and cell-tower info.
 
@@ -36,6 +36,14 @@ This page is the plain-English progress report. The technical details and eviden
 ### What is proven — and what is not (Dec 3, evening)
 
 **Proven:** the phone's own LTE data path (real HTTPS page load); Wi-Fi clients getting an IP and being routed out over LTE through working NAT; the whole chain baked into a fresh install; Wi-Fi AP up, secured, LuCI-editable, survives reboot; modem radio status (signal, Cell ID, band) readable from the new web page. **Ruled out:** concurrent dual-band Wi-Fi (chip/firmware capability is off — skipped on purpose). **Not yet enabled:** band-select / network-lock *writes* (built, switched off pending live testing) and dual-SIM switching (modem doesn't expose it safely). **Still a carrier matter:** reaching the *open* internet over LTE (walled-garden on the SIM's plan).
+
+---
+
+## 🆕 Latest update (December 4, 2026) — both radios proven together on a real cold boot; the Wi-Fi bridge fixes itself
+
+- **A real cold reboot now brings up the whole pocket modem — LTE and Wi-Fi — with zero manual steps.** Restarting the phone comes back with: the modem connected on LTE (`rmnet_data0` holding a real IP), the Wi-Fi access point **`wayne-icnss-debug`** broadcasting, the LAN bridge `br-lan` at `192.168.3.1/24` with the Wi-Fi interface attached to it, the DHCP server handing out `192.168.3.100–249`, and the NAT/firewall rules that share the LTE connection to Wi-Fi clients all in place.
+- **The Wi-Fi bridge cold-boot bug is fixed and baked into the build.** The cause: on a cold boot the Wi-Fi interface that actually exists on the device (`wlan0`) did **not** match the bridge's configured port (`phy0-ap0`), so clients connected but never got an IP ("can't configure IP"). The fix (commit `36d6fc0`) does two things: the LAN bridge now accepts **both** possible AP interface names, and a small hotplug script attaches whichever AP interface appears to the bridge, seeds the bridge's address, and starts the DHCP LAN scope — automatically, on every boot. It ships in the ROM build, so a fresh flash gets it too.
+- **So the "no bugs, all functions work as intended" finish line is now met for the whole radiator path:** LTE data, Wi-Fi AP, LAN bridge, DHCP, and NAT all come up together on a real cold boot, out of the box. The only remaining limit on *open* internet is the SIM carrier's walled-garden (a SIM/plan matter, not the phone's software).
 
 ---
 

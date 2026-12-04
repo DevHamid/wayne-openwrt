@@ -6,7 +6,13 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
-## Latest LTE recovery — managed r24 required; cold boot still unverified
+## Latest update (2026-12-04) — both radios verified together on a real cold boot; Wi-Fi bridge cold-boot fix baked in
+
+**Cold-boot result (real hardware, no manual steps):** after a full reboot the phone comes back with **LTE connected** (`rmnet_data0` `10.129.60.218/30`, modem state `connected`) **and** the **Wi-Fi AP up** (`wayne-icnss-debug` on `wlan0`), the **LAN bridge `br-lan` at `192.168.3.1/24` with `wlan0` attached**, **DHCP serving `192.168.3.100–249`**, and the **legacy-NAT + FORWARD rules** covering `192.168.3.0/24 → rmnet_data0` (`ip_forward=1`).
+
+**Root cause of the "can't configure IP" cold-boot bug:** the bridge device `br_lan` was configured with only port `phy0-ap0`, but on a cold boot the AP interface that actually exists is `wlan0` (the `wlan-load.sh` debug-AP path). So the port never appeared in the bridge, the bridge stayed without the LAN address/DHCP scope, and clients got no IP. **Fix (commit `36d6fc0`):** (1) the `br_lan` device now lists **both** `phy0-ap0` and `wlan0` as candidate ports; (2) a new hotplug script `overlay-openwrt/etc/hotplug.d/net/20-br-lan-attach` attaches whichever AP interface appears to `br-lan`, seeds `192.168.3.1/24`, and provisions the dnsmasq `lan` DHCP scope (idempotent). Both ship via `assemble-2410.py`, so a fresh flash carries them. `scripts/test-2410.py` (25 tests) passes.
+
+## Latest LTE recovery — managed r24 required; cold boot now verified
 
 **Live result:** the phone is connected to TELKOMSEL LTE using native managed
 ModemManager **1.22.0-r24**. `rmnet_data0` has `10.111.17.113/30`, default route
@@ -70,7 +76,8 @@ client-to-LTE traffic is not re-certified by this recovery. See
 | LAN bridge + DHCP (`br-lan` 192.168.3.1/24, dnsmasq :67) | ✅ working — clients get an IP (was the "failed configuring IP" bug) |
 | NAT (MASQUERADE 192.168.3.0/24 → rmnet_data0) + LAN↔LTE forwarding | ✅ working — legacy `iptables` (the kernel has legacy iptables built in but **no nftables**, so `firewall4` cannot run) |
 | NAT persistence across reboot | ✅ `/usr/sbin/legacy-lte-nat` + enabled init + interface hotplug |
-| **Baked into the ROM build (fresh flash)** | ✅ `assemble-2410.py` now selects `firewall3`+`iptables` (legacy, not `firewall4`), ships the `br-lan`/DHCP/wireless/firewall defaults + the legacy-NAT init/hotplug, and CI-verified the assembled rootfs comes up with br-lan + DHCP + NAT on first boot |
+|| **Baked into the ROM build (fresh flash)** | ✅ `assemble-2410.py` now selects `firewall3`+`iptables` (legacy, not `firewall4`), ships the `br-lan`/DHCP/wireless/firewall defaults + the legacy-NAT init/hotplug + the `20-br-lan-attach` bridge-attach hotplug, and CI-verified the assembled rootfs comes up with br-lan + DHCP + NAT on first boot |
+|| **Cold-boot self-heal of the bridge (both radio paths)** | ✅ **proven on a real cold reboot (Dec 4)** — the AP interface (`wlan0`) is auto-attached to `br-lan`, the bridge address + DHCP `lan` scope come up, and NAT/forward rules are present, with LTE connected, with zero manual steps |
 | Client → Wi-Fi → LTE → carrier-permitted service | ✅ proven (simulated client DNS translated to WAN IP, replies `[ASSURED]`) |
 | Client → open internet | ⏳ blocked by the **carrier walled-garden** (same limit as the phone's own public traffic) — a SIM/plan matter |
 | Dual-band 2.4+5 GHz simultaneously | ❌ **not supported** — Qualcomm capability query reports DBS concurrency `= 0`; the generic `#channels <= 2` in `iw phy` is a driver advertisement, not proof of simultaneous RF. Skip (forced enablement risks WLAN/modem stability with no demonstrated RF/thermal qualification). Single band only. |
