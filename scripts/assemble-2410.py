@@ -440,7 +440,9 @@ def install_modem(root):
         text = gzip.decompress(fetch(base + 'Packages.gz')).decode()
         for p in package_fields(text):
             index.setdefault(p['Package'], dict(p, _base=base))
-    requested = ['modemmanager', 'luci-proto-modemmanager', 'qmi-utils']
+    requested = ['modemmanager', 'luci-proto-modemmanager', 'qmi-utils',
+                 'luci-theme-aurora', 'luci-app-aurora-config',
+                 'luci-theme-shadcn', 'luci-mod-dashboard']
     added, visiting = {}, set()
 
     def install(name):
