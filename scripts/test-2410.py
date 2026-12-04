@@ -4,6 +4,7 @@ import gzip
 import importlib.util
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -156,13 +157,19 @@ class BootstrapTests(unittest.TestCase):
 
 
 class ModemOneshotDispatchTests(unittest.TestCase):
+    def test_managed_startup_regressions(self):
+        result = subprocess.run(
+            [sys.executable, str(BASE / 'scripts/test-modem-startup.py')],
+            text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_boot_and_start_execute_modem_oneshots(self):
         import os
         services = {
             'wayne-dpm-open': ('dpm -d qrtr://0 --dpm-open-port=', 98),
             'wayne-uim-activate': ('uim\n', 99),
             'wayne-mm-netport': (
-                'net add rmnet_ipa0 /devices/virtual/net/rmnet_ipa0 net\n', 99),
+                'replay\n', 99),
         }
         for name, (expected, order) in services.items():
             for action in ('boot', 'start'):
@@ -176,6 +183,8 @@ class ModemOneshotDispatchTests(unittest.TestCase):
                                 'echo "dpm $*" >> "$FIXTURE/calls"; '
                                 '[ "${DPM_FAIL:-0}" = 0 ]'),
                             'uim': 'echo uim >> "$FIXTURE/calls"',
+                            'replay': 'echo replay >> "$FIXTURE/calls"',
+                            'ip': 'echo ip >> "$FIXTURE/calls"',
                             'modemmanager': (
                                 'echo "mm $*" >> "$FIXTURE/calls"; '
                                 '[ "$1" = running ] || [ "$1" = start ]'),
@@ -193,6 +202,7 @@ class ModemOneshotDispatchTests(unittest.TestCase):
                             '/usr/share/ModemManager/modemmanager.common', str(common))
                         source = source.replace('/etc/init.d/modemmanager',
                                                 str(root / 'modemmanager'))
+                        source = source.replace('/usr/lib/wayne/mm-netport-replay', str(root / 'replay'))
                         script = root / 'service.sh'
                         script.write_text(source)
                         # rc.common 24.10.4 defaults to no-op start/stop; boot
@@ -205,6 +215,10 @@ boot() { start "$@"; }
 . "$1"
 log() { :; }
 modem_online() { return 0; }
+modemmanager_ready() { return 1; }
+qmi_call() { "$QMICLI" "$@"; }
+UIM_INIT="$FIXTURE/uim"
+IP="$FIXTURE/ip"
 wait_for_iface() { return 0; }
 sleep() { :; }
 mmcli() { echo /modem/0; }
@@ -221,13 +235,16 @@ DPM_REASSERT_ATTEMPTS=0
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertIn(expected, calls.read_text())
                         self.assertIn(f'\nSTART={order}\n', source)
-                        self.assertIn(f"('{name}', {order})",
-                                      (BASE / 'scripts/assemble-2410.py').read_text())
+                        if name != 'wayne-uim-activate':
+                            self.assertIn(f"('{name}', {order})",
+                                          (BASE / 'scripts/assemble-2410.py').read_text())
                         if name == 'wayne-dpm-open':
                             ordered_calls = calls.read_text().splitlines()
-                            dpm_calls = [line for line in ordered_calls if line.startswith('dpm ')]
+                            dpm_calls = [line for line in ordered_calls if '--dpm-open-port=' in line]
                             self.assertEqual(len(dpm_calls), 2, ordered_calls)
                             self.assertEqual(ordered_calls[-1], 'mm start', ordered_calls)
+                            self.assertLess(ordered_calls.index('uim'), ordered_calls.index('mm start'))
+                            self.assertIn('dpm -d qrtr://0 --dms-set-operating-mode=online', ordered_calls)
 
     def test_dpm_failure_never_starts_modemmanager(self):
         import os
@@ -251,6 +268,8 @@ log() { :; }
 sleep() { :; }
 . "$1"
 modem_online() { return 0; }
+modemmanager_ready() { return 1; }
+qmi_call() { "$QMICLI" "$@"; }
 QMICLI="$FIXTURE/qmicli"
 "$2"
 '''
@@ -300,6 +319,7 @@ MMCLI="$FIXTURE/mmcli"
 DPM_REASSERT_LOCK="$FIXTURE/guard"
 DPM_REASSERT_INTERVAL=0
 DPM_REASSERT_ATTEMPTS=2
+qmi_call() { "$QMICLI" "$@"; }
 reassert_dpm_until_mm_ready
 '''
             env = dict(os.environ, FIXTURE=str(root), MM_HEALTHY='0')

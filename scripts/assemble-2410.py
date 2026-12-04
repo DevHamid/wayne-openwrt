@@ -483,8 +483,19 @@ def install_modem(root):
 
     for name in requested:
         install(name)
+    mm = installed.get('modemmanager') or added.get('modemmanager', {})
+    if mm.get('Version') != '1.22.0-r24':
+        raise ValueError('Wayne requires managed ModemManager 1.22.0-r24; check override feed')
     patch_ipa_netport(root)
     patch_qcom_soc_rule(root)
+    # Reapply after installing the package; opkg payloads contain stock wrappers.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        'mm_startup', Path(__file__).with_name('patch-mm-startup.py'))
+    assert spec is not None and spec.loader is not None
+    startup = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(startup)
+    startup.patch_startup(root)
     keep = [p for p in old if p['Package'] != 'kernel' and not p['Package'].startswith('kmod-')]
     status.write_text('\n\n'.join('\n'.join(f'{k}: {v}' for k, v in p.items()) for p in keep + list(added.values())) + '\n\n')
     return [{k: p[k] for k in ('Package', 'Version', 'Filename', 'SHA256sum')} for p in added.values()]
@@ -703,6 +714,7 @@ def main():
         # flapping the modem object. Re-firing the event after MM is up makes
         # the qrtr0 + rmnet_ipa0 pairing deterministic. Ordered START=98.
         ('overlay-openwrt/etc/init.d/wayne-mm-netport', 'etc/init.d/wayne-mm-netport'),
+        ('overlay-openwrt/usr/lib/wayne/mm-netport-replay', 'usr/lib/wayne/mm-netport-replay'),
         # LuCI "Wayne Modem" status/control app (luci-app-wayne-modem).
         # Backend helpers are STATELESS mmcli --output-json readers/drivers: the
         # modem state already lives in ModemManager, so the page queries it on
@@ -765,12 +777,8 @@ def main():
                         ('pd-mapper', 96), ('tqftpserv', 96),
                         ('modem-boot-trigger', 97), ('wayne-wlan', 99),
                         ('burnin-guard', 99), ('diag-reader', 25),
-                        # UIM activation needs both ports created by netport
-                        # (S99), so it runs at S99. DPM-open must run BEFORE
-                        # netport (S98): MM (no udev) logs "skipping automatic
-                        # DPM port opening", so the endpoint must already be
-                        # open before MM pairs the ports.
-                        ('wayne-uim-activate', 99),
+                        # DPM, UIM activation and radio-online are synchronous
+                        # prerequisites of MM's first probe inside this gate.
                         ('wayne-dpm-open', 98),
                         # Net-port replay must run AFTER modem-boot-trigger (97)
                         # so the modem subsystem is online and qrtr0 exists, and
@@ -800,6 +808,8 @@ def main():
     for link in (root / 'etc/rc.d').glob('S*modemmanager'):
         if not link.is_symlink() or link.resolve() != modemmanager_init:
             raise ValueError(f'Unexpected ModemManager boot link: {link}')
+        link.unlink()
+    for link in (root / 'etc/rc.d').glob('S*wayne-uim-activate'):
         link.unlink()
     packages += install_utils(root)
     install_wayne_radio(repo, root)

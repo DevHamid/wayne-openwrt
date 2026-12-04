@@ -1,0 +1,29 @@
+#!/bin/sh
+# Run on EVERY MM start. Never confuse a stale log line with a paired modem.
+# Failure returns to the package's bounded procd respawn policy (5 retries).
+MMCLI=${MMCLI:-/usr/bin/mmcli}
+NET_SYSFS=${NET_SYSFS:-/sys/class/net/rmnet_ipa0}
+MAX_REPORT_S=${MAX_REPORT_S:-60}
+modem_paired() {
+    local status
+    status=$("$MMCLI" -m qcom-soc -K --timeout=5 2>/dev/null) || return 1
+    printf '%s\n' "$status" | grep -q 'qrtr0 (qmi)' || return 1
+    printf '%s\n' "$status" | grep -q 'rmnet_ipa0 (net)'
+}
+[ -d "$NET_SYSFS" ] || exit 1
+waited=0
+read begin rest < /proc/uptime; begin=${begin%.*}
+while [ "$waited" -lt "$MAX_REPORT_S" ]; do
+    read now rest < /proc/uptime; now=${now%.*}
+    [ "$((now - begin))" -lt "$MAX_REPORT_S" ] || break
+    [ -z "$MM_OWNER_PID" ] || kill -0 "$MM_OWNER_PID" 2>/dev/null || exit 1
+    modem_paired && exit 0
+    # Do not spend MM's 4-second discovery window on a separate QMI query.
+    # DPM/UIM/radio readiness was established by the S98 gate before MM start.
+    "$MMCLI" --report-kernel-event="action=add,name=rmnet_ipa0,subsystem=net,uid=qcom-soc" --timeout=5 >/dev/null 2>&1 || :
+    sleep 1
+    waited=$((waited + 1))
+done
+modem_paired && exit 0
+logger -t mm-netport 'both-port pairing not confirmed; bounded startup retry required'
+exit 1

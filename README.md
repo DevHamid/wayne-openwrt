@@ -6,11 +6,58 @@
 
 **Vision / definition of done:** phone = pocket modem + services box, finished entirely on vendor kernel 4.19 + ImmortalWrt **24.10** (OpenWrt fork). **The finish line = a flashable OpenWrt ROM installable from TWRP/OrangeFox (recovery zip) — no PC, no fastboot.** Mainline kernel + OpenWrt 25/newest are a *future* track after v1.0 (mainline still buggy: partial modem, broken power management — moving now would break more than it fixes).
 
+## Latest LTE recovery — managed r24 required; cold boot still unverified
+
+**Live result:** the phone is connected to TELKOMSEL LTE using native managed
+ModemManager **1.22.0-r24**. `rmnet_data0` has `10.111.17.113/30`, default route
+via `10.111.17.114`, and carrier DNS `192.168.144.30` supplied through native
+netifd `wwan`. A real certificate-verified `https://www.byu.id/` request bound
+to `rmnet_data0` returned **HTTP 200, 5,585 bytes** (curl exit 0). This is an
+observed service-level result, **not** a cold-boot or unrestricted-internet claim.
+
+**Root causes and required fixes:** DPM ordering alone did not repair the
+missing vendor endpoint-sysfs contract. r24 contains the native IPA-v2
+**embedded interface 1 / QMAP mux 1** backend, including WDS binding and DL
+provisioning; r23 is not an equivalent substitute. A package reinstall also
+restored the stock qcom-soc rule, losing `rmnet_ipa*` tagging. The no-udev net
+event must be replayed early on every MM start, and the OpenWrt monitor must
+accept UID `qcom-soc` when the QRTR modem has no physical sysfs control port.
+Finally, MM reporting a connected bearer does not configure Linux address,
+route or DNS: native netifd must apply the bearer settings.
+
+**Durable changes:** the override feed now serves the exact r24 artifact from
+CI run `47114692461` (feed commit `c20b546`), with regenerated SHA-256 indexes.
+The ROM assembler requires r24, reapplies the IPA rule and startup patches,
+and removes independent S70 MM / S99 UIM starts. The S98 gate performs
+DPM-open (embedded/1, RX4/TX5), IPA link-up, synchronous UIM activation and DMS
+radio-online **before** starting persistent procd-managed MM. Its wrapper
+replays the real net event on each start; failure returns to procd's bounded
+respawn policy. Repeated DPM reassertion is off by default. Existing native
+`wwan` defaults use APN `internet`, IPv4, no authentication and auto-start.
+No native sysupgrade, flash, modem-subsystem reset or device reboot was used.
+
+**Working connection command:**
+`mmcli -m any --simple-connect=apn=internet,allowed-auth=none,ip-type=ipv4`.
+The initial EPS attach bearer cannot be explicitly connected; the separate
+managed default bearer works. The live native `wwan` handover subsequently
+reconnected it and applied its fresh IP/route/DNS. After restarting MM, that
+handover needed the stale, formerly dynamic WAN recreated once; autonomous
+restart recovery is not being claimed as verified.
+
+**Remaining gates:** cold boot/fresh flash was not attempted without the owner
+present. The exact required `http://byu.id/` port-80 probe did **not** return
+200 (initial timeout; final connection failure), despite HTTPS 200; its cause
+remains unproven. No Wi-Fi/LAN restart or configuration replacement was made;
+wireless/DHCP/firewall hashes and legacy NAT/forward rules were unchanged.
+In the acquired boot, `phy0-ap0` and `br-lan` were already absent, so Wi-Fi
+client-to-LTE traffic is not re-certified by this recovery. See
+[service receipt and startup contract](docs/lte-r24-startup-recovery.md).
+
 ## Latest update (2026-12-03, evening) — Wi-Fi client internet: LAN bridge + legacy NAT working + baked into the build; dual-band not supported; radio controls WebUI
 
 **Current status:** Wi-Fi clients can now join the access point **and get an IP address** (the "failed configuring IP" bug is fixed), and the router runs a **working legacy-iptables NAT path** so a LAN client's traffic is translated out the LTE WAN and replies return (`conntrack`-proven). The phone's own LTE data path loads a real HTTPS page. The only remaining limit on open-internet reachability is the **carrier walled-garden** (public endpoints are reset even when the request originates on the phone itself) — not our software. A concurrent dual-band (2.4 GHz + 5 GHz at once) is **not supported**: a read-only Qualcomm `GET_FEATURES` capability query reports DBS concurrency capability `= 0` (unsupported/disabled) — single band at a time. All of the client-internet chain is now **baked into the ROM build**, and a new LuCI page exposes modem radio status/controls.
 
-### Cold-boot ModemManager / DPM ordering (2026-12-03)
+### Historical ordering-only attempt (2026-12-03; superseded by r24 recovery above)
 
 **Confirmed boot order:** the installed ModemManager init script is enabled at `S70`, before the one-shot modem boot trigger (`S97`) and the DPM-open service (`S98`). The source change now omits the independent ModemManager boot link; `wayne-dpm-open` waits for QRTR control, opens DPM, waits and re-asserts the open, confirms QRTR again, and only then starts ModemManager. A bounded 90-second DPM re-assert guard runs during MM's first probe and exits early when MM reports paired `qrtr0` + `rmnet_ipa0` ports and an enabled/registered modem. The existing `S99` net-port replay remains after MM starts.
 

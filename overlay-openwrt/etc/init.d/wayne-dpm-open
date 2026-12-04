@@ -1,35 +1,11 @@
 #!/bin/sh /etc/rc.common
-# wayne-dpm-open — open the IPA data endpoint (QMI "DPM Open Port") BEFORE
-# ModemManager opens the qrtr0 QMI control port, so MM's WDA Set-Data-Format
-# does not run against a closed endpoint.
-#
-# Root cause (kanban t_3fd083dc, 2026-12-03): the previous gate tested for
-# /dev/qrtr or /proc/net/qrtr. NEITHER node exists on this build — QRTR works
-# entirely through the qrtr-ns userspace daemon (S11), and the modem's control
-# port is a socket-level "qrtr://0" endpoint, not a device node. So modem_online()
-# never returned true, the DPM-open preamble was skipped on every boot, and the
-# working bring-up had to be done by hand.
-#
-# Device-verified facts this script now relies on:
-#   * qrtr-ns daemon running (pgrep) is the transport being up.
-#   * "qmicli -d qrtr://0 --dms-get-operating-mode" succeeding is the real
-#     reachability test for the control port (modem subsystem online).
-#   * MM (no udev) auto-discovers qrtr0 at socket level, and logs
-#     "Unable to read TX and RX endpoint IDs from sysfs. skipping automatic
-#     DPM port opening." — so MM will NOT open the endpoint itself; we must.
-#
-# Proven on-device order (t_097e55bc): DPM-open-port -> (start/restart) MM ->
-# fire the rmnet_ipa0 net add-event -> wait for UIM/registration.
-#
-# Safe/reversible: qmicli DPM-open-port only OPENS the IPA data endpoint (the
-# step MM was supposed to do). It writes no EFS/calibration. Worst case it is a
-# no-op if the endpoint is already open.
-#
-# START=98: AFTER modem-boot-trigger (S97) so the modem subsystem is booting,
-# and before MM's first probe. The assembler deliberately does not enable the
-# ModemManager S70 boot link: this service opens and re-confirms DPM first, then
-# starts MM only after the endpoint and QRTR control port are stable. wayne-mm-netport
-# (S99) replays the IPA net event after MM has started.
+# Cold-boot gate after rmtfs/PIL (S97): DPM -> IPA link up -> UIM -> radio
+# online -> procd ModemManager. Managed MM r24 supplies the vendor IPA-v2
+# embedded/1,mux1 backend; DPM reordering alone does NOT fix a missing sysfs
+# endpoint ABI or make r23 equivalent. The wrapper replays the net event on
+# each respawn, while native netifd applies bearer IP, routes and DNS.
+# MM's independent S70 link is removed by the assembler. UIM is invoked here,
+# not enabled separately at S99. This service never restarts WLAN/network.
 START=98
 STOP=10
 
@@ -42,14 +18,28 @@ DPM_ARGS="ctrl-ep-type=embedded,ctrl-ep-iface-number=1,ctrl-port-name=rmnet_ipa0
 MAX_WAIT=120
 MM_INIT=/etc/init.d/modemmanager
 MMCLI=/usr/bin/mmcli
-# Keep asserting the idempotent DPM open while MM performs its first QRTR/WDA
-# probe. The guard is finite and exits early only after a paired, usable modem
-# object appears; its lock lives in /var/run (tmpfs).
+UIM_INIT=/etc/init.d/wayne-uim-activate
+IP=/sbin/ip
+QMI_TIMEOUT_S=${QMI_TIMEOUT_S:-12}
+# Optional bounded diagnostic guard; OFF by default. Reasserting DPM alone
+# did not solve the old WDA failure and must not become a boot-time QMI loop.
 DPM_REASSERT_LOCK=/var/run/wayne-dpm-open.guard
 DPM_REASSERT_INTERVAL=${DPM_REASSERT_INTERVAL:-2}
-DPM_REASSERT_ATTEMPTS=${DPM_REASSERT_ATTEMPTS:-45}
+DPM_REASSERT_ATTEMPTS=${DPM_REASSERT_ATTEMPTS:-0}
 
 log() { logger -t dpm-open "$*"; }
+
+# BusyBox has no timeout applet. Bound the actual child, not only SSH.
+qmi_call() {
+    "$QMICLI" "$@" &
+    local child=$! watchdog rc
+    ( sleep "$QMI_TIMEOUT_S"; kill -TERM "$child" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+    watchdog=$!
+    wait "$child"; rc=$?
+    kill "$watchdog" 2>/dev/null
+    wait "$watchdog" 2>/dev/null
+    return "$rc"
+}
 
 # The modem + qrtr subsystem is up once qrtr-ns is serving and the control port
 # answers a cheap QMI command. This replaces the old /dev/qrtr + /proc/net/qrtr
@@ -57,7 +47,7 @@ log() { logger -t dpm-open "$*"; }
 modem_online() {
 	pgrep -f qrtr-ns >/dev/null 2>&1 || return 1
 	[ -x "$QMICLI" ] || return 1
-	"$QMICLI" -d qrtr://0 --dms-get-operating-mode >/dev/null 2>&1
+	qmi_call -d qrtr://0 --dms-get-operating-mode >/dev/null 2>&1
 }
 
 # A successful DPM response is not by itself enough to stop the re-assertion
@@ -86,7 +76,7 @@ reassert_dpm_until_mm_ready() {
 			rmdir "$DPM_REASSERT_LOCK" 2>/dev/null
 			return 0
 		fi
-		out=$("$QMICLI" -d qrtr://0 --dpm-open-port="$DPM_ARGS" 2>&1)
+		out=$(qmi_call -d qrtr://0 --dpm-open-port="$DPM_ARGS" 2>&1)
 		rc=$?
 		log "DPM re-assert ${attempt}/${DPM_REASSERT_ATTEMPTS}: rc=${rc} ${out}"
 		attempt=$((attempt + 1))
@@ -106,17 +96,22 @@ start_dpm_reassert_guard() {
 
 # Synchronous one-shot: rc.common boot dispatches start(), not start_service().
 start() {
+    # Never reset an already paired usable modem during a duplicate start.
+    modemmanager_ready && return 0
 	[ -x "$QMICLI" ] || {
 		log "qmicli missing ($QMICLI); cannot run DPM-open-port"
 		return 1
 	}
 
 	# Wait for the modem + qrtr control port to come up after the S97 trigger.
-	local i=0
-	while ! modem_online && [ "$i" -lt "$MAX_WAIT" ]; do
-		sleep 1
-		i=$((i + 1))
-	done
+    local i=0 begin now rest
+    read begin rest < /proc/uptime; begin=${begin%.*}
+    while ! modem_online; do
+        read now rest < /proc/uptime; now=${now%.*}
+        i=$((now - begin))
+        [ "$i" -lt "$MAX_WAIT" ] || break
+        sleep 1
+    done
 	if ! modem_online; then
 		log "qrtr control port not reachable after ${MAX_WAIT}s; refusing ModemManager probe"
 		return 1
@@ -127,7 +122,7 @@ start() {
 	# finishing bring-up when we first reach it.
 	local attempt=1 rc=1 out
 	while [ "$attempt" -le 3 ]; do
-		out=$("$QMICLI" -d qrtr://0 --dpm-open-port="$DPM_ARGS" 2>&1)
+		out=$(qmi_call -d qrtr://0 --dpm-open-port="$DPM_ARGS" 2>&1)
 		rc=$?
 		log "DPM-open attempt ${attempt}: rc=${rc} ${out}"
 		[ "$rc" -eq 0 ] && break
@@ -146,7 +141,7 @@ start() {
 		# effective. Wait, assert the same open again, then prove QRTR still
 		# answers before allowing ModemManager's first WDA probe.
 		sleep 2
-		stable_out=$("$QMICLI" -d qrtr://0 --dpm-open-port="$DPM_ARGS" 2>&1)
+		stable_out=$(qmi_call -d qrtr://0 --dpm-open-port="$DPM_ARGS" 2>&1)
 		stable_rc=$?
 		log "DPM-open stability assertion ${stable_attempt}: rc=${stable_rc} ${stable_out}"
 		if [ "$stable_rc" -eq 0 ] && modem_online; then
@@ -165,7 +160,12 @@ start() {
 		log "ModemManager init script missing ($MM_INIT); cannot start after DPM-open"
 		return 1
 	fi
-	log "DPM-open is stable and QRTR is reachable; starting ModemManager for its first probe..."
+    # Registration is a separate gate from QRTR discovery. DMS can answer
+    # while reporting shutting-down; explicitly bring the radio online.
+    "$IP" link set rmnet_ipa0 up || return 1
+    "$UIM_INIT" start || { log "UIM activation failed; refusing MM probe"; return 1; }
+    qmi_call -d qrtr://0 --dms-set-operating-mode=online || return 1
+	log "DPM, UIM and radio ready; starting persistent procd ModemManager"
 	"$MM_INIT" start
 	rc=$?
 	log "ModemManager start returned rc=${rc}"
