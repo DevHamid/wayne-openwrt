@@ -101,7 +101,16 @@ int main(int argc, char **argv)
 {
     int fd;
     int remote_dev = 0;
-    uint8_t buf[16384];
+    /* The driver can deliver a diag mask payload up to MAX_USERSPACE_BUF_SIZ
+     * (100000, drivers/char/diag/diag_masks.c:22) plus a 4-byte data-type
+     * header on a single read. diag_copy_to_user_msg_mask() returns -EINVAL
+     * when (count - sizeof(int)) < update_buf_client_len, so a read buffer
+     * smaller than the pending mask payload makes the drain read fail, the
+     * modem's diag channel backs up, and the modem watchdog starves
+     * (dog_hb.c:266 "Task starvation: diag" -> "Fatal error on the modem").
+     * Size the buffer to cover the worst case so every read succeeds and the
+     * channel actually drains. */
+    uint8_t buf[100404];
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-v")) g_verbose = 1;
