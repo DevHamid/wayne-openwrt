@@ -30,6 +30,13 @@ class LoaderTests(unittest.TestCase):
             mods.mkdir(parents=True)
             if module_present:
                 (mods / 'wlan.ko').touch()
+            fw = root / 'lib/firmware/wlan/qca_cld'
+            fw.mkdir(parents=True)
+            (fw / 'bdwlan.bin').write_bytes(b'fixture-bdf')
+            helper = root / 'usr/lib/wayne/wayne-wlfw'
+            helper.parent.mkdir(parents=True)
+            helper.write_text('#!/bin/sh\nexit 0\n')
+            helper.chmod(0o755)
             if builtin:
                 (root / 'sys/module/wlan').mkdir(parents=True)
                 (mods / 'modules.builtin').write_text(
@@ -78,7 +85,8 @@ esac''',
                 path.write_text('#!/bin/sh\n' + body + '\n')
                 path.chmod(0o755)
             source = LOADER.read_text()
-            for absolute in ('/sys/', '/lib/modules', '/root/wlan-load.log'):
+            for absolute in ('/sys/', '/lib/modules', '/lib/firmware',
+                             '/usr/lib/wayne', '/root/wlan-load.log'):
                 source = source.replace(absolute, str(root) + absolute)
             # Make bounded waits cheap without changing their decisions.
             source = source.replace('WAIT_MODEM=45', 'WAIT_MODEM=2')

@@ -8,6 +8,8 @@ WAIT_MODEM=45
 WAIT_FW=60
 WAIT_PHY=60
 MAX_ATTEMPTS=3
+WLFW_HELPER=/usr/lib/wayne/wayne-wlfw
+WLFW_FW_DIR=/lib/firmware/wlan/qca_cld
 
 say() { echo "$(date '+%H:%M:%S') $*"; }
 phy_present() { [ -n "$(ls /sys/class/ieee80211 2>/dev/null)" ]; }
@@ -80,6 +82,15 @@ configure_wireless() {
 main() {
     say '=== wayne-wlan load start ==='
     if ! phy_present; then
+        if [ ! -x "$WLFW_HELPER" ]; then
+            say 'RESULT phy=none: WLFW userspace helper is missing from the ROM'
+            return 1
+        fi
+        if [ ! -r "$WLFW_FW_DIR/bdwlan.bin" ] && [ ! -r "$WLFW_FW_DIR/bdwlan30.bin" ]; then
+            say 'RESULT phy=none: authentic WLAN BDF is missing'
+            return 1
+        fi
+        say 'WLFW userspace helper is packaged; wayne-wlfw service must complete BDF/CAL/MAC before FW_READY'
         driver=$(wlan_driver_state || true)
         if [ -z "$driver" ]; then
             say 'RESULT phy=none: WLAN driver is neither registered nor shipped as wlan.ko'

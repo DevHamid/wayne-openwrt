@@ -747,8 +747,13 @@ def main():
         ('overlay-openwrt/etc/init.d/tqftpserv', 'etc/init.d/tqftpserv'),
         ('overlay-openwrt/etc/init.d/qrtr-ns', 'etc/init.d/qrtr-ns'),
         ('overlay-openwrt/etc/init.d/wayne-wlan-fw', 'etc/init.d/wayne-wlan-fw'),
+        ('overlay-openwrt/etc/init.d/wayne-wlfw', 'etc/init.d/wayne-wlfw'),
         ('overlay-openwrt/etc/init.d/wayne-wlan', 'etc/init.d/wayne-wlan'),
         ('overlay-openwrt/usr/lib/wayne/wlan-load.sh', 'usr/lib/wayne/wlan-load.sh'),
+        # The WLFW userspace phase is built from the same source tree as the ROM.
+        # Do not silently assemble a ROM with only the kernel-side ICNSS client.
+        *([('build/wlfw-out/wayne-wlfw', 'usr/lib/wayne/wayne-wlfw')]
+          if (repo / 'build/wlfw-out/wayne-wlfw').exists() else []),
         ('scripts/wifi-diag.sh', 'root/wifi-diag.sh'),
     ]:
         # trailing optional `False` => non-executable (0644); default is 0755.
@@ -778,7 +783,8 @@ def main():
     for name, order in [('qrtr-ns', 11), ('dbus', 60),
                         ('usb-gadget', 95), ('rmtfs', 95), ('wayne-wlan-fw', 95),
                         ('pd-mapper', 96), ('tqftpserv', 96),
-                        ('modem-boot-trigger', 97), ('wayne-wlan', 99),
+                        ('modem-boot-trigger', 97), ('wayne-wlfw', 98),
+                        ('wayne-wlan', 99),
                         ('burnin-guard', 99), ('diag-reader', 25),
                         # DPM, UIM activation and radio-online are synchronous
                         # prerequisites of MM's first probe inside this gate.
