@@ -253,7 +253,8 @@ def install_wayne_router(root, repo):
         copy(repo, root, 'overlay-openwrt/etc/config/' + name,
              'etc/config/' + name, executable=False)
     for path in ('etc/uci-defaults/90-usb0-lan', 'usr/sbin/legacy-lte-nat',
-                 'etc/init.d/legacy-lte-nat', 'etc/hotplug.d/iface/95-legacy-lte-nat'):
+                 'etc/init.d/legacy-lte-nat', 'etc/hotplug.d/iface/95-legacy-lte-nat',
+                 'etc/hotplug.d/net/20-br-lan-attach'):
         copy(repo, root, 'overlay-openwrt/' + path, path)
     for name, order in (('firewall', '19'), ('legacy-lte-nat', '95'), ('dnsmasq', '19')):
         link = root / f'etc/rc.d/S{order}{name}'

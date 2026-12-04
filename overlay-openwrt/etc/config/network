@@ -16,6 +16,7 @@ config device 'br_lan'
 	option type 'bridge'
 	option bridge_empty '1'
 	list ports 'phy0-ap0'
+	list ports 'wlan0'
 
 config interface 'lan'
 	option device 'br-lan'

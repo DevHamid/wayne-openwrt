@@ -1,0 +1,31 @@
+#!/bin/sh
+# Ensure the Wi-Fi AP interface is attached to br-lan when it appears.
+# The wayne-wlan load can bring up either phy0-ap0 (UCI ImmortalWrt AP)
+# or wlan0 (legacy debug AP) depending on the image. netifd's bridge-create
+# is racy on this 4.19 kernel (EOPNOTSUPP when a port doesn't exist yet),
+# so this hotplug guarantees the attach regardless of which iface wins.
+[ "$ACTION" = add ] || exit 0
+case "$INTERFACE" in
+	wlan0|phy0-ap0) ;;
+	*) exit 0 ;;
+esac
+# Wait briefly for the interface to settle, then attach to br-lan.
+sleep 1
+ip link show br-lan >/dev/null 2>&1 || ip link add br-lan type bridge 2>/dev/null
+ip link set br-lan up 2>/dev/null
+ip addr show br-lan 2>/dev/null | grep -q 192.168.3.1 || ip addr add 192.168.3.1/24 dev br-lan 2>/dev/null
+# Attach only if not already a bridge port.
+[ -e "/sys/class/net/br-lan/brif/$INTERFACE" ] || ip link set "$INTERFACE" master br-lan 2>/dev/null
+ip link set "$INTERFACE" up 2>/dev/null
+# Ensure dnsmasq has a LAN scope on br-lan (idempotent).
+CONF=/tmp/etc/dnsmasq.d/br-lan.conf
+if [ ! -f "$CONF" ]; then
+	mkdir -p /tmp/etc/dnsmasq.d
+	cat > "$CONF" <<EOF
+interface=br-lan
+dhcp-range=set:lan,192.168.3.100,192.168.3.249,255.255.255.0,12h
+dhcp-option=br-lan,3,192.168.3.1
+dhcp-option=br-lan,6,192.168.3.1
+EOF
+	/etc/init.d/dnsmasq restart 2>/dev/null
+fi
