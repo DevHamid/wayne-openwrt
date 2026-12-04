@@ -135,9 +135,27 @@ int main(int argc, char **argv)
      *     The driver hard-requires BOTH masks non-zero:
      *       - peripheral_mask == 0  -> diag_switch_logging returns -EINVAL
      *       - device_mask     == 0  -> diag_switch_logging_proc switches nothing
-     *     bit0 of each is the modem (PERIPHERAL_MODEM=0) / local proc
-     *     (DIAG_PROC_LOCAL=0). A bare `cat` sends no ioctl at all, which is why
-     *     it can never satisfy this handshake. */
+     *
+     *     CRITICAL: peripheral_mask is a DIAG_CON_* USER mask, NOT the
+     *     PERIPHERAL_* enum. drivers/char/diag/diagchar.h defines:
+     *       DIAG_CON_APSS = 0x0001  (application-processor DIAG)
+     *       DIAG_CON_MPSS = 0x0002  (modem / MPSS DIAG)
+     *     diag_switch_logging() routes a pd_mask==0 request through
+     *     diag_translate_mask(), which maps DIAG_CON_APSS -> APPS_DATA and
+     *     DIAG_CON_MPSS -> PERIPHERAL_MODEM. So the bit that actually drains
+     *     the MODEM's diag task is 0x2, not 0x1.
+     *
+     *     We previously sent 1u<<0 (== DIAG_CON_APSS), believing bit0 was the
+     *     modem. That selected the AP's OWN diag channel and left the modem's
+     *     diag task with no consumer: its buffers fill, flow-control blocks the
+     *     modem's diag task, and the modem watchdog ERR_FATALs
+     *     ("dog_hb.c:266:Task starvation: diag"). On the registry kernel this
+     *     fires ~66s after boot, kills wlan_pd/WCSS (no FW_READY -> no Wi-Fi),
+     *     and cascades into the IPA ipa_q6_clnt_svc_arrive mutex_lock panic
+     *     (the boot-loop). Setting DIAG_CON_MPSS selects the modem so this
+     *     daemon genuinely drains it.
+     *     A bare `cat` sends no ioctl at all, which is why it can never
+     *     satisfy this handshake. */
     {
         struct {
             uint32_t req_mode;
@@ -152,7 +170,7 @@ int main(int argc, char **argv)
         } __attribute__((packed)) mode;
         memset(&mode, 0, sizeof(mode));
         mode.req_mode       = DIAG_MEMORY_DEVICE_MODE;
-        mode.peripheral_mask = 1u << 0;   /* PERIPHERAL_MODEM */
+        mode.peripheral_mask = 0x2u;      /* DIAG_CON_MPSS (modem) - diagchar.h:69 */
         mode.pd_mask        = 0;          /* no PD (sub-system) session */
         mode.mode_param     = 0;
         mode.peripheral     = -1;         /* unused when pd_mask==0 */
