@@ -87,7 +87,7 @@ def check(root):
     assert len(bridges) == 1, bridges
     assert bridges[0]['type'] == 'device'
     assert bridges[0]['options']['type'] == 'bridge'
-    assert bridges[0]['lists'].get('ports') == ['phy0-ap0']
+    assert bridges[0]['lists'].get('ports') == ['phy0-ap0', 'wlan0']
     assert section('firewall', 'zone', 'lan')['lists']['network'] == ['usb0', 'lan']
     assert section('firewall', 'zone', 'wan')['lists']['network'] == ['wwan']
     defaults = section('firewall', 'defaults')['options']
@@ -141,7 +141,7 @@ def check(root):
         assert os.readlink(root / 'etc/rc.d' / link) == '../init.d/' + target, link
         assert os.access(root / 'etc/init.d' / target, os.X_OK), target
     for path in ('usr/sbin/legacy-lte-nat', 'etc/init.d/legacy-lte-nat',
-                 'etc/hotplug.d/iface/95-legacy-lte-nat', 'etc/uci-defaults/90-usb0-lan',
+                 'etc/hotplug.d/iface/95-legacy-lte-nat', 'etc/hotplug.d/net/20-br-lan-attach', 'etc/uci-defaults/90-usb0-lan',
                  'etc/uci-defaults/92-wifi-network'):
         script = root / path
         assert os.access(script, os.X_OK), path
@@ -181,7 +181,7 @@ def native_check(root, qemu):
                 str(root / 'etc/uci-defaults' / name))], check=True)
         for name in ('network', 'dhcp', 'wireless', 'firewall'):
             assert (configs / name).read_bytes() == before[name], f'First boot changed {name}'
-        values = {'network.br_lan.type': 'bridge', 'network.br_lan.ports': 'phy0-ap0',
+        values = {'network.br_lan.type': 'bridge', 'network.br_lan.ports': 'phy0-ap0 wlan0',
                   'network.lan.ipaddr': '192.168.3.1', 'dhcp.lan.interface': 'lan',
                   'firewall.lan.network': 'usb0 lan', 'firewall.wan.network': 'wwan',
                   'wireless.default_radio0.network': 'lan', 'wireless.radio0.disabled': '0'}
