@@ -442,7 +442,7 @@ def install_modem(root):
             index.setdefault(p['Package'], dict(p, _base=base))
     requested = ['modemmanager', 'luci-proto-modemmanager', 'qmi-utils',
                  'luci-theme-aurora', 'luci-app-aurora-config',
-                 'luci-theme-shadcn', 'luci-mod-dashboard']
+                 'luci-theme-shadcn']
     added, visiting = {}, set()
 
     def install(name):
