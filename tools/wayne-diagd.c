@@ -207,9 +207,49 @@ int main(int argc, char **argv)
                 usleep(10000);
                 continue;
             }
-            /* EFAULT/EINVAL here means masks still not ready — modem may
-             * still be booting. Back off and retry; do NOT exit (exiting
-             * would drop the anti-starvation hold). */
+            /* EINVAL here means the driver has no populated mask session for
+             * this fd yet — diag_copy_to_user_msg_mask() returns -EINVAL when
+             * mask_info->update_buf is NULL, i.e. the SWITCH_LOGGING handshake
+             * never took hold (masks not ready when we opened). The masks
+             * arrive once the modem finishes booting, so RE-RUN the handshake
+             * now and keep retrying. Doing only a backoff (the old behavior)
+             * meant the session was never established, every read kept failing
+             * EINVAL, the modem's diag channel backed up, and the watchdog
+             * starved (dog_hb.c:266) at ~67s. Re-handshaking on EINVAL lets
+             * the session latch as soon as the masks come up. */
+            if (errno == EINVAL) {
+                vlog("read EINVAL - mask session not ready, re-running handshake");
+                {
+                    struct {
+                        uint32_t req_mode;
+                        uint32_t peripheral_mask;
+                        uint32_t pd_mask;
+                        uint8_t  mode_param;
+                        uint8_t  diag_id;
+                        uint8_t  pd_val;
+                        uint8_t  reserved;
+                        int32_t  peripheral;
+                        int32_t  device_mask;
+                    } __attribute__((packed)) mode;
+                    memset(&mode, 0, sizeof(mode));
+                    mode.req_mode        = DIAG_MEMORY_DEVICE_MODE;
+                    mode.peripheral_mask = 0x2u;   /* DIAG_CON_MPSS (modem) */
+                    mode.pd_mask         = 0;
+                    mode.peripheral      = -1;
+                    mode.device_mask     = 1u << 0; /* DIAG_PROC_LOCAL */
+                    ioctl(fd, DIAG_IOCTL_SWITCH_LOGGING, &mode);
+                }
+                {
+                    unsigned char cmdreg[16];
+                    memset(cmdreg, 0, sizeof(cmdreg));
+                    cmdreg[0] = DIAG_CMD_IOCTL_SWITCH_LOGGING;
+                    ioctl(fd, DIAG_IOCTL_COMMAND_REG, cmdreg);
+                }
+                usleep(200000);
+                continue;
+            }
+            /* Other errors (EFAULT etc): back off, keep the anti-starvation
+             * hold — do NOT exit (exiting would drop the hold). */
             vlog("read error: %s (errno=%d) — backoff", strerror(errno), errno);
             usleep(200000);
             continue;
