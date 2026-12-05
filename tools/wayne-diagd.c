@@ -134,6 +134,14 @@ int main(int argc, char **argv)
     /* 2a. Which remote device mask? 0 = local MSM (wayne is local). */
     try_ioctl(fd, DIAG_IOCTL_REMOTE_DEV, &remote_dev, "DIAG_IOCTL_REMOTE_DEV");
 
+    /* 2a-b. Clear any STALE md_session left by a previous DIAGD that died
+     *    (e.g. killed by the bootloop). diag_md_session_check() returns
+     *    -EINVAL ("Another MD Session owns a requested peripheral") when the
+     *    modem's md_session is still registered from the dead instance, so the
+     *    SWITCH_LOGGING below can never take the modem. LSM_DEINIT tears down
+     *    this fd's lingering session/masks first so we start clean. */
+    try_ioctl(fd, DIAG_IOCTL_LSM_DEINIT, NULL, "DIAG_IOCTL_LSM_DEINIT");
+
     /* 2b. Switch logging to MEMORY_DEVICE so the driver routes DIAG to the
      *     registered client (us) instead of expecting a USB host. The struct
      *     must match include/linux/diagchar.h's diag_logging_mode_param_t
