@@ -5,14 +5,11 @@
  * --------------
  * The modem's DIAG task starves ("dog_hb: Task starvation: diag" -> ERR_FATAL,
  * ~90 s crash loop) when nothing on the AP holds /dev/diag open and drains it.
- * Stock Android keeps qcrild on it all boot. The earlier `cat /dev/diag`
- * drain worked on the adios-wayne kernel, but the v2 (LKGeek) kernel's
- * diagchar driver rejects a raw read until the message/log masks are set up:
- *   diag: In diag_copy_to_user_msg_mask Unable to send msg masks to user
- *         space clients, err: -22   (EINVAL)
- * A bare `cat` does no ioctl, so the driver has no mask session for the fd and
- * refuses the copy. This daemon performs the DIAG ioctl handshake the way
- * Android's qcrild / MobileInsight's diag_revealer do, then drains forever.
+ * This daemon claims the modem's MD route once per registered open, then
+ * discards its diagnostic stream. Kernel global/session mask buffers are
+ * allocated by the matched driver, not by a command-registration handshake.
+ * LSM_DEINIT is teardown, not an open-time reset. A read EINVAL must close
+ * this client before procd retries; same-fd SWITCH retries are not idempotent.
  *
  * Handshake reference:
  *   MobileInsight diag_revealer.c
@@ -22,9 +19,9 @@
  * SAFETY
  * ------
  * Read-only on the DIAG channel. Never touches EFS / modemst / calibration.
- * If any handshake ioctl fails we log it and keep draining anyway (best
- * effort) — a non-fatal handshake must not stop the anti-starvation drain,
- * because the drain is what keeps the modem alive.
+ * An unsuccessful ownership claim is not a working modem drain. Close and
+ * let procd retry a fresh registered client. No LSM_DEINIT or command
+ * registration is needed to discard diagnostic data.
  *
  * Build (aarch64, in CI or on-device with musl-gcc / OpenWrt SDK):
  *   cc -O2 -o wayne-diagd wayne-diagd.c
@@ -49,9 +46,7 @@
 #include <unistd.h>
 
 /* ---- diagchar.h ioctl numbers (msm kernel, stable across 4.x) ---- */
-#define DIAG_IOCTL_COMMAND_REG       0
 #define DIAG_IOCTL_SWITCH_LOGGING    7
-#define DIAG_IOCTL_LSM_DEINIT        9
 #define DIAG_IOCTL_DCI_REG           23
 #define DIAG_IOCTL_REMOTE_DEV        32
 
@@ -59,9 +54,6 @@
 #define DIAG_USB_MODE                1
 #define DIAG_MEMORY_DEVICE_MODE      2
 #define DIAG_NO_LOGGING_MODE         3
-
-/* DIAG_COMMAND_REG command types (write() framing) */
-#define DIAG_CMD_IOCTL_SWITCH_LOGGING 1
 
 #ifndef DIAG_MD_LOCAL
 #define DIAG_MD_LOCAL 0
@@ -87,29 +79,24 @@ static void logmsg(const char *fmt, ...)
 
 #define vlog(...) do { if (g_verbose) logmsg(__VA_ARGS__); } while (0)
 
-/* Best-effort: try an ioctl, log the outcome, never abort the drain. */
-static void try_ioctl(int fd, unsigned long req, void *arg, const char *name)
+/* Return the ioctl result so a failed ownership claim cannot look ready. */
+static int try_ioctl(int fd, unsigned long req, void *arg, const char *name)
 {
     int ret = ioctl(fd, req, arg);
     if (ret < 0)
-        logmsg("ioctl %s failed: %s (errno=%d) — continuing", name, strerror(errno), errno);
+        logmsg("ioctl %s failed: %s (errno=%d)", name, strerror(errno), errno);
     else
         vlog("ioctl %s ok (ret=%d)", name, ret);
+    return ret;
 }
 
 int main(int argc, char **argv)
 {
     int fd;
-    int remote_dev = 0;
-    /* The driver can deliver a diag mask payload up to MAX_USERSPACE_BUF_SIZ
-     * (100000, drivers/char/diag/diag_masks.c:22) plus a 4-byte data-type
-     * header on a single read. diag_copy_to_user_msg_mask() returns -EINVAL
-     * when (count - sizeof(int)) < update_buf_client_len, so a read buffer
-     * smaller than the pending mask payload makes the drain read fail, the
-     * modem's diag channel backs up, and the modem watchdog starves
-     * (dog_hb.c:266 "Task starvation: diag" -> "Fatal error on the modem").
-     * Size the buffer to cover the worst case so every read succeeds and the
-     * channel actually drains. */
+    uint16_t remote_dev = 0;
+    /* Cover MAX_USERSPACE_BUF_SIZ (100000) plus framing. A short buffer
+     * makes the kernel's mask helper reject a copy; on the matched driver
+     * the outer read can still return a header, so that isn't proof of data. */
     uint8_t buf[100404];
 
     for (int i = 1; i < argc; i++) {
@@ -121,31 +108,24 @@ int main(int argc, char **argv)
     }
 
     /* 1. Open read/write — DIAG handshake ioctls require O_RDWR. */
-    fd = open("/dev/diag", O_RDWR);
+    fd = open("/dev/diag", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         logmsg("open /dev/diag failed: %s (errno=%d)", strerror(errno), errno);
         return 1;
     }
     vlog("opened /dev/diag fd=%d", fd);
 
-    /* 2. Handshake. All best-effort: on some trees these succeed, on others
-     *    they are no-ops. Either way the goal is a persistent drain. */
+    /* 2. Query remote devices, then claim modem DIAG exactly once per open.
+     * The matched kernel creates its own masks during initialization and
+     * session creation; COMMAND_REG does not allocate those masks. */
 
-    /* 2a. Which remote device mask? 0 = local MSM (wayne is local). */
+    /* REMOTE_DEV is an output query, not a local-device selection. */
     try_ioctl(fd, DIAG_IOCTL_REMOTE_DEV, &remote_dev, "DIAG_IOCTL_REMOTE_DEV");
-
-    /* 2a-b. Clear any STALE md_session left by a previous DIAGD that died
-     *    (e.g. killed by the bootloop). diag_md_session_check() returns
-     *    -EINVAL ("Another MD Session owns a requested peripheral") when the
-     *    modem's md_session is still registered from the dead instance, so the
-     *    SWITCH_LOGGING below can never take the modem. LSM_DEINIT tears down
-     *    this fd's lingering session/masks first so we start clean. */
-    try_ioctl(fd, DIAG_IOCTL_LSM_DEINIT, NULL, "DIAG_IOCTL_LSM_DEINIT");
 
     /* 2b. Switch logging to MEMORY_DEVICE so the driver routes DIAG to the
      *     registered client (us) instead of expecting a USB host. The struct
      *     must match include/linux/diagchar.h's diag_logging_mode_param_t
-     *     (__packed, 28 bytes):
+     *     (__packed, 24 bytes):
      *       u32 req_mode; u32 peripheral_mask; u32 pd_mask;
      *       u8  mode_param; u8 diag_id; u8 pd_val; u8 reserved;
      *       int peripheral; int device_mask;
@@ -192,21 +172,17 @@ int main(int argc, char **argv)
         mode.mode_param     = 0;
         mode.peripheral     = -1;         /* unused when pd_mask==0 */
         mode.device_mask    = 1u << 0;    /* DIAG_PROC_LOCAL */
-        try_ioctl(fd, DIAG_IOCTL_SWITCH_LOGGING, &mode, "DIAG_IOCTL_SWITCH_LOGGING");
+        _Static_assert(sizeof(mode) == 24, "DIAG logging ABI");
+        if (try_ioctl(fd, DIAG_IOCTL_SWITCH_LOGGING, &mode,
+                      "DIAG_IOCTL_SWITCH_LOGGING") < 0) {
+            logmsg("modem DIAG claim failed; not claiming that a drain is active");
+            close(fd);
+            return 1;
+        }
     }
 
-    /* 2c. Register a command client so the driver allocates a mask session
-     *     for this fd. This is the step that clears the EINVAL on
-     *     diag_copy_to_user_msg_mask. Payload is a DIAG_COMMAND_REG header;
-     *     exact layout varies, so we send a minimal, driver-tolerated form. */
-    {
-        unsigned char cmdreg[16];
-        memset(cmdreg, 0, sizeof(cmdreg));
-        cmdreg[0] = DIAG_CMD_IOCTL_SWITCH_LOGGING; /* command type */
-        try_ioctl(fd, DIAG_IOCTL_COMMAND_REG, cmdreg, "DIAG_IOCTL_COMMAND_REG");
-    }
-
-    /* 3. Drain forever. procd restarts us if we ever exit. */
+    /* 3. Drain after the claim succeeded. A read error is not proof that
+     * modem data has flowed; runtime verification must count real payloads. */
     logmsg("draining /dev/diag");
     for (;;) {
         ssize_t n = read(fd, buf, sizeof(buf));
@@ -215,46 +191,13 @@ int main(int argc, char **argv)
                 usleep(10000);
                 continue;
             }
-            /* EINVAL here means the driver has no populated mask session for
-             * this fd yet — diag_copy_to_user_msg_mask() returns -EINVAL when
-             * mask_info->update_buf is NULL, i.e. the SWITCH_LOGGING handshake
-             * never took hold (masks not ready when we opened). The masks
-             * arrive once the modem finishes booting, so RE-RUN the handshake
-             * now and keep retrying. Doing only a backoff (the old behavior)
-             * meant the session was never established, every read kept failing
-             * EINVAL, the modem's diag channel backed up, and the watchdog
-             * starved (dog_hb.c:266) at ~67s. Re-handshaking on EINVAL lets
-             * the session latch as soon as the masks come up. */
+            /* EINVAL is not a unique mask-readiness signal. The client
+             * may have been removed. Never repeat SWITCH_LOGGING on the
+             * same fd: the vendor same-owner path can unmap its route. */
             if (errno == EINVAL) {
-                vlog("read EINVAL - mask session not ready, re-running handshake");
-                {
-                    struct {
-                        uint32_t req_mode;
-                        uint32_t peripheral_mask;
-                        uint32_t pd_mask;
-                        uint8_t  mode_param;
-                        uint8_t  diag_id;
-                        uint8_t  pd_val;
-                        uint8_t  reserved;
-                        int32_t  peripheral;
-                        int32_t  device_mask;
-                    } __attribute__((packed)) mode;
-                    memset(&mode, 0, sizeof(mode));
-                    mode.req_mode        = DIAG_MEMORY_DEVICE_MODE;
-                    mode.peripheral_mask = 0x2u;   /* DIAG_CON_MPSS (modem) */
-                    mode.pd_mask         = 0;
-                    mode.peripheral      = -1;
-                    mode.device_mask     = 1u << 0; /* DIAG_PROC_LOCAL */
-                    ioctl(fd, DIAG_IOCTL_SWITCH_LOGGING, &mode);
-                }
-                {
-                    unsigned char cmdreg[16];
-                    memset(cmdreg, 0, sizeof(cmdreg));
-                    cmdreg[0] = DIAG_CMD_IOCTL_SWITCH_LOGGING;
-                    ioctl(fd, DIAG_IOCTL_COMMAND_REG, cmdreg);
-                }
-                usleep(200000);
-                continue;
+                logmsg("read EINVAL: closing client; procd must reopen before another claim");
+                close(fd);
+                return 1;
             }
             /* Other errors (EFAULT etc): back off, keep the anti-starvation
              * hold — do NOT exit (exiting would drop the hold). */
