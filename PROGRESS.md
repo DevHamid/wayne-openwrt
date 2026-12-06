@@ -17,6 +17,7 @@ The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi rou
 | Concurrent 2.4 GHz + 5 GHz Wi-Fi | **Not supported.** The project intentionally keeps the AP to one band at a time. |
 | Wi-Fi after a clean recovery flash | **Verified on-device (6 Dec, v0.14.10).** Clean sideload of v0.14.10 brought up `wlan0` AP (`ImmortalWrt`, hostapd ENABLED) automatically — zero manual steps. The three overlay fixes (`ifname=wlan0`, pinned AP MAC, no-ujail wpad) are baked in (commit `2238456`). |
 | Final, ready-to-use release | **Reached (6 Dec).** v0.14.10 delivers the pocket modem from a clean flash: bootloop dead, LTE data flows, Wi-Fi AP auto-up, DHCP serves leases — all verified on-device. Release: `v0.14.10`. |
+| Vendor firmware package | **Published as a separate, optional download.** The vendor/RF firmware update (`vendorUP.zip`, ~286 MB — modem, BT, DSP, xbl/abl, tz/keymaster, splash, vendor partition) ships alongside every `v*` release as its own asset, kept **out of** the flashable ROM so the ROM zip stays small. Flash it manually via recovery only when you specifically need a vendor refresh; the OpenWrt build never bundles it. Baseline: `vendor-firmware` release. |
 
 ## The important distinction: running system vs. clean flash
 
