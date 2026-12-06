@@ -87,7 +87,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/test-2410.py -v
+          bash scripts/build-wlfw.sh "$GITHUB_WORKSPACE/build/wlfw-out"
+          test -x "$GITHUB_WORKSPACE/build/wlfw-out/wayne-wlfw"
           python3 scripts/assemble-2410.py --source main-artifact --out build/openwrt --source-run "$SOURCE_RUN"
+          test -x build/openwrt/usr/lib/wayne/wayne-wlfw
           python3 scripts/install-ujail-ipk.py "$(find built-packages -name 'procd-ujail_*.ipk' -print -quit)" build/openwrt
           readelf -h build/openwrt/sbin/ujail | grep 'Machine:.*AArch64'
           cp build/openwrt/etc/wayne-build.json build/BUILD-INFO.json

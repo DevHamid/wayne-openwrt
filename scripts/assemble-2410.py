@@ -622,6 +622,19 @@ def validate_console(data):
         raise ValueError('ttyGS0 login record malformed: require one LF-terminated executable path')
 
 
+def require_wlfw_helper(repo):
+    """Reject missing/wrong-host WLFW artifacts before creating an output tree."""
+    helper = repo / 'build/wlfw-out/wayne-wlfw'
+    hint = 'Run bash scripts/build-wlfw.sh build/wlfw-out before assembly'
+    if not helper.is_file() or not os.access(helper, os.X_OK):
+        raise ValueError(f'WLFW helper missing or not executable: {helper}. {hint}')
+    header = helper.read_bytes()[:20]
+    if (len(header) < 20 or header[:6] != b'\x7fELF\x02\x01'
+            or struct.unpack_from('<H', header, 18)[0] != 183):
+        raise ValueError(f'WLFW helper must be a little-endian ELF64 aarch64 binary. {hint}')
+    return helper
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', type=Path, required=True)
@@ -629,6 +642,7 @@ def main():
     parser.add_argument('--source-run', required=True)
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
+    require_wlfw_helper(repo)
     root = args.out.resolve()
     root.mkdir(parents=True, exist_ok=False)
     original = next(args.source.rglob('openwrt-initramfs.cpio.gz'))
@@ -752,8 +766,7 @@ def main():
         ('overlay-openwrt/usr/lib/wayne/wlan-load.sh', 'usr/lib/wayne/wlan-load.sh'),
         # The WLFW userspace phase is built from the same source tree as the ROM.
         # Do not silently assemble a ROM with only the kernel-side ICNSS client.
-        *([('build/wlfw-out/wayne-wlfw', 'usr/lib/wayne/wayne-wlfw')]
-          if (repo / 'build/wlfw-out/wayne-wlfw').exists() else []),
+        ('build/wlfw-out/wayne-wlfw', 'usr/lib/wayne/wayne-wlfw'),
         ('scripts/wifi-diag.sh', 'root/wifi-diag.sh'),
     ]:
         # trailing optional `False` => non-executable (0644); default is 0755.
