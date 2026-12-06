@@ -6,6 +6,32 @@ where each release also carries the built boot images as downloadable assets.
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## v0.14.9
+
+**2026-12-06** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/nightly...v0.14.9)
+
+### 🩹 Fixes
+
+- 🏷️ **diagd:** re-run DIAG mask handshake on EINVAL read ([`0507d5f`](https://github.com/DevHamid/wayne-openwrt/commit/0507d5fc5bc00c3d901ab055a5dd71e8519561d0))
+- 📶 **wlan:** require WLFW helper in every 24.10 assembly path ([`1b5921c`](https://github.com/DevHamid/wayne-openwrt/commit/1b5921ca7d2610fb95630f094e4ea023e7fe7531))
+- 🏷️ **diagd:** apply session-lifecycle patch — one claim per open, exit on failure, drop malformed ioctls ([`1c39aab`](https://github.com/DevHamid/wayne-openwrt/commit/1c39aabfb68b47513f531bdbd3493f3af7803d7d))
+- 📶 **wifi:** include late-AP DHCP fallback in dnsmasq ([`1eec140`](https://github.com/DevHamid/wayne-openwrt/commit/1eec140c23c403f7910b8af256809103c0289ea2))
+- 📡 **modem:** verify parentless IPA-v2 driver before MM pairing ([`87fda84`](https://github.com/DevHamid/wayne-openwrt/commit/87fda84ae76ac2e63e3a3f348274fe455c5d8b55))
+- 🏷️ **wlfw:** treat matched Wayne final-BDF MALFORMED_MSG as non-fatal ([`d1e3881`](https://github.com/DevHamid/wayne-openwrt/commit/d1e3881c7323477653edd7fd35508c14ef478646))
+
+### 📖 Documentation
+
+- 🏷️ **progress:** 2026-12-06 — bootloop (DIAGD lifecycle) + fresh-flash Wi-Fi (DHCP confdir) root-caused and built ([`4bcb28e`](https://github.com/DevHamid/wayne-openwrt/commit/4bcb28e21fe696150f8082de825db434a0e27d4c))
+- 🏷️ **progress:** 6 Dec — LTE data + Wi-Fi AP verified on-device; core milestone reached; hardened split-ROM built (47634456281) ([`ec91e90`](https://github.com/DevHamid/wayne-openwrt/commit/ec91e90da2502b5614dcfb93322a92dd9d7aa74a))
+
+### 📦 Build
+
+- 🏷️ **diag:** LSM_DEINIT at open + document DIAG starvation root cause ([`7d91cc9`](https://github.com/DevHamid/wayne-openwrt/commit/7d91cc9cc90aeada7952104e299a027812d43880))
+
+### ❤️ Contributors
+
+- Ahmad Syarwan Hamid
+
 ## v0.14.5
 
 **2026-12-01** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.14.4...v0.14.5)
