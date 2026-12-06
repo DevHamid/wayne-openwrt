@@ -1,6 +1,6 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 4 December 2026**
+**Plain-English status · 6 December 2026**
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
@@ -25,6 +25,15 @@ An already-upgraded phone has demonstrated both radios together after reboot: LT
 A separate clean-install test exposed a gap that the upgrade test did not: the wireless PHY never appears after a fresh flash. Without the PHY, the AP and bridge cannot serve Wi-Fi clients. The suspected cause is that the image used a kernel without the QRTR service registry needed for the WLAN firmware handshake. The fix is being built from the registry-bearing `debug/wayne-wlan-sfr-v2` kernel branch; build **47427041192** is in progress. It must still finish, be checked for the expected registry, and pass a fresh recovery-flash test before this gate is closed.
 
 Two modem-stability issues were also fixed in source during this work: a kernel deadlock in the IPA modem-restart notifier, and a short read in the DIAG drain that could let the modem watchdog starve. The in-flight image and phone still need verification; source changes alone are not proof of a stable flashed device.
+
+## 6 December 2026 — bootloop and fresh-flash Wi-Fi root-caused
+
+Two long-standing blockers were traced to their roots and fixed in source; a ROM carrying both is built and awaiting on-device verification.
+
+- **Bootloop (modem diag starvation).** Root cause is *not* persistent modem state (NV/EFS) — it is two bugs in the userspace `wayne-diagd` daemon. It tore down its own freshly-registered DIAG client (`LSM_DEINIT` at open), and retrying an already-owned `SWITCH_LOGGING` silently unmapped the owner. A fixed daemon (one claim per open, exit-on-failure so the service supervisor reopens clean) shipped in commit `1c39aab`. The modem stays gated off until on-device ownership is proven, so this is a restoration candidate, not yet a verified LTE result.
+- **Fresh-flash Wi-Fi: no IP on either band.** Root cause is a DHCP packaging defect: the bridge hotplug hook wrote its fallback address pool to a directory dnsmasq was never told to read, so no pool was served on any band. Fix (commit `1eec140`) points dnsmasq at that directory, keeps SSID `ImmortalWrt`, and sets the WPA2 key to `test1234`. Verified with 71 offline tests; a real client lease is still an open hardware gate.
+
+A split-ROM carrying both fixes built successfully (run `47621018013`, artifact `wayne-openwrt-2410-rom`). Both are source-level fixes with offline verification; neither has yet been confirmed on the phone.
 
 ## What the router path actually does
 
