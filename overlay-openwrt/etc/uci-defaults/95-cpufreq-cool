@@ -1,0 +1,14 @@
+#!/bin/sh
+# Pocket-modem thermal tuning: scale CPUs down when idle instead of running hot.
+# The Qualcomm 'reflex' governor pins little cores at max even at idle load,
+# wasting heat for a mostly-idle router workload. schedutil scales to demand.
+# Big cluster is capped: 2.2GHz is overkill for LTE routing and runs hot.
+for policy in /sys/devices/system/cpu/cpu[0-7]/cpufreq; do
+  [ -d "$policy" ] || continue
+  echo schedutil > "$policy/scaling_governor" 2>/dev/null
+done
+# Cap the big cluster (cpu4-7) for lower heat; little cluster keeps its range.
+for cpu in 4 5 6 7; do
+  echo 1612800 > /sys/devices/system/cpu/cpu${cpu}/cpufreq/scaling_max_freq 2>/dev/null
+done
+exit 0
