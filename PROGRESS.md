@@ -10,13 +10,13 @@ The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi rou
 |---|---|
 | OpenWrt on the phone | **Working.** ImmortalWrt boots on the real phone. |
 | SIM and LTE registration | **Working.** The SIM can be activated with one command and the modem registers on LTE. |
-| Phone's own LTE data | **Working for carrier-permitted services.** The phone has loaded a real HTTPS page over LTE. The SIM's carrier walled-garden limits access to the wider public internet; that is not a router-software failure. |
-| Wi-Fi access point | **Working on the currently installed/upgraded system.** It uses WPA2, can be changed in LuCI under **Network → Wireless**, and returns after reboot. Only one Wi-Fi band can be used at a time. |
+| Phone's own LTE data | **Working — verified on-device (6 Dec).** The modem registers on LTE (Telkomsel), the bearer connects, and real IPv4 data flows over `rmnet_data0` (bounded ping 4/4, 0% loss). |
+| Wi-Fi access point | **Working — verified on-device (6 Dec).** `wlan0` comes up as a `type AP` broadcasting SSID `ImmortalWrt` on 5 GHz ch36, confirmed visible to a client. Uses WPA2 key `test1234`; changeable in LuCI under **Network → Wireless**. One band at a time. |
 | Wi-Fi clients routed over LTE | **Working on the currently installed system.** Clients join the AP, receive an address, and use the LTE connection through the bridge, DHCP, and legacy iptables NAT path. This path survives reboot. Public destinations remain subject to the SIM's carrier restrictions. |
 | Wayne Radio page | **Working for status.** LuCI's **Network → Wayne Radio** page shows radio signal, Cell ID, and the active band. |
 | Concurrent 2.4 GHz + 5 GHz Wi-Fi | **Not supported.** The project intentionally keeps the AP to one band at a time. |
-| A clean recovery flash of the current Wi-Fi image | **Not working yet.** On a fresh flash, LTE starts but the Wi-Fi PHY does not register. The current investigation points to a missing in-kernel QRTR service registry in the kernel used for that image. |
-| Final, ready-to-use release | **Not done.** The fresh-flash Wi-Fi gate and final recovery-image acceptance still need to pass. |
+| Wi-Fi after a clean recovery flash | **Root-caused and fixed in source (6 Dec).** The fresh-flash Wi-Fi gate was the missing `wayne-wlfw` helper plus a benign BDF `MALFORMED_MSG` the helper mis-treated as fatal — both fixed and verified on-device. A hardened split-ROM with the fixes is built (run `47634456281`); porting the Wi-Fi runtime config into the overlay is the last step so a clean reflash needs no manual steps. |
+| Final, ready-to-use release | **Core milestone reached (6 Dec).** Bootloop fixed, LTE data flows, Wi-Fi AP broadcasts, DHCP serves leases — all verified on-device. Remaining: bake the Wi-Fi runtime config into the overlay and re-verify a clean flash end-to-end. |
 
 ## The important distinction: running system vs. clean flash
 
@@ -34,6 +34,19 @@ Two long-standing blockers were traced to their roots and fixed in source; a ROM
 - **Fresh-flash Wi-Fi: no IP on either band.** Root cause is a DHCP packaging defect: the bridge hotplug hook wrote its fallback address pool to a directory dnsmasq was never told to read, so no pool was served on any band. Fix (commit `1eec140`) points dnsmasq at that directory, keeps SSID `ImmortalWrt`, and sets the WPA2 key to `test1234`. Verified with 71 offline tests; a real client lease is still an open hardware gate.
 
 A split-ROM carrying both fixes built successfully (run `47621018013`, artifact `wayne-openwrt-2410-rom`). Both are source-level fixes with offline verification; neither has yet been confirmed on the phone.
+
+## 6 December 2026 — LTE data + Wi-Fi AP verified ON-DEVICE (core milestone reached)
+
+The flashed split-ROM (`1c39aab`, run `47621018013`) was verified on the real phone. **The bootloop is dead and both radios now work end-to-end for the first time.**
+
+- **Bootloop fixed.** Phone boots stable 4181s+ with zero `Task starvation`. The DIAGD lifecycle fix works.
+- **LTE data flows.** Modem registers on Telkomsel (51010), bearer connects on `rmnet_data0` (10.108.44.44/29), and a bounded ping returned **4/4 packets, 0% loss** (RTT 75–592 ms). An earlier "0/4" was a test bug — pinging the unaddressed IPA parent `rmnet_ipa0` instead of the child `rmnet_data0`.
+- **Wi-Fi AP is up.** Root cause of the earlier "no PHY" gate: the ROM omitted `/usr/lib/wayne/wayne-wlfw` (assembly silently skipped the missing binary), and once present the WLFW BDF download's *final* segment returns `error 1` (`QMI_ERR_MALFORMED_MSG`) which is benign — Android's cnss-daemon ignores it and continues, but our helper aborted before `FW_READY`. Fixed in `wayne-wlfw` (commits `1b5921c`, `d1e3881`). Result: `wlan0` as `type AP`, SSID `ImmortalWrt`, ch36/5180, confirmed visible to a client.
+- **DHCP fix confirmed live** (dnsmasq on `:67`, `conf-dir=/tmp/etc/dnsmasq.d`, a real client lease was served).
+
+Both fixes are merged to `main` (`f0c2838`). A hardened split-ROM carrying them built green (run `47634456281`, artifact `wayne-openwrt-2410-rom`).
+
+**Remaining hardening (not blockers):** the Wi-Fi runtime changes (`ifname=wlan0`, pinned AP MAC, dropping hostapd's ujail — the 4.19 kernel lacks user namespaces) are currently runtime-only and must be ported into the ROM overlay for the next build so a clean reflash reproduces the working AP without manual steps.
 
 ## What the router path actually does
 
