@@ -1,5 +1,7 @@
 # Wayne bootloop: modem DIAG starvation — root-cause dive (2026-12-05)
 
+> Follow-up (2026-12-06): read [the ownership/lifecycle audit](bootloop-diag-ownership-20261206.md) before acting on the ownership hypotheses below. The MD owner map is AP RAM reset at driver init, not NV/EFS; LSM_DEINIT-at-open schedules removal of the new client, and same-fd SWITCH retries are not idempotent. The historical conflicting PID still requires capture.
+
 ## Symptom
 Phone bootloops at a deterministic **~67–87 s** after boot:
 ```

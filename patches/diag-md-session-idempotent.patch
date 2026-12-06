@@ -1,0 +1,16 @@
+--- a/drivers/char/diag/diagchar_core.c
++++ b/drivers/char/diag/diagchar_core.c
+@@ -1682,6 +1682,13 @@
+ 
+ 		if (session_info && driver->md_session_mode[proc] !=
+ 							DIAG_MD_NONE) {
++			/* Same-owner retries must not remove their own route. */
++			if ((session_info->peripheral_mask[proc] &
++			     param->peripheral_mask) == param->peripheral_mask) {
++				*change_mode = 1;
++				mutex_unlock(&driver->md_session_lock);
++				return 0;
++			}
+ 			if ((session_info->peripheral_mask[proc] & change_mask)
+ 							!= change_mask) {
+ 				DIAG_LOG(DIAG_DEBUG_USERSPACE,

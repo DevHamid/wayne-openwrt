@@ -1,0 +1,68 @@
+--- a/drivers/char/diag/diagchar_core.c
++++ b/drivers/char/diag/diagchar_core.c
+@@ -1322,6 +1322,30 @@
+ 	}
+ }
+ 
++/* Diagnostic patch only: callers hold md_session_lock. No owner is stolen. */
++static void wayne_diag_md_audit_locked(const char *site, int proc,
++				     uint32_t requested)
++{
++	int i, j, registered;
++	struct diag_md_session_t *s;
++
++	pr_info("wayne_diag_md: site=%s caller=%d comm=%s proc=%d request=%#x mdmask=%#x mdmode=%d\n",
++		site, current->tgid, current->comm, proc, requested,
++		driver->md_session_mask[proc], driver->md_session_mode[proc]);
++	for (i = 0; i < NUM_MD_SESSIONS; i++) {
++		s = driver->md_session_map[proc][i];
++		if (!s)
++			continue;
++		registered = 0;
++		for (j = 0; j < driver->num_clients; j++)
++			if (driver->client_map[j].pid == s->pid)
++				registered = 1;
++		pr_info("wayne_diag_md: site=%s proc=%d slot=%d owner=%d owned=%#x registered=%d\n",
++			site, proc, i, s->pid, s->peripheral_mask[proc],
++			registered);
++	}
++}
++
+ int diag_md_session_create(int mode, int peripheral_mask, int proc)
+ {
+ 	int i;
+@@ -1338,6 +1362,7 @@
+ 		return -EINVAL;
+ 
+ 	mutex_lock(&driver->md_session_lock);
++	wayne_diag_md_audit_locked("create-enter", proc, peripheral_mask);
+ 	new_session = diag_md_session_get_pid(current->tgid);
+ 	if (!new_session) {
+ 		new_session = kzalloc(sizeof(struct diag_md_session_t),
+@@ -1408,6 +1433,7 @@
+ 		0);
+ 
+ 	driver->md_session_mode[proc] = DIAG_MD_PERIPHERAL;
++	wayne_diag_md_audit_locked("created", proc, peripheral_mask);
+ 	mutex_unlock(&driver->md_session_lock);
+ 	DIAG_LOG(DIAG_DEBUG_USERSPACE,
+ 		 "created session in peripheral mode\n");
+@@ -1676,6 +1702,7 @@
+ 		 * owned by this md session
+ 		 */
+ 		mutex_lock(&driver->md_session_lock);
++		wayne_diag_md_audit_locked("md-request", proc, param->peripheral_mask);
+ 		change_mask = driver->md_session_mask[proc] &
+ 				param->peripheral_mask;
+ 		session_info = diag_md_session_get_pid(current->tgid);
+@@ -2755,6 +2782,10 @@
+ 			return -EFAULT;
+ 		diag_switch_logging_clear_mask(&mode_param, current->tgid);
+ 		mutex_lock(&driver->diagchar_mutex);
++		pr_info("wayne_diag_md: ioctl caller=%d comm=%s attached=%d reqmode=%u usermask=%#x device=%#x bytes=%zu\n",
++			current->tgid, current->comm, !!filp->private_data,
++			mode_param.req_mode, mode_param.peripheral_mask,
++			mode_param.device_mask, sizeof(mode_param));
+ 		result = diag_switch_logging(&mode_param);
+ 		mutex_unlock(&driver->diagchar_mutex);
+ 		break;
