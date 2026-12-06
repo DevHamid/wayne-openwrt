@@ -1,4 +1,14 @@
 #!/bin/sh
-# Compatibility entrypoint: LAN bridge, DHCP and firewall now ship as configs.
-# Do not recreate the retired 192.168.2.0/24 wlan network on first boot.
+# qcacld creates wlan0; keep the stock AP on the existing br-lan port.
+# Do not recreate the retired wlan network or overwrite custom AP names.
+[ "$(uci -q get wireless.default_radio0)" = wifi-iface ] || exit 0
+[ "$(uci -q get wireless.default_radio0.device)" = radio0 ] || exit 0
+case "$(uci -q get wireless.default_radio0.ifname)" in
+	''|phy0-ap0)
+		uci set wireless.default_radio0.ifname=wlan0 || exit 1
+		uci commit wireless || exit 1
+		;;
+esac
+# The PHY/netdev may not exist during uci-defaults. wlan-load.sh pins macaddr
+# from wlan0 once ICNSS is ready, before netifd's first successful AP reload.
 exit 0

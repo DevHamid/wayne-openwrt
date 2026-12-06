@@ -52,13 +52,16 @@ def check(image_path, source_kernel, expected_ujail=None, max_mib=32):
     for token in (b"option path 'platform/soc/18800000.qcom,icnss'", b"option band '5g'",
                   b"option channel '36'", b"option htmode 'VHT80'"):
         assert token in wrt, f'Wayne 5 GHz PHY inventory absent: {token!r}'
-    # The AP must NOT ship open: psk2 + bound to the bridged lan as phy0-ap0.
+    # The AP must NOT ship open: psk2 + bound to the bridged lan as wlan0.
     assert b"option disabled '0'" in wrt, 'Router AP is disabled; fresh flash has no client internet'
     assert b"option encryption 'psk2'" in wrt, 'AP must be WPA2, never open'
     assert b"option key '" in wrt, 'AP has no WPA key'
-    assert b"option ifname 'phy0-ap0'" in wrt, 'AP is not the br-lan bridge port'
+    assert b"option ifname 'wlan0'" in wrt, 'AP is not the br-lan bridge port'
     assert b"option network 'lan'" in wrt, 'AP is not bound to the lan network'
     assert files['etc/uci-defaults/92-wifi-network'][0] & 0o111, 'AP network defaults not executable'
+    repo = Path(__file__).resolve().parents[1]
+    for path in ('etc/init.d/wpad', 'usr/lib/wayne/wlan-load.sh'):
+        assert files[path][1] == (repo / 'overlay-openwrt' / path).read_bytes(), f'AP override not shipped: {path}'
     tab = files['etc/inittab'][1]
     assembly.validate_console(tab)
     assert files['usr/libexec/login.sh'][0] & 0o111, 'Login script is not executable'

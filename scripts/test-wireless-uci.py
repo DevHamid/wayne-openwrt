@@ -32,6 +32,41 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(defaults.read_bytes(), DEFAULTS.read_bytes())
             self.assertEqual(config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(defaults.stat().st_mode & 0o777, 0o755)
+            wpad = root / 'etc/init.d/wpad'
+            self.assertTrue(wpad.is_file(), 'Wayne no-jail service must override the package init')
+            self.assertEqual(wpad.read_bytes(), (BASE / 'overlay-openwrt/etc/init.d/wpad').read_bytes())
+            self.assertEqual(wpad.stat().st_mode & 0o777, 0o755)
+
+    def test_wpad_boot_and_start_register_unjailed_daemons(self):
+        service = BASE / 'overlay-openwrt/etc/init.d/wpad'
+        self.assertTrue(service.exists(), 'Persistent no-jail wpad service is missing')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ('hostapd', 'wpa_supplicant'):
+                binary = root / name
+                binary.touch()
+                binary.chmod(0o755)
+            source = service.read_text().replace('/usr/sbin/', str(root) + '/')
+            for action in ('boot', 'start', 'start'):
+                harness = '''start() { [ "$USE_PROCD" = 1 ] && start_service; }
+boot() { start; }
+mkdir() { :; }
+chown() { :; }
+procd_open_instance() { echo "instance $*"; }
+procd_set_param() { echo "param $*"; }
+procd_add_jail() { echo JAIL_REQUESTED; }
+procd_close_instance() { echo close; }
+'''
+                result = subprocess.run(['sh', '-c', harness + source + '\n' + action],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('instance hostapd', result.stdout)
+                self.assertIn('instance supplicant', result.stdout)
+                self.assertIn(f'param command {root}/hostapd -s -g /var/run/hostapd/global', result.stdout)
+                self.assertEqual(result.stdout.count('param respawn 3600 1 0'), 2)
+                for forbidden in ('JAIL_REQUESTED', 'param user ', 'param group ',
+                                  'param capabilities ', 'param no_new_privs '):
+                    self.assertNotIn(forbidden, result.stdout)
 
     def test_scripts_parse_as_posix_shell(self):
         for script in (DEFAULTS, BASE / 'overlay-openwrt/usr/lib/wayne/wlan-load.sh'):
@@ -77,7 +112,7 @@ class NativeUciTests(unittest.TestCase):
     def test_native_inventory_matches_secured_enabled_5ghz_lan_ap(self):
         expected = {'radio0.type': 'mac80211', 'radio0.band': '5g', 'radio0.channel': '36',
                     'radio0.htmode': 'VHT80', 'radio0.disabled': '0',
-                    'default_radio0.device': 'radio0', 'default_radio0.ifname': 'phy0-ap0',
+                    'default_radio0.device': 'radio0', 'default_radio0.ifname': 'wlan0',
                     'default_radio0.mode': 'ap', 'default_radio0.network': 'lan',
                     'default_radio0.ssid': 'ImmortalWrt', 'default_radio0.encryption': 'psk2',
                     'default_radio0.key': 'test1234'}
@@ -86,6 +121,70 @@ class NativeUciTests(unittest.TestCase):
         self.assertEqual(self.uci('get', 'wireless.radio0.path'),
                          'platform/soc/18800000.qcom,icnss')
         self.assertNotIn('.macaddr=', self.uci('show', 'wireless'))
+
+    def run_loader_with_mac(self, mac):
+        phy = self.root / 'sys/phy'
+        phy.mkdir(exist_ok=True, parents=True)
+        (phy / 'phy0').mkdir(exist_ok=True)
+        address = self.root / 'sys/address'
+        address.write_text(mac + '\n')
+        log = self.root / 'loader.log'
+        reload_mac = self.root / 'reload-mac'
+        source = (BASE / 'overlay-openwrt/usr/lib/wayne/wlan-load.sh').read_text()
+        source = source.replace('/sys/class/ieee80211', str(phy))
+        source = source.replace('/sys/class/net/wlan0/address', str(address))
+        source = source.replace('/root/wlan-load.log', str(log))
+        harness = '''uci() { "$UCI_BIN" -c "$TEST_CONFIG" -t "$TEST_STATE" "$@"; }
+sleep() { :; }
+wifi() { [ "$1" != reload ] || uci get wireless.default_radio0.macaddr > "$RELOAD_MAC"; }
+'''
+        result = subprocess.run(['sh', '-c', harness + source], capture_output=True,
+                                text=True, timeout=5, env=dict(os.environ,
+            UCI_BIN=self.binary, TEST_CONFIG=str(self.config), TEST_STATE=str(self.state),
+            RELOAD_MAC=str(reload_mac)))
+        return result, log.read_text(), reload_mac
+
+    def test_late_phy_pins_real_mac_before_ap_reload_and_keeps_it(self):
+        result, log, reload_mac = self.run_loader_with_mac('08:f3:95:98:bd:6c')
+        self.assertEqual(result.returncode, 0, log)
+        self.assertEqual(reload_mac.read_text().strip(), '08:f3:95:98:bd:6c')
+        self.assertEqual(self.uci('get', 'wireless.default_radio0.macaddr'), '08:f3:95:98:bd:6c')
+        self.assertEqual(self.uci('changes'), '')
+        before = self.snapshot()
+        result, log, reload_mac = self.run_loader_with_mac('08:f3:95:98:bd:6c')
+        self.assertEqual(result.returncode, 0, log)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_bad_interface_mac_never_becomes_a_persistent_bssid(self):
+        for mac in ('00:00:00:00:00:00', 'ff:ff:ff:ff:ff:ff', 'not-a-mac'):
+            with self.subTest(mac=mac):
+                before = self.snapshot()
+                result, log, reload_mac = self.run_loader_with_mac(mac)
+                self.assertNotEqual(result.returncode, 0, log)
+                self.assertFalse(reload_mac.exists())
+                self.assertEqual(self.snapshot(), before)
+
+    def test_custom_ap_mac_is_preserved(self):
+        self.uci('set', 'wireless.default_radio0.macaddr=02:11:22:33:44:55')
+        self.uci('commit', 'wireless')
+        result, log, reload_mac = self.run_loader_with_mac('08:f3:95:98:bd:6c')
+        self.assertEqual(result.returncode, 0, log)
+        self.assertEqual(reload_mac.read_text().strip(), '02:11:22:33:44:55')
+        self.assertEqual(self.uci('changes'), '')
+
+    def test_defaults_migrate_only_the_stock_ap_interface(self):
+        self.uci('set', 'wireless.default_radio0.ifname=phy0-ap0')
+        self.uci('commit', 'wireless')
+        result = self.defaults('92-wifi-network')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.uci('get', 'wireless.default_radio0.ifname'), 'wlan0')
+        self.assertEqual(self.uci('changes'), '')
+        self.uci('set', 'wireless.default_radio0.ifname=custom0')
+        self.uci('commit', 'wireless')
+        before = self.snapshot()
+        result = self.defaults('92-wifi-network')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.snapshot(), before)
 
     def test_first_boot_preserves_bridge_lan_dhcp_and_both_zone_members(self):
         before = self.snapshot()

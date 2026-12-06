@@ -56,8 +56,36 @@ modload() {
 wifi_devices() {
     uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'
 }
+pin_ap_mac() {
+    local mac i=0
+    # qcacld already owns wlan0. Avoid netifd inventing a different BSSID;
+    # capture the real netdev address only once and preserve user-set pins.
+    [ "$(uci -q get wireless.default_radio0.device)" = radio0 ] || return 0
+    [ "$(uci -q get wireless.default_radio0.mode)" = ap ] || return 0
+    [ "$(uci -q get wireless.default_radio0.ifname)" = wlan0 ] || return 0
+    [ -z "$(uci -q get wireless.default_radio0.macaddr)" ] || return 0
+    while [ "$i" -lt 10 ]; do
+        mac=$(cat /sys/class/net/wlan0/address 2>/dev/null)
+        if printf '%s\n' "$mac" | grep -Eq '^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$'; then
+            case "$mac" in
+                00:00:00:00:00:00) ;;
+                ?[02468aAcCeE]:*)
+                    uci -q set "wireless.default_radio0.macaddr=$mac" || return 1
+                    uci -q commit wireless || return 1
+                    say "pinned stock AP BSSID to wlan0 address $mac"
+                    return 0
+                    ;;
+            esac
+        fi
+        sleep 1
+        i=$((i+1))
+    done
+    say 'stock AP MAC unavailable/invalid; refusing an invented BSSID'
+    return 1
+}
 configure_wireless() {
     local before after radio added=0
+    pin_ap_mac || return 1
     # Use the installed detector's PHY paths/capabilities, not a fabricated
     # radio0. LuCI's native Wireless menu requires a wifi-device UCI section.
     before=" $(wifi_devices | tr '\n' ' ') "

@@ -138,6 +138,7 @@ jobs:
           python3 scripts/test-2410.py -v
           python3 scripts/test-router.py -v
           python3 scripts/test-wifi-dhcp.py -v
+          python3 scripts/test-wifi.py -v
           python3 scripts/test-wireless-uci.py -v
           python3 scripts/test-wlfw-package.py -v
           python3 scripts/test-wlfw-protocol.py -v

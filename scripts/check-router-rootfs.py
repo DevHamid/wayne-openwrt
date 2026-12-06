@@ -68,7 +68,7 @@ def check(root):
                                   'leasetime': '12h'},
         ('wireless', 'wifi-device', 'radio0'): {'type': 'mac80211', 'band': '5g', 'channel': '36',
                                               'htmode': 'VHT80', 'disabled': '0'},
-        ('wireless', 'wifi-iface', 'default_radio0'): {'device': 'radio0', 'ifname': 'phy0-ap0',
+        ('wireless', 'wifi-iface', 'default_radio0'): {'device': 'radio0', 'ifname': 'wlan0',
             'network': 'lan', 'mode': 'ap', 'ssid': 'ImmortalWrt', 'encryption': 'psk2',
             'key': 'test1234'},
         ('firewall', 'zone', 'lan'): {'name': 'lan', 'input': 'ACCEPT', 'output': 'ACCEPT',
@@ -143,10 +143,14 @@ def check(root):
         assert os.access(root / 'etc/init.d' / target, os.X_OK), target
     for path in ('usr/sbin/legacy-lte-nat', 'etc/init.d/legacy-lte-nat',
                  'etc/hotplug.d/iface/95-legacy-lte-nat', 'etc/hotplug.d/net/20-br-lan-attach', 'etc/uci-defaults/90-usb0-lan',
-                 'etc/uci-defaults/92-wifi-network'):
+                 'etc/uci-defaults/92-wifi-network', 'etc/init.d/wpad',
+                 'usr/lib/wayne/wlan-load.sh'):
         script = root / path
         assert os.access(script, os.X_OK), path
         subprocess.run(['sh', '-n', str(script)], check=True)
+    for path in ('etc/init.d/wpad', 'usr/lib/wayne/wlan-load.sh'):
+        expected_source = Path(__file__).resolve().parents[1] / 'overlay-openwrt' / path
+        assert (root / path).read_bytes() == expected_source.read_bytes(), f'AP override not shipped: {path}'
     applier = (root / 'usr/sbin/legacy-lte-nat').read_text()
     for token in ('iptables-legacy', '/proc/sys/net/ipv4/ip_forward', 'MASQUERADE',
                   'RELATED,ESTABLISHED', '-I FORWARD 1', '-C POSTROUTING'):
@@ -157,7 +161,7 @@ def check(root):
         commands = '\n'.join(line for line in text.splitlines()
                              if not line.lstrip().startswith('#'))
         assert 'delete network.lan' not in commands and 'delete dhcp.lan' not in commands, path
-    return {'result': 'PASS', 'lan': 'br-lan/phy0-ap0 192.168.3.1/24',
+    return {'result': 'PASS', 'lan': 'br-lan/wlan0 192.168.3.1/24',
             'dhcp': 'lan + usb0, start=100 limit=150 leasetime=12h',
             'firewall': 'fw3 + legacy iptables; nft backend absent',
             'nat': 'boot + iface hotplug + fw3 reload include',
@@ -186,10 +190,25 @@ def native_check(root, qemu):
                   'network.lan.ipaddr': '192.168.3.1', 'dhcp.lan.interface': 'lan',
                   'dhcp.@dnsmasq[0].confdir': '/tmp/etc/dnsmasq.d',
                   'firewall.lan.network': 'usb0 lan', 'firewall.wan.network': 'wwan',
-                  'wireless.default_radio0.network': 'lan', 'wireless.radio0.disabled': '0'}
+                  'wireless.default_radio0.network': 'lan', 'wireless.radio0.disabled': '0',
+                  'wireless.default_radio0.ifname': 'wlan0'}
         for key, want in values.items():
             result = subprocess.run(command + ['get', key], capture_output=True, text=True, check=True)
             assert result.stdout.strip() == want, (key, result.stdout)
+        # Exercise the shipped MAC pin with the shipped parser, isolated from
+        # host/device sysfs. Initial boot may see the PHY only after defaults.
+        address = temp / 'wlan0-address'
+        address.write_text('08:f3:95:98:bd:6c\n')
+        loader = (root / 'usr/lib/wayne/wlan-load.sh').read_text()
+        functions = loader[:loader.index('\nmain()')].replace(
+            '/sys/class/net/wlan0/address', str(address))
+        subprocess.run(['sh', '-c', wrapper + functions + '\npin_ap_mac\n'], check=True)
+        result = subprocess.run(command + ['get', 'wireless.default_radio0.macaddr'],
+                                capture_output=True, text=True, check=True)
+        assert result.stdout.strip() == '08:f3:95:98:bd:6c', result.stdout
+        pinned = (configs / 'wireless').read_bytes()
+        subprocess.run(['sh', '-c', wrapper + functions + '\npin_ap_mac\n'], check=True)
+        assert (configs / 'wireless').read_bytes() == pinned, 'AP MAC pin is not idempotent'
         version = subprocess.run(runner + [str(root / 'usr/sbin/iptables-legacy'), '--version'],
                                  capture_output=True, text=True, check=True).stdout.strip()
         assert '(legacy)' in version, version

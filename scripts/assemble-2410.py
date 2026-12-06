@@ -135,6 +135,8 @@ def install_wayne_wireless(root, repo):
          'etc/config/wireless', executable=False)
     copy(repo, root, 'overlay-openwrt/etc/uci-defaults/92-wifi-network',
          'etc/uci-defaults/92-wifi-network')
+    # Installed after wpad's package: persist the vendor-kernel no-jail policy.
+    copy(repo, root, 'overlay-openwrt/etc/init.d/wpad', 'etc/init.d/wpad')
 
 
 # These packages are target-built userspace despite Architecture=aarch64_generic.
@@ -851,7 +853,7 @@ def main():
             'firewall': 'firewall3 (firewall ipk) + iptables-zz-legacy; no nftables',
             'kernel_builtin_dependencies': sorted(LEGACY_BUILTIN_DEPS),
             'disabled_feature_dependencies': sorted(LEGACY_UNUSED_DEPS),
-            'lan': 'br-lan/phy0-ap0 192.168.3.1/24; DHCP 100+150,12h',
+            'lan': 'br-lan/wlan0 192.168.3.1/24; DHCP 100+150,12h',
             'nat': 'S95legacy-lte-nat + iface hotplug + fw3 reload include',
         },
         'modem_powerup_default': 'enabled: IPA QMI use-after-free fixed (kernel f997eb3)',
