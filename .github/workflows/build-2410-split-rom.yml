@@ -338,6 +338,24 @@ jobs:
       # ROM assets to the release docs.yml created -- it never creates the release
       # nor writes the body, so the two never both own it. Assets may be uploaded
       # before docs.yml has created the release, so poll for it, then attach.
+      # vendorUP.zip is the optional vendor/RF firmware package (modem, BT, DSP,
+      # xbl/abl, tz/keymaster, splash, vendor partition, ~286MB). It is kept
+      # SEPARATE from the flashable ROM so the ROM zip stays small -- this build
+      # never bundles it. Here we fetch the canonical copy from the pinned
+      # `vendor-firmware` baseline release and re-attach it to the new release so
+      # every v* ships the vendor option alongside (but independent of) the ROM.
+      - name: Fetch vendor firmware package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VTAG="vendor-firmware"
+          gh release download "$VTAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'vendorUP.zip' --output build/vendorUP.zip --clobber
+          test -f build/vendorUP.zip
+          echo "vendorUP.zip $(stat -c%s build/vendorUP.zip) bytes"
+          sha256sum build/vendorUP.zip
+
       - name: Attach ROM to the release (tag push)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         env:
@@ -353,7 +371,8 @@ jobs:
                 build/rom-boot.img \
                 build/MANIFEST \
                 build/rom/system/rootfs.tar.gz \
-                build/wayne-sysupgrade.bin
+                build/wayne-sysupgrade.bin \
+                build/vendorUP.zip
               exit 0
             fi
             echo "[$((i*15))s] release $TAG not created yet (docs.yml owns the body)…"
@@ -404,4 +423,4 @@ jobs:
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             build/wayne-openwrt-rom.zip build/rom-boot.img build/MANIFEST build/rom/system/rootfs.tar.gz \
-            build/wayne-sysupgrade.bin
+            build/wayne-sysupgrade.bin build/vendorUP.zip
