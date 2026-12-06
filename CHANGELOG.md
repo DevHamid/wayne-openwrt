@@ -6,6 +6,18 @@ where each release also carries the built boot images as downloadable assets.
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## v0.14.10
+
+**2026-12-06** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.14.9...v0.14.10)
+
+### 🩹 Fixes
+
+- 📶 **wifi:** persist clean-flash AP interface, MAC and no-jail startup ([`2238456`](https://github.com/DevHamid/wayne-openwrt/commit/2238456957a17173e3ce3b6a2961281a3a165f98))
+
+### ❤️ Contributors
+
+- Ahmad Syarwan Hamid
+
 ## v0.14.9
 
 **2026-12-06** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/nightly...v0.14.9)
