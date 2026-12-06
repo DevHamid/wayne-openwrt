@@ -80,7 +80,7 @@ class NativeUciTests(unittest.TestCase):
                     'default_radio0.device': 'radio0', 'default_radio0.ifname': 'phy0-ap0',
                     'default_radio0.mode': 'ap', 'default_radio0.network': 'lan',
                     'default_radio0.ssid': 'ImmortalWrt', 'default_radio0.encryption': 'psk2',
-                    'default_radio0.key': 'wayne-v1-ap'}
+                    'default_radio0.key': 'test1234'}
         for key, value in expected.items():
             self.assertEqual(self.uci('get', 'wireless.' + key), value)
         self.assertEqual(self.uci('get', 'wireless.radio0.path'),
@@ -95,9 +95,10 @@ class NativeUciTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.uci('get', 'network.br_lan.type'), 'bridge')
-        self.assertEqual(self.uci('get', 'network.br_lan.ports'), 'phy0-ap0')
+        self.assertEqual(self.uci('get', 'network.br_lan.ports'), 'phy0-ap0 wlan0')
         self.assertEqual(self.uci('get', 'network.lan.ipaddr'), '192.168.3.1')
         self.assertEqual(self.uci('get', 'dhcp.lan.interface'), 'lan')
+        self.assertEqual(self.uci('get', 'dhcp.@dnsmasq[0].confdir'), '/tmp/etc/dnsmasq.d')
         self.assertEqual(self.uci('get', 'firewall.lan.network'), 'usb0 lan')
         self.assertEqual(self.uci('get', 'firewall.wan.network'), 'wwan')
 

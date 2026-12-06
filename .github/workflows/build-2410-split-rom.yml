@@ -137,6 +137,7 @@ jobs:
         run: |
           python3 scripts/test-2410.py -v
           python3 scripts/test-router.py -v
+          python3 scripts/test-wifi-dhcp.py -v
           python3 scripts/test-wireless-uci.py -v
           node scripts/test-wayne-radio.cjs
           python3 scripts/test-upgrade.py -v

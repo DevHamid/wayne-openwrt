@@ -18,11 +18,12 @@ ip addr show br-lan 2>/dev/null | grep -q 192.168.3.1 || ip addr add 192.168.3.1
 [ -e "/sys/class/net/br-lan/brif/$INTERFACE" ] || ip link set "$INTERFACE" master br-lan 2>/dev/null
 ip link set "$INTERFACE" up 2>/dev/null
 # Ensure dnsmasq has a LAN scope on br-lan (idempotent).
+# etc/config/dhcp explicitly includes this directory (24.10 defaults elsewhere).
 CONF=/tmp/etc/dnsmasq.d/br-lan.conf
 if [ ! -f "$CONF" ]; then
 	mkdir -p /tmp/etc/dnsmasq.d
 	cat > "$CONF" <<EOF
-interface=br-lan
+# Keep dnsmasq's normal interface policy: interface=br-lan would disable USB DHCP.
 dhcp-range=set:lan,192.168.3.100,192.168.3.249,255.255.255.0,12h
 dhcp-option=br-lan,3,192.168.3.1
 dhcp-option=br-lan,6,192.168.3.1

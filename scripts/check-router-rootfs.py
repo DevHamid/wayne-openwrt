@@ -54,6 +54,7 @@ def check(root):
         return hits[0]
 
     expected = {
+        ('dhcp', 'dnsmasq', None): {'confdir': '/tmp/etc/dnsmasq.d'},
         ('network', 'interface', 'lan'): {'device': 'br-lan', 'proto': 'static',
                                          'ipaddr': '192.168.3.1', 'netmask': '255.255.255.0'},
         ('network', 'interface', 'usb0'): {'device': 'usb0', 'proto': 'static',
@@ -69,7 +70,7 @@ def check(root):
                                               'htmode': 'VHT80', 'disabled': '0'},
         ('wireless', 'wifi-iface', 'default_radio0'): {'device': 'radio0', 'ifname': 'phy0-ap0',
             'network': 'lan', 'mode': 'ap', 'ssid': 'ImmortalWrt', 'encryption': 'psk2',
-            'key': 'wayne-v1-ap'},
+            'key': 'test1234'},
         ('firewall', 'zone', 'lan'): {'name': 'lan', 'input': 'ACCEPT', 'output': 'ACCEPT',
                                      'forward': 'ACCEPT', 'family': 'ipv4'},
         ('firewall', 'zone', 'wan'): {'name': 'wan', 'masq': '1', 'input': 'REJECT',
@@ -183,6 +184,7 @@ def native_check(root, qemu):
             assert (configs / name).read_bytes() == before[name], f'First boot changed {name}'
         values = {'network.br_lan.type': 'bridge', 'network.br_lan.ports': 'phy0-ap0 wlan0',
                   'network.lan.ipaddr': '192.168.3.1', 'dhcp.lan.interface': 'lan',
+                  'dhcp.@dnsmasq[0].confdir': '/tmp/etc/dnsmasq.d',
                   'firewall.lan.network': 'usb0 lan', 'firewall.wan.network': 'wwan',
                   'wireless.default_radio0.network': 'lan', 'wireless.radio0.disabled': '0'}
         for key, want in values.items():
