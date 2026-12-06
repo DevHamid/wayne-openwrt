@@ -139,6 +139,8 @@ jobs:
           python3 scripts/test-router.py -v
           python3 scripts/test-wifi-dhcp.py -v
           python3 scripts/test-wireless-uci.py -v
+          python3 scripts/test-wlfw-package.py -v
+          python3 scripts/test-wlfw-protocol.py -v
           node scripts/test-wayne-radio.cjs
           python3 scripts/test-upgrade.py -v
           sh scripts/test-ota.sh
@@ -179,7 +181,10 @@ jobs:
       - name: Assemble ImmortalWrt 24.10.4 system rootfs
         run: |
           set -euo pipefail
+          bash scripts/build-wlfw.sh "$GITHUB_WORKSPACE/build/wlfw-out"
+          test -x "$GITHUB_WORKSPACE/build/wlfw-out/wayne-wlfw"
           python3 scripts/assemble-2410.py --source source --out build/openwrt --source-run "$SOURCE_RUN"
+          test -x build/openwrt/usr/lib/wayne/wayne-wlfw
           R=build/openwrt
           python3 scripts/check-router-rootfs.py "$R" --qemu "$(command -v qemu-aarch64-static)"
           install -D -m 0755 overlay-common/usb-gadget.sh "$R/usr/lib/wayne/usb-gadget.sh"
@@ -258,6 +263,7 @@ jobs:
           T=build/rom/system/rootfs.tar.gz
           tar -tzf "$T" > build/rom-rootfs.list
           for entry in ./sbin/init ./usr/lib/wayne/usb-gadget.sh ./root/screen.sh ./usr/sbin/wayne-ota \
+                       ./usr/lib/wayne/wayne-wlfw ./etc/init.d/wayne-wlfw ./etc/rc.d/S98wayne-wlfw \
                        ./etc/rc.d/S99burnin-guard ./etc/rc.d/S25diag-reader ./etc/rc.d/S60dbus ./etc/rc.d/S98wayne-dpm-open ./etc/init.d/diag-reader ./lib/firmware/wlan/qca_cld/wlanmdsp.mbn ./usr/sbin/ModemManager ./www/luci-static/resources/view/modemmanager/status.js \
                        ./usr/lib/wayne/wayne-modem-status.sh ./usr/lib/wayne/wayne-modem-ctl.sh ./usr/share/luci/menu.d/luci-app-wayne-modem.json ./usr/share/rpcd/acl.d/luci-app-wayne-modem.json ./www/luci-static/resources/view/wayne-modem/status.js \
                        ./lib/firmware/modem.mdt ./lib/firmware/mba.mbn; do
