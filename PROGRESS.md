@@ -15,8 +15,8 @@ The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi rou
 | Wi-Fi clients routed over LTE | **Working on the currently installed system.** Clients join the AP, receive an address, and use the LTE connection through the bridge, DHCP, and legacy iptables NAT path. This path survives reboot. Public destinations remain subject to the SIM's carrier restrictions. |
 | Wayne Radio page | **Working for status.** LuCI's **Network → Wayne Radio** page shows radio signal, Cell ID, and the active band. |
 | Concurrent 2.4 GHz + 5 GHz Wi-Fi | **Not supported.** The project intentionally keeps the AP to one band at a time. |
-| Wi-Fi after a clean recovery flash | **Fixed (6 Dec, v0.14.10).** The clean-flash AP gate was three runtime-only changes never ported into the overlay: `ifname=wlan0` (overlay used `phy0-ap0`), pinned AP MAC, and hostapd/wpad ujail (4.19 kernel has no user namespaces → wpad exited "Operation not permitted"). All three are now baked into the overlay (commit `2238456`). A clean flash brings up SSID `ImmortalWrt` automatically. |
-| Final, ready-to-use release | **Core reached + clean-flash Wi-Fi fixed (6 Dec).** v0.14.10 bakes bootloop fix, LTE data, Wi-Fi AP, and DHCP into the overlay so a clean flash needs zero manual steps. Release: `v0.14.10`. |
+| Wi-Fi after a clean recovery flash | **Verified on-device (6 Dec, v0.14.10).** Clean sideload of v0.14.10 brought up `wlan0` AP (`ImmortalWrt`, hostapd ENABLED) automatically — zero manual steps. The three overlay fixes (`ifname=wlan0`, pinned AP MAC, no-ujail wpad) are baked in (commit `2238456`). |
+| Final, ready-to-use release | **Reached (6 Dec).** v0.14.10 delivers the pocket modem from a clean flash: bootloop dead, LTE data flows, Wi-Fi AP auto-up, DHCP serves leases — all verified on-device. Release: `v0.14.10`. |
 
 ## The important distinction: running system vs. clean flash
 
