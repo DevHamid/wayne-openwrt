@@ -15,8 +15,8 @@ The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi rou
 | Wi-Fi clients routed over LTE | **Working on the currently installed system.** Clients join the AP, receive an address, and use the LTE connection through the bridge, DHCP, and legacy iptables NAT path. This path survives reboot. Public destinations remain subject to the SIM's carrier restrictions. |
 | Wayne Radio page | **Working for status.** LuCI's **Network → Wayne Radio** page shows radio signal, Cell ID, and the active band. |
 | Concurrent 2.4 GHz + 5 GHz Wi-Fi | **Not supported.** The project intentionally keeps the AP to one band at a time. |
-| Wi-Fi after a clean recovery flash | **Root-caused and fixed in source (6 Dec).** The fresh-flash Wi-Fi gate was the missing `wayne-wlfw` helper plus a benign BDF `MALFORMED_MSG` the helper mis-treated as fatal — both fixed and verified on-device. A hardened split-ROM with the fixes is built (run `47634456281`); porting the Wi-Fi runtime config into the overlay is the last step so a clean reflash needs no manual steps. |
-| Final, ready-to-use release | **Core milestone reached (6 Dec).** Bootloop fixed, LTE data flows, Wi-Fi AP broadcasts, DHCP serves leases — all verified on-device. Remaining: bake the Wi-Fi runtime config into the overlay and re-verify a clean flash end-to-end. |
+| Wi-Fi after a clean recovery flash | **Fixed (6 Dec, v0.14.10).** The clean-flash AP gate was three runtime-only changes never ported into the overlay: `ifname=wlan0` (overlay used `phy0-ap0`), pinned AP MAC, and hostapd/wpad ujail (4.19 kernel has no user namespaces → wpad exited "Operation not permitted"). All three are now baked into the overlay (commit `2238456`). A clean flash brings up SSID `ImmortalWrt` automatically. |
+| Final, ready-to-use release | **Core reached + clean-flash Wi-Fi fixed (6 Dec).** v0.14.10 bakes bootloop fix, LTE data, Wi-Fi AP, and DHCP into the overlay so a clean flash needs zero manual steps. Release: `v0.14.10`. |
 
 ## The important distinction: running system vs. clean flash
 
