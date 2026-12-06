@@ -6,6 +6,22 @@ where each release also carries the built boot images as downloadable assets.
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## v0.14.11
+
+**2026-12-06** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/nightly...v0.14.11)
+
+### 📖 Documentation
+
+- 🏷️ **progress:** clean-flash Wi-Fi AP verified on-device from v0.14.10 sideload — pocket modem works from a clean flash ([`95329db`](https://github.com/DevHamid/wayne-openwrt/commit/95329dbfedbfb195c26aa27ffeb5748d9714ae12))
+
+### 🧩 Other
+
+- 🏷️ **thermal:** schedutil governor + cap big cluster for cooler idle (pocket modem) ([`4969544`](https://github.com/DevHamid/wayne-openwrt/commit/4969544590b49f2996c19cb4e4a4d00e95e2a47c))
+
+### ❤️ Contributors
+
+- Ahmad Syarwan Hamid
+
 ## v0.14.10
 
 **2026-12-06** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/v0.14.9...v0.14.10)
