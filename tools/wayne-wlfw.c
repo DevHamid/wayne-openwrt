@@ -59,6 +59,7 @@
 #define MAX_NUM_CAL		5
 #define CLIENT_ID		0x43444d4e	/* arbitrary, != icnss "KNEL" */
 #define WLFW_SERVICE		0x45
+#define FW_STATUS_READY		0x02
 
 static int sock;
 static struct sockaddr_qrtr srv;
@@ -68,6 +69,8 @@ static int fw_mem_ready;
 static int srv_up;		/* WLFW server currently registered */
 static int need_init;		/* new server seen, run the sequence */
 static uint32_t local_node;
+static int legacy_bdf_final; /* CAP-matched Wayne firmware quirk only */
+static int fw_already_ready;
 
 static void logf_(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void logf_(const char *fmt, ...)
@@ -282,6 +285,42 @@ static uint8_t *read_file(const char *path, uint32_t *size)
 }
 
 /*
+ * This exact WCN3990 build returns MALFORMED_MSG on the final stock-BDF
+ * segment, but accepts CAL_REPORT and then emits FW_READY. Android's
+ * cnss-daemon continues on this response too. Do not generalize the exception
+ * to another firmware, an intermediate segment, REGDB or calibration data.
+ */
+static int has_legacy_bdf_final(const uint8_t *cap, ssize_t n)
+{
+	static const char build[] =
+		"QC_IMAGE_VERSION_STRING=WLAN.HL.1.0.1.c2-00538-QCAHLSWMTPLZ-1.214870.1";
+	const uint8_t *chip, *fw;
+	uint16_t chip_len, fw_len;
+
+	chip = get_tlv(cap, n, 0x10, &chip_len);
+	fw = get_tlv(cap, n, 0x14, &fw_len);
+	return chip && chip_len == 8 && get_u32(cap, n, 0x10, 0) == 0x140 &&
+		chip[4] == 0x02 && chip[5] == 0x40 && !chip[6] && !chip[7] &&
+		fw && fw_len == sizeof(build) - 1 &&
+		!memcmp(fw, build, sizeof(build) - 1);
+}
+
+static int is_legacy_bdf_final(uint16_t msg_id, int bdf_type,
+			       uint32_t sent, int end,
+			       const uint8_t *resp, ssize_t n)
+{
+	const uint8_t *r;
+	uint16_t len;
+
+	if (!legacy_bdf_final || msg_id != WLFW_BDF_DOWNLOAD ||
+	    bdf_type != BDF_TYPE_BIN || !sent || !end || n < 7)
+		return 0;
+	r = get_tlv(resp, n, 0x02, &len);
+	/* QMI_ERR_MALFORMED_MSG = 1, not QMI_ERR_INTERNAL (= 3). */
+	return r && len == 4 && r[0] == 1 && !r[1] && r[2] == 1 && !r[3];
+}
+
+/*
  * BDF_DOWNLOAD and CAL_DOWNLOAD share the layout:
  * 01 valid, 10 file_id, 11 total_size, 12 seg_id, 13 data, 14 end, 15 type
  */
@@ -290,6 +329,7 @@ static int upload(uint16_t msg_id, const char *path, uint32_t file_id,
 {
 	uint8_t resp[256], tlvs[SEG_MAX + 64], dl[2 + SEG_MAX];
 	uint32_t total, seg = 0, sent = 0;
+	int legacy_final_seen = 0;
 	uint8_t *data;
 	size_t off;
 	ssize_t n;
@@ -320,14 +360,20 @@ static int upload(uint16_t msg_id, const char *path, uint32_t file_id,
 			off += put_tlv(tlvs + off, 0x15, &t, 1);
 
 		n = qmi_call(msg_id, tlvs, off, resp, sizeof(resp));
-		if (n < 0 || check_result(resp, n, "download")) {
+		if (is_legacy_bdf_final(msg_id, bdf_type, sent, end, resp, n)) {
+			log("BDF final segment: legacy MALFORMED_MSG; continuing to CAL_REPORT\n");
+			legacy_final_seen = 1;
+		} else if (n < 0 || check_result(resp, n, "download")) {
 			free(data);
 			return -1;
 		}
 		sent += chunk;
 		seg++;
 	}
-	log("  %u segment(s) OK\n", seg);
+	if (legacy_final_seen)
+		log("  %u segment(s) sent; final response requires CAL_REPORT continuation\n", seg);
+	else
+		log("  %u segment(s) OK\n", seg);
 	free(data);
 	return 0;
 }
@@ -499,6 +545,7 @@ static int ind_register(void)
 	n = qmi_call(WLFW_IND_REGISTER, tlvs, off, resp, sizeof(resp));
 	if (n < 0 || check_result(resp, n, "IND_REGISTER"))
 		return -1;
+	fw_already_ready = !!(get_u32(resp, n, 0x10, 0) & FW_STATUS_READY);
 	log("IND_REGISTER OK, fw_status 0x%x\n", get_u32(resp, n, 0x10, 0));
 	return 0;
 }
@@ -575,15 +622,23 @@ static int bring_up(const char *fw_dir, const char *mac)
 
 	npending = 0;
 	fw_mem_ready = 0;
+	legacy_bdf_final = 0;
 	set_timeout(5);
 
+	fw_already_ready = 0;
 	if (ind_register())
 		return -1;
+	if (fw_already_ready) {
+		log("firmware already FW_READY; preserving the active radio\n");
+		flush_pending();
+		return 0;
+	}
 
 	n = qmi_call(WLFW_CAP, NULL, 0, resp, sizeof(resp));
 	if (n < 0 || check_result(resp, n, "CAP"))
 		return -1;
 	board_id = get_u32(resp, n, 0x11, 0xff);
+	legacy_bdf_final = board_id == 0xff && has_legacy_bdf_final(resp, n);
 	log("board_id 0x%x\n", board_id);
 	flush_pending();
 

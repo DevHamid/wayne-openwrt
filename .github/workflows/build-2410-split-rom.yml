@@ -140,6 +140,7 @@ jobs:
           python3 scripts/test-wifi-dhcp.py -v
           python3 scripts/test-wireless-uci.py -v
           python3 scripts/test-wlfw-package.py -v
+          python3 scripts/test-wlfw-protocol.py -v
           node scripts/test-wayne-radio.cjs
           python3 scripts/test-upgrade.py -v
           sh scripts/test-ota.sh
