@@ -70,7 +70,21 @@ config)
         echo 'radio0.disabled=0' >> "$FIXTURE/settings"
     fi
     ;;
+up)
+    # A native 'wifi up' (down/reload/up) re-arms netifd so hostapd reclaims
+    # wlan0 as an AP. Model that recovery: once an up has run, iw reports the
+    # interface as 'type AP'. Tests that fail before reaching 'wifi up' never
+    # create the marker, so ap_up() stays false for them.
+    mkdir -p "$FIXTURE/sys/class/net"
+    : > "$FIXTURE/ap-up"
+    ;;
 esac''',
+                'iw': '''# ap_up() greps 'type AP' from iw dev <iface> info. Reflect recovery only
+# after a native wifi up has run (see the wifi up case above).
+if [ -f "$FIXTURE/ap-up" ]; then
+    echo "Interface $2"
+    echo "  type AP"
+fi''',
                 'uci': '''echo "uci $*" >> "$FIXTURE/calls"
 [ "$1" = -q ] && shift
 case "$1" in
@@ -189,9 +203,16 @@ esac''',
         self.assertNotIn('wifi config', calls)
 
     def test_failed_native_detection_does_not_reload(self):
+        # 'wifi config' failing must NOT fall back to the old 'wifi reload'
+        # (which leaves retry_setup_failed latched). The loader instead runs a
+        # forced down/up radio cycle, which recovers the AP to broadcasting —
+        # so the run now succeeds (exit 0). Assert both: no reload, and the AP
+        # is recovered rather than left down.
         result, calls, settings, log = self.run_loader(existing=True, config_failure=True)
-        self.assertNotEqual(result.returncode, 0, log)
+        self.assertEqual(result.returncode, 0, log)
         self.assertNotIn('wifi reload', calls)
+        self.assertIn('wifi down', calls)
+        self.assertIn('recovered to AP mode', log)
 
 
 class NativeDefaultsTests(unittest.TestCase):
