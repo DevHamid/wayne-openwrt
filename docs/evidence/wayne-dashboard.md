@@ -53,7 +53,11 @@ reopens qualification; hardware impossibility has not been proved. The UI includ
 the requested Switch SIM control as disabled with the reason visible. Bluetooth
 means radio power, not pairing or a claim that Bluetooth tethering is installed.
 
-The flashlight is the rear camera torch: Qualcomm PM660L flash LED, driver
+The rear-only implementation described below has been extended with separate
+front/back controls. See [front/back inventory and live control evidence](wayne-front-back-flashlight.md)
+for the front channel, its required enable switch and verification limits.
+
+The rear flashlight is the rear camera torch: Qualcomm PM660L flash LED, driver
 `qcom,qpnp-flash-led-v2`, at `/sys/class/leds/flashlight` (brightness 0–255). It is
 a plain LED, not a radio, so the `flashlight` toggle is deliberately **not** gated
 by airplane mode and stays usable while radios are off. On requests it writes full

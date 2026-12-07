@@ -42,7 +42,7 @@ return baseclass.extend({
 	request: function(action) {
 		var self = this, d = this.data;
 		if (this.busy || !this.allowed || !d || !d.ok || this.buttons[action].disabled) return Promise.resolve();
-		var current = { airplane: d.airplane.enabled, bluetooth: d.bluetooth.enabled, data: d.lte.data, wifi: d.wifi.enabled, flashlight: d.flashlight && d.flashlight.enabled };
+		var current = { airplane: d.airplane.enabled, bluetooth: d.bluetooth.enabled, data: d.lte.data, wifi: d.wifi.enabled, flashlight: d.flashlight && d.flashlight.enabled, flashlight_front: d.front_flashlight && d.front_flashlight.enabled };
 		var enabled = !current[action];
 		var prompts = {
 			airplane: enabled ? _('Turn off cellular, Wi-Fi and Bluetooth radios? Wi-Fi clients will disconnect. USB management stays available. Turning airplane mode off restores the previous radio states.') : _('Restore the radios saved before airplane mode? LTE may take a moment to register.'),
@@ -50,6 +50,7 @@ return baseclass.extend({
 			data: enabled ? _('Connect mobile data using the APN configured in Wayne Modem?') : _('Disconnect mobile data? Wi-Fi stays on, but clients lose their LTE internet connection.'),
 			bluetooth: enabled ? _('Power the Bluetooth radio on? This does not configure Bluetooth pairing or tethering.') : _('Power the Bluetooth radio off?'),
 			flashlight: enabled ? _('Turn the rear torch LED on? It stays on and drains the battery until you turn it off.') : _('Turn the torch LED off?'),
+			flashlight_front: enabled ? _('Turn the front torch LED on? It stays on and drains the battery until you turn it off.') : _('Turn the front torch LED off?'),
 			restart: _('Restart the phone? All connections will drop until it has booted again.'),
 			poweroff: _('Power off the phone? All connections will drop. You must use its physical power button to turn it on again.')
 		};
@@ -74,13 +75,13 @@ return baseclass.extend({
 	updateButtons: function() {
 		if (!this.buttons) return;
 		var d = this.data || {}, valid = d.ok && this.allowed && !this.busy && !this.powerPending;
-		var air = (d.airplane || {}).enabled, lte = d.lte || {}, wifi = d.wifi || {}, bt = d.bluetooth || {}, flash = d.flashlight || {};
-		var states = { airplane: air, bluetooth: bt.enabled, data: lte.data, wifi: wifi.enabled, flashlight: flash.enabled };
+		var air = (d.airplane || {}).enabled, lte = d.lte || {}, wifi = d.wifi || {}, bt = d.bluetooth || {}, flash = d.flashlight || {}, front = d.front_flashlight || {};
+		var states = { airplane: air, bluetooth: bt.enabled, data: lte.data, wifi: wifi.enabled, flashlight: flash.enabled, flashlight_front: front.enabled };
 		var available = {
 			airplane: air || (lte.present && wifi.available), bluetooth: bt.supported && !bt.blocked && !air,
 			data: lte.present && lte.enabled && !air, wifi: wifi.available && !wifi.pending && !air,
 			// The torch LED is not a radio: it stays usable in airplane mode.
-			flashlight: !!flash.supported,
+			flashlight: !!flash.supported, flashlight_front: !!front.supported,
 			sim: false, restart: d.power && d.power.restart, poweroff: d.power && d.power.poweroff
 		};
 		var captions = { sim: _('Unsupported on this firmware'), restart: _('Reboot phone'), poweroff: _('Physical button to turn on') };
@@ -91,7 +92,8 @@ return baseclass.extend({
 			b.querySelector('span').textContent = captions[action] || (state == null ? _('Unavailable') : state ? _('On') : _('Off'));
 			b.title = action === 'sim' ? lte.sim_switch_reason || _('No qualified SIM switch') :
 				action === 'bluetooth' ? bt.reason || '' :
-				action === 'flashlight' ? flash.reason || '' : !this.allowed ? _('Read-only session') : air && action !== 'airplane' && action !== 'flashlight' ? _('Turn airplane mode off first') : '';
+				action === 'flashlight_front' ? front.reason || '' :
+				action === 'flashlight' ? flash.reason || '' : !this.allowed ? _('Read-only session') : air && action !== 'airplane' && action !== 'flashlight' && action !== 'flashlight_front' ? _('Turn airplane mode off first') : '';
 		}, this));
 	},
 	build: function() {
@@ -120,11 +122,12 @@ return baseclass.extend({
 				E('div', { 'class': 'wayne-actions' }, [
 					this.makeButton('airplane', _('Airplane mode'), true), this.makeButton('data', _('Mobile data'), true),
 					this.makeButton('wifi', _('Wi-Fi'), true), this.makeButton('bluetooth', _('Bluetooth'), true),
-					this.makeButton('flashlight', _('Flashlight'), true),
+					this.makeButton('flashlight', _('Back flashlight'), true),
+					this.makeButton('flashlight_front', _('Front flashlight'), true),
 					this.makeButton('sim', _('Switch SIM'), false), this.makeButton('restart', _('Restart'), false),
 					this.makeButton('poweroff', _('Power off'), false)
 				]),
-				E('p', { 'class': 'wayne-detail' }, _('Switch SIM is unavailable: this firmware has no qualified data-slot switch. Bluetooth controls radio power, not pairing. The flashlight is the rear camera torch LED; it stays on until turned off and uses extra power. Radio toggles are temporary until reboot.')),
+				E('p', { 'class': 'wayne-detail' }, _('Switch SIM is unavailable: this firmware has no qualified data-slot switch. Bluetooth controls radio power, not pairing. Front and back flashlights are separate LEDs. Each stays on until turned off and uses extra power. Radio toggles are temporary until reboot.')),
 				this.notice
 			]), this.freshness
 		]);

@@ -174,6 +174,25 @@ to 0, both reporting `ok:true, verified:true`. The backend ucode fixture grew fr
 25 to 32 checks, covering the sysfs read, on/off readback, confirmation/boolean
 rejection and airplane-mode independence.
 
+## Front and back flashlight controls (7 December 2026)
+
+The working rear flashlight remains; the dashboard now has separate **Back
+flashlight** and **Front flashlight** buttons. The phone exposes a distinct front
+channel: `/sys/class/leds/led:torch_2` at the device-tree operational current of
+90 mA, gated by `/sys/class/leds/led:switch_1`. The live camera device-tree
+phandles and front sensor position establish the mapping. A current preset
+alone is not an on state; the switch must also be enabled.
+
+All 16 LED nodes were inventoried. Brief live ubus trials verified front-only,
+back-only and both together, with independent sysfs reads. Both ended off on
+the same boot; no reboot or flash was performed. Native ucode fixtures passed
+39 checks. LuCI renders both controls with working confirmation dialogs, no
+dashboard overflow at 390/1440px in either theme and targets at least 44px.
+The existing method-scoped write ACL covers both fixed actions unchanged.
+Optical confirmation of the front light is still unavailable; sysfs readback
+is not a light measurement. No new ROM build/clean flash is claimed.
+[Inventory, mappings, test values and limits](docs/evidence/wayne-front-back-flashlight.md).
+
 ## Requested app packages + VPNHide assessment — 7 December 2026
 
 Added the requested LuCI apps to the ImmortalWrt 24.10 image and assessed VPNHide.

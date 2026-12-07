@@ -22,7 +22,7 @@ light/dark tokens, typography and corner radii.
 - Wi-Fi shows each configured AP's SSID, runtime channel and hostapd client count.
   A stopped AP's configured channel is explicitly distinguished from a live channel.
 - Confirmed actions: airplane mode (cellular, Wi-Fi, Bluetooth), mobile data,
-  Wi-Fi, Bluetooth radio power, flashlight (rear camera torch LED), restart and
+  Wi-Fi, Bluetooth radio power, separate **Front flashlight** and **Back flashlight**, restart and
   graceful power off. Airplane mode saves prior radio/data states in RAM for
   explicit restoration. The torch is a plain LED, not a radio, so it stays
   available in airplane mode. USB management is kept intact; radio toggles are
@@ -44,7 +44,12 @@ Assembly and packed-rootfs CI gates require every dashboard file.
 
 On-device verification includes live tiles plus data/Wi-Fi/airplane/Bluetooth
 round trips and a flashlight on/off round trip through the real ubus control path,
-which drove the PM660L torch LED to full scale and back to zero.
+which drove the rear PM660L torch LED to full scale and back to zero.
+The front LED is also exposed: `led:torch_2` sets its current (90 mA), while
+`led:switch_1` enables it. Front-only, back-only and simultaneous operation were
+verified through live ubus requests and independent sysfs reads, ending with both
+off and without rebooting. This is control/readback evidence, not an optical
+measurement. See the [complete LED inventory and front/back evidence](docs/evidence/wayne-front-back-flashlight.md).
 Restart/power-off confirmation dialogs were cancelled; their fixed command
 scheduling is tested with isolated native ucode fixtures, not a claimed physical
 power-cycle test. See [dashboard evidence and source references](docs/evidence/wayne-dashboard.md).

@@ -33,6 +33,15 @@ reject(request('flashlight', 'true'), 'string boolean is refused for flashlight'
 reject({action:'flashlight', enabled:true, confirmation:'wrong'}, 'flashlight requires explicit confirmation');
 check(control(request('flashlight', true)).verified && flashlight().on && files['/sys/class/leds/flashlight/brightness'] == '255\n', 'flashlight on writes the torch LED to full scale and reads back');
 check(control(request('flashlight', false)).verified && !flashlight().on && files['/sys/class/leds/flashlight/brightness'] == '0\n', 'flashlight off writes the torch LED to zero and reads back');
+check(status().front_flashlight.supported && !status().front_flashlight.enabled, 'front current preset is not mistaken for enabled switch');
+check(control(request('flashlight_front', true)).verified && status().front_flashlight.enabled && files['/sys/class/leds/led:torch_2/brightness'] == '90\n' && !flashlight().on, 'front enables its separate switch at 90 mA without changing rear');
+check(control(request('flashlight_front', false)).verified && !status().front_flashlight.enabled && files['/sys/class/leds/led:torch_2/brightness'] == '0\n', 'front off disables switch and clears current');
+reject(request('flashlight_front', 'true'), 'front requires boolean');
+reject({action:'flashlight_front', enabled:true, confirmation:'wrong'}, 'front requires confirmation');
+files['/sys/class/leds/led:switch_1/brightness'] = null;
+check(!status().front_flashlight.supported, 'front unavailable without its switch');
+reject(request('flashlight_front', true), 'missing front switch refuses writes');
+files['/sys/class/leds/led:switch_1/brightness'] = '0\n';
 control(request('wifi', false)); check(!wifi().enabled, 'Wi-Fi off uses netifd');
 control(request('wifi', true)); check(wifi().enabled, 'Wi-Fi on uses netifd');
 control(request('data', false)); check(state == 'registered', 'mobile data off reuses existing modem controller');

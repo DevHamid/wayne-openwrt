@@ -6,6 +6,8 @@ import { cursor } from 'uci';
 
 const AIR = '/var/run/wayne-dashboard-airplane.json';
 const FLASH = '/sys/class/leds/flashlight';
+const FRONT = '/sys/class/leds/led:torch_2';
+const FRONT_SWITCH = '/sys/class/leds/led:switch_1';
 const SIM_REASON = 'SIM switching is not yet qualified. MM slot mapping is unavailable; the separate QMI provisioning path still needs device testing. This is not proof of a hardware limitation.';
 const bus = connect(null, 3000);
 function decode(s) { try { return json(s); } catch (e) { return null; } };
@@ -68,6 +70,32 @@ function flashlight() {
 		return { supported: false, enabled: null, on: null, max: null, reason: 'No torch LED brightness node' };
 	return { supported: true, enabled: cur > 0, on: cur > 0, max: max, level: cur };
 };
+function front_flashlight() {
+	let max = number(text(FRONT + '/max_brightness'));
+	let cur = number(text(FRONT + '/brightness'));
+	let gate = number(text(FRONT_SWITCH + '/brightness'));
+	let gate_max = number(text(FRONT_SWITCH + '/max_brightness'));
+	if (max == null || max < 90 || cur == null || gate == null || gate_max == null || gate_max < 1)
+		return { supported: false, enabled: null, reason: 'Front torch current/switch nodes unavailable' };
+	// A preset current alone does not light the front LED: switch_1 gates it.
+	return { supported: true, enabled: gate > 0 && cur > 0, level: cur, max: max,
+		source: FRONT, switch_source: FRONT_SWITCH, on_level: 90 };
+};
+function set_front_flashlight(enabled) {
+	let f = front_flashlight();
+	if (!f.supported) die(f.reason);
+	if (writefile(FRONT_SWITCH + '/brightness', '0\n') == null || number(text(FRONT_SWITCH + '/brightness')) != 0)
+		die('Cannot disable front torch switch');
+	// Use the device-tree operational current (90 mA), not its 150 mA limit.
+	if (writefile(FRONT + '/brightness', (enabled ? 90 : 0) + '\n') == null)
+		die('Cannot set front torch current');
+	if (enabled && writefile(FRONT_SWITCH + '/brightness', '1\n') == null)
+		die('Cannot enable front torch switch');
+	if (front_flashlight().enabled !== enabled || number(text(FRONT + '/brightness')) != (enabled ? 90 : 0)) {
+		writefile(FRONT_SWITCH + '/brightness', '0\n');
+		die('Front torch readback mismatch; switch requested off');
+	}
+};
 function wifi() {
 	let state = call('network.wireless', 'status'), aps = [], radios = [];
 	if (state == null) return { available: false, enabled: null, aps: [], radios: [] };
@@ -121,7 +149,7 @@ function radio(m) {
 function status() {
 	let m = modem(), r = radio(m), w = wifi(), b = bluetooth(), f = flashlight();
 	let saved = decode(readfile(AIR));
-	return { ok: true, uptime: uptime(), battery: battery(), lte: r, wifi: w, bluetooth: b, flashlight: f,
+	return { ok: true, uptime: uptime(), battery: battery(), lte: r, wifi: w, bluetooth: b, flashlight: f, front_flashlight: front_flashlight(),
 		airplane: { enabled: !!saved, verified: saved ? r.enabled === false && w.enabled === false && (!b.supported || b.enabled === false) : null },
 		power: { restart: stat('/sbin/reboot') != null, poweroff: stat('/sbin/poweroff') != null } };
 };
@@ -181,11 +209,15 @@ function airplane(enabled) {
 };
 function control(p) {
 	if (type(p) != 'object' || p.confirmation != 'confirm-dashboard-action') die('Explicit confirmation required');
-	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight', 'sim', 'restart', 'poweroff'], p.action) < 0) die('Unsupported action');
+	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight', 'flashlight_front', 'sim', 'restart', 'poweroff'], p.action) < 0) die('Unsupported action');
 	if (p.action == 'sim') die(SIM_REASON);
-	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight'], p.action) >= 0 && type(p.enabled) != 'bool') die('enabled must be boolean');
+	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight', 'flashlight_front'], p.action) >= 0 && type(p.enabled) != 'bool') die('enabled must be boolean');
 	if (p.action == 'airplane') return airplane(p.enabled);
 	if (readfile(AIR) != null && index(['bluetooth', 'data', 'wifi'], p.action) >= 0) die('Turn airplane mode off before changing individual radios');
+	if (p.action == 'flashlight_front') {
+		set_front_flashlight(p.enabled);
+		return { ok: true, verified: true, detail: 'Front torch current and switch read back from sysfs.' };
+	}
 	if (p.action == 'flashlight') {
 		set_flashlight(p.enabled);
 		return { ok: true, verified: true, detail: 'Torch LED brightness read back from sysfs.' };

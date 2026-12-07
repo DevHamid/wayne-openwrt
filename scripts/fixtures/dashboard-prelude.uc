@@ -9,6 +9,10 @@ let files = {
 	'/sys/class/rfkill/rfkill0/soft': '1\n',
 	'/sys/class/rfkill/rfkill0/hard': '0\n',
 	'/sys/class/modem-boot/modem0/state': 'online\n',
+	'/sys/class/leds/led:torch_2/max_brightness': '150\n',
+	'/sys/class/leds/led:torch_2/brightness': '90\n',
+	'/sys/class/leds/led:switch_1/max_brightness': '255\n',
+	'/sys/class/leds/led:switch_1/brightness': '0\n',
 	'/sys/class/leds/flashlight/max_brightness': '255\n',
 	'/sys/class/leds/flashlight/brightness': '0\n',
 	'/var/run/wayne-radio/status.json': '{"sample_uptime":990,"signal":{"lte":{"rsrp":"--"}},"serving":{"rsrp":-105,"rsrq":-11},"rf":{"band":"eutran-1"},"sim":{"primary_gw_slot":1}}'
