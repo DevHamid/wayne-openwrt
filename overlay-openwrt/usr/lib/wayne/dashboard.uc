@@ -5,6 +5,7 @@ import { connect } from 'ubus';
 import { cursor } from 'uci';
 
 const AIR = '/var/run/wayne-dashboard-airplane.json';
+const FLASH = '/sys/class/leds/flashlight';
 const SIM_REASON = 'This firmware exposes no qualified SIM-slot switch. Both cards may be present, but data-SIM switching is unsupported.';
 const bus = connect(null, 3000);
 function decode(s) { try { return json(s); } catch (e) { return null; } };
@@ -60,6 +61,13 @@ function bluetooth() {
 	}
 	return { supported: false, enabled: null, reason: 'No Bluetooth rfkill device found' };
 };
+function flashlight() {
+	let max = number(text(FLASH + '/max_brightness'));
+	let cur = number(text(FLASH + '/brightness'));
+	if (max == null || max <= 0 || cur == null)
+		return { supported: false, enabled: null, on: null, max: null, reason: 'No torch LED brightness node' };
+	return { supported: true, enabled: cur > 0, on: cur > 0, max: max, level: cur };
+};
 function wifi() {
 	let state = call('network.wireless', 'status'), aps = [], radios = [];
 	if (state == null) return { available: false, enabled: null, aps: [], radios: [] };
@@ -111,9 +119,9 @@ function radio(m) {
 		sim_switch_supported: false, sim_switch_reason: SIM_REASON };
 };
 function status() {
-	let m = modem(), r = radio(m), w = wifi(), b = bluetooth();
+	let m = modem(), r = radio(m), w = wifi(), b = bluetooth(), f = flashlight();
 	let saved = decode(readfile(AIR));
-	return { ok: true, uptime: uptime(), battery: battery(), lte: r, wifi: w, bluetooth: b,
+	return { ok: true, uptime: uptime(), battery: battery(), lte: r, wifi: w, bluetooth: b, flashlight: f,
 		airplane: { enabled: !!saved, verified: saved ? r.enabled === false && w.enabled === false && (!b.supported || b.enabled === false) : null },
 		power: { restart: stat('/sbin/reboot') != null, poweroff: stat('/sbin/poweroff') != null } };
 };
@@ -124,6 +132,13 @@ function set_bluetooth(enabled) {
 	if (!b.supported || b.blocked) die(b.reason);
 	if (writefile(b.path + '/soft', enabled ? '0\n' : '1\n') == null) die('Cannot write Bluetooth rfkill');
 	if (bluetooth().enabled !== enabled) die('Bluetooth power readback mismatch');
+};
+function set_flashlight(enabled) {
+	let f = flashlight();
+	if (!f.supported) die(f.reason || 'No torch LED brightness node');
+	// Full scale is the real torch; 0 is off. Readback proves the write took.
+	if (writefile(FLASH + '/brightness', (enabled ? f.max : 0) + '\n') == null) die('Cannot write torch LED');
+	if (flashlight().on !== enabled) die('Torch LED readback mismatch');
 };
 function set_wifi(enabled, radios) {
 	if (!bus) die('ubus is unavailable');
@@ -166,11 +181,15 @@ function airplane(enabled) {
 };
 function control(p) {
 	if (type(p) != 'object' || p.confirmation != 'confirm-dashboard-action') die('Explicit confirmation required');
-	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'sim', 'restart', 'poweroff'], p.action) < 0) die('Unsupported action');
+	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight', 'sim', 'restart', 'poweroff'], p.action) < 0) die('Unsupported action');
 	if (p.action == 'sim') die(SIM_REASON);
-	if (index(['airplane', 'bluetooth', 'data', 'wifi'], p.action) >= 0 && type(p.enabled) != 'bool') die('enabled must be boolean');
+	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight'], p.action) >= 0 && type(p.enabled) != 'bool') die('enabled must be boolean');
 	if (p.action == 'airplane') return airplane(p.enabled);
 	if (readfile(AIR) != null && index(['bluetooth', 'data', 'wifi'], p.action) >= 0) die('Turn airplane mode off before changing individual radios');
+	if (p.action == 'flashlight') {
+		set_flashlight(p.enabled);
+		return { ok: true, verified: true, detail: 'Torch LED brightness read back from sysfs.' };
+	}
 	if (p.action == 'bluetooth') {
 		set_bluetooth(p.enabled);
 		return { ok: true, verified: true, detail: 'Bluetooth radio power read back from rfkill.' };

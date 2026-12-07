@@ -28,6 +28,11 @@ reject({action:'data', enabled:true, confirmation:'wrong'}, 'missing confirmatio
 reject(request('data', 'true'), 'string boolean is refused');
 check(control(request('bluetooth', true)).verified && bluetooth().enabled, 'Bluetooth on requires rfkill readback');
 check(control(request('bluetooth', false)).verified && !bluetooth().enabled, 'Bluetooth off requires rfkill readback');
+check(status().flashlight.supported && status().flashlight.enabled == false && status().flashlight.max == 255, 'flashlight reports the torch LED sysfs node, off by default, with its real scale');
+reject(request('flashlight', 'true'), 'string boolean is refused for flashlight');
+reject({action:'flashlight', enabled:true, confirmation:'wrong'}, 'flashlight requires explicit confirmation');
+check(control(request('flashlight', true)).verified && flashlight().on && files['/sys/class/leds/flashlight/brightness'] == '255\n', 'flashlight on writes the torch LED to full scale and reads back');
+check(control(request('flashlight', false)).verified && !flashlight().on && files['/sys/class/leds/flashlight/brightness'] == '0\n', 'flashlight off writes the torch LED to zero and reads back');
 control(request('wifi', false)); check(!wifi().enabled, 'Wi-Fi off uses netifd');
 control(request('wifi', true)); check(wifi().enabled, 'Wi-Fi on uses netifd');
 control(request('data', false)); check(state == 'registered', 'mobile data off reuses existing modem controller');
@@ -35,6 +40,8 @@ control(request('data', true)); check(state == 'connected', 'mobile data on reus
 let on = control(request('airplane', true));
 check(on.ok && status().airplane.verified && files[AIR] != null, 'airplane mode switches radios off and preserves restore state');
 reject(request('wifi', true), 'individual radios cannot override airplane mode');
+check(control(request('flashlight', true)).ok && flashlight().on, 'flashlight stays usable during airplane mode because the torch is not a radio');
+check(control(request('flashlight', false)).ok && !flashlight().on, 'flashlight turns back off during airplane mode');
 let off = control(request('airplane', false));
 check(off.ok && files[AIR] == null && state == 'connected' && wifi().enabled && !bluetooth().enabled, 'airplane restore retains prior data Wi-Fi and blocked Bluetooth states');
 control(request('airplane', true)); fail_data = true;

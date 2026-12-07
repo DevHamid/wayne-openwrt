@@ -51,6 +51,15 @@ already reported no qualified slot-switch operation. The UI includes the request
 Switch SIM control as disabled with the reason visible. Bluetooth means radio power,
 not pairing or a claim that Bluetooth tethering is installed.
 
+The flashlight is the rear camera torch: Qualcomm PM660L flash LED, driver
+`qcom,qpnp-flash-led-v2`, at `/sys/class/leds/flashlight` (brightness 0–255). It is
+a plain LED, not a radio, so the `flashlight` toggle is deliberately **not** gated
+by airplane mode and stays usable while radios are off. On requests it writes full
+scale and on completion reads brightness back; only a matching readback reports
+`verified`. A node that is missing or reports a non-numeric/zero `max_brightness`
+is shown unsupported rather than given a button that cannot work. Full scale is the
+torch; there is no intermediate brightness step.
+
 ## Observed verification
 
 On the physical phone through the USB bridge:
@@ -68,6 +77,11 @@ On the physical phone through the USB bridge:
   the dashboard does not substitute that questionable count for hostapd clients.
 - Bluetooth on then off: browser state and separate rfkill `soft=0` then `soft=1`
   readback matched. The original blocked/off state was restored.
+- Flashlight on then off through the real `ubus call wayne.dashboard control`
+  path on the phone: on drove `/sys/class/leds/flashlight/brightness` to 255 and
+  off returned it to 0, each reporting `ok:true, verified:true`. `wayne.dashboard
+  status` reports `flashlight:{supported:true,enabled:false,on:false,max:255}` at
+  rest. The brief write test returned the LED to 0 with no stuck-on state.
 - Mobile data off/on: browser state and fresh ModemManager status matched.
 - Wi-Fi off/on: browser state matched netifd; USB browser access stayed available.
 - Airplane on/off: browser state matched and previous LTE-data/Wi-Fi states restored.
@@ -79,9 +93,10 @@ On the physical phone through the USB bridge:
   target below 44px. Sampled normal text minimum contrast 4.6999:1 across the four
   combinations; focus outline solid 3px. Measurements use rendered CSS colours,
   including waiting for theme transitions and the component stylesheet.
-- Native ucode fixtures: 25 checks passed against the production backend functions
+- Native ucode fixtures: 32 checks passed against the production backend functions
   with isolated fake hardware, covering invalid/missing battery, signal-source
-  parsing, cache age, privacy, rejected input, all reversible controls, restore
+  parsing, cache age, privacy, rejected input, all reversible controls (including
+  the flashlight torch on/off readback and its airplane-mode independence), restore
   failures and fixed graceful power scheduling. Fixture values never reach the UI.
 - Host packaging tests: three passed; native-ucode test is skipped on this host
   because ucode is not installed, and the generated fixture was run on the phone.

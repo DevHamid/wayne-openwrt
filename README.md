@@ -22,10 +22,12 @@ light/dark tokens, typography and corner radii.
 - Wi-Fi shows each configured AP's SSID, runtime channel and hostapd client count.
   A stopped AP's configured channel is explicitly distinguished from a live channel.
 - Confirmed actions: airplane mode (cellular, Wi-Fi, Bluetooth), mobile data,
-  Wi-Fi, Bluetooth radio power, restart and graceful power off. Airplane mode saves
-  prior radio/data states in RAM for explicit restoration. USB management is kept
-  intact; radio toggles are temporary until reboot. Power-off requires the physical
-  button to start the phone again.
+  Wi-Fi, Bluetooth radio power, flashlight (rear camera torch LED), restart and
+  graceful power off. Airplane mode saves prior radio/data states in RAM for
+  explicit restoration. The torch is a plain LED, not a radio, so it stays
+  available in airplane mode. USB management is kept intact; radio toggles are
+  temporary until reboot. Power-off requires the physical button to start the
+  phone again.
 - **Switch SIM is visibly unsupported**, not a pretend toggle: this modem firmware
   exposes no qualified data-SIM switch. Two-card presence does not prove switching.
   Bluetooth is radio power only, not a pairing/tethering implementation.
@@ -37,9 +39,11 @@ hardware reads to ten seconds and keeps focused controls mounted across refreshe
 Assembly and packed-rootfs CI gates require every dashboard file.
 
 On-device verification includes live tiles plus data/Wi-Fi/airplane/Bluetooth
-round trips. Restart/power-off confirmation dialogs were cancelled; their fixed
-command scheduling is tested with isolated native ucode fixtures, not a claimed
-physical power-cycle test. See [dashboard evidence and source references](docs/evidence/wayne-dashboard.md).
+round trips and a flashlight on/off round trip through the real ubus control path,
+which drove the PM660L torch LED to full scale and back to zero.
+Restart/power-off confirmation dialogs were cancelled; their fixed command
+scheduling is tested with isolated native ucode fixtures, not a claimed physical
+power-cycle test. See [dashboard evidence and source references](docs/evidence/wayne-dashboard.md).
 
 ## 1. Project overview and current status
 

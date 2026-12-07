@@ -133,6 +133,26 @@ startup error, outside the dashboard module; the dashboard and actions still run
 Code, ROM assembly wiring, ACLs and regression fixtures are included together.
 [Verification details and upstream references](docs/evidence/wayne-dashboard.md).
 
+## Flashlight button restored to the home dashboard (7 December 2026)
+
+The home dashboard's quick actions had no **Flashlight** control. Git history
+shows one was never committed, so this is a new control rather than a revert.
+
+On the real phone the rear camera torch is the Qualcomm PM660L flash LED,
+driver `qcom,qpnp-flash-led-v2`, exposed at `/sys/class/leds/flashlight`
+(brightness 0–255). A brief on-device write test confirmed the node drives the
+real LED and returns to 0 cleanly (no stuck-on state).
+
+The dashboard now reads that node in `status` (`flashlight.supported`, `enabled`,
+`max`) and adds a `flashlight` toggle to the confirmed `control` action. It writes
+full scale for on and 0 for off, then reads the brightness back before reporting
+success. The torch is **not** a radio, so it stays usable in airplane mode and is
+not gated by it. Verified on-device through the real `ubus call
+wayne.dashboard control` path: on lit the LED (brightness 255) and off returned it
+to 0, both reporting `ok:true, verified:true`. The backend ucode fixture grew from
+25 to 32 checks, covering the sysfs read, on/off readback, confirmation/boolean
+rejection and airplane-mode independence.
+
 ## Requested app packages + VPNHide assessment — 7 December 2026
 
 Added the requested LuCI apps to the ImmortalWrt 24.10 image and assessed VPNHide.
