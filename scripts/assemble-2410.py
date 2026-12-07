@@ -590,6 +590,22 @@ def copy(repo, root, source, target, executable=True):
     path.chmod(0o755 if executable else 0o644)
 
 
+def install_wayne_dashboard(repo, root):
+    """Add the home/status include, narrow RPC endpoint and shadcn default."""
+    paths = [
+        'usr/libexec/rpcd/wayne.dashboard',
+        'usr/lib/wayne/dashboard.uc',
+        'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json',
+        'www/luci-static/resources/view/status/include/00_wayne.js',
+        'www/luci-static/resources/view/wayne-modem/dashboard.css',
+        'etc/uci-defaults/99-wayne-dashboard',
+    ]
+    for path in paths:
+        copy(repo, root, 'overlay-openwrt/' + path, path,
+             executable=path in ('usr/libexec/rpcd/wayne.dashboard',
+                                 'etc/uci-defaults/99-wayne-dashboard'))
+
+
 def install_wayne_radio(repo, root):
     """Install the MM-owned radio UI and passive, cached readout service."""
     paths = [
@@ -837,6 +853,7 @@ def main():
         link.unlink()
     packages += install_utils(root)
     install_wayne_radio(repo, root)
+    install_wayne_dashboard(repo, root)
     for svc in ('wpad',):
         link = root / f'etc/rc.d/S19{svc}'
         if not link.exists() and not link.is_symlink():

@@ -1,0 +1,15 @@
+#!/bin/sh
+# rpcd exec isolates hardware reads from rpcd's event loop.
+case "$1:$2" in
+	list:)
+		printf '%s\n' '{"status":{},"control":{"action":"","enabled":true,"confirmation":""}}'
+		;;
+	call:status)
+		exec /usr/bin/ucode /usr/lib/wayne/dashboard.uc status
+		;;
+	call:control)
+		# Never run simultaneous power/radio operations, even across sessions.
+		exec /usr/bin/flock -n /var/lock/wayne-dashboard.lock /usr/bin/ucode /usr/lib/wayne/dashboard.uc control
+		;;
+	*) exit 1 ;;
+esac

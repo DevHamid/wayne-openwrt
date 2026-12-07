@@ -1,0 +1,202 @@
+#!/usr/bin/ucode
+// Battery fields follow BFR-WEBUI-GO's sysfs approach, without Android services.
+import { readfile, writefile, glob, popen, unlink, stat } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+
+const AIR = '/var/run/wayne-dashboard-airplane.json';
+const SIM_REASON = 'This firmware exposes no qualified SIM-slot switch. Both cards may be present, but data-SIM switching is unsupported.';
+const bus = connect(null, 3000);
+function decode(s) { try { return json(s); } catch (e) { return null; } };
+function text(path) { let s = readfile(path); return s == null ? null : trim(s); };
+function number(s) {
+	return s != null && match('' + s, /^-?[0-9]+(\.[0-9]+)?$/) ? +s : null;
+};
+function quote(s) { return "'" + replace('' + s, /'/g, "'\\''") + "'"; };
+function run(args) {
+	let quoted = [];
+	for (let arg in args) push(quoted, quote(arg));
+	let p = popen(join(' ', quoted) + ' 2>&1', 'r');
+	if (!p) return { rc: -1, text: 'Cannot start command' };
+	let output = p.read('all');
+	return { rc: p.close(), text: output || '' };
+};
+function call(object, method, args) {
+	return bus ? bus.call(object, method, args || {}) : null;
+};
+function uptime() { return number(split(text('/proc/uptime') || '', ' ')[0]); };
+function mm(args) {
+	let argv = ['/usr/bin/mmcli', '--timeout=5', '-m', 'any'];
+	for (let arg in args) push(argv, arg);
+	return run(argv);
+};
+function modem() {
+	let r = mm(['--output-json']);
+	let m = (decode(r.text) || {}).modem;
+	return r.rc == 0 && (m?.generic?.plugin == 'qcom-soc') ? m : null;
+};
+function battery() {
+	let paths = glob('/sys/class/power_supply/*') || [];
+	// Prefer the physical battery to parallel/BMS pseudo supplies.
+	for (let path in paths) {
+		if (text(path + '/type') != 'Battery') continue;
+		let capacity = number(text(path + '/capacity'));
+		let status = text(path + '/status');
+		let temp = number(text(path + '/temp'));
+		let usb = number(text('/sys/class/power_supply/usb/online'));
+		return { present: true, source: path, percent: capacity != null && capacity >= 0 && capacity <= 100 ? capacity : null,
+			status: status || 'Unknown', charging: status == 'Charging', plugged: usb == null ? null : usb == 1,
+			temperature_c: temp == null ? null : temp / 10.0 };
+	}
+	return { present: false, percent: null, status: 'Unavailable', source: null };
+};
+function bluetooth() {
+	for (let path in glob('/sys/class/rfkill/rfkill*') || []) {
+		if (text(path + '/type') != 'bluetooth') continue;
+		let soft = text(path + '/soft'), hard = text(path + '/hard');
+		return { supported: soft == '0' || soft == '1', path: path,
+			enabled: soft == '0' && hard == '0', blocked: hard == '1',
+			reason: hard == '1' ? 'Hardware blocked' : 'Bluetooth radio power only; pairing is not configured here.' };
+	}
+	return { supported: false, enabled: null, reason: 'No Bluetooth rfkill device found' };
+};
+function wifi() {
+	let state = call('network.wireless', 'status'), aps = [], radios = [];
+	if (state == null) return { available: false, enabled: null, aps: [], radios: [] };
+	for (let name, radio in state) {
+		if (!match(name, /^[A-Za-z0-9_]+$/)) continue;
+		push(radios, { name: name, up: !!radio.up, pending: !!radio.pending });
+		for (let iface in radio.interfaces || []) {
+			if (iface.config?.mode != 'ap') continue;
+			let info = iface.ifname ? call('iwinfo', 'info', { device: iface.ifname }) : null;
+			let clients = iface.ifname && radio.up ? call('hostapd.' + iface.ifname, 'get_clients') : null;
+			let count = clients?.clients == null ? null : length(keys(clients.clients));
+			push(aps, { radio: name, up: !!radio.up, ssid: iface.config.ssid,
+				channel: radio.up ? (info?.channel || null) : null,
+				configured_channel: radio.config?.channel, clients: count });
+		}
+	}
+	let enabled = false, pending = false;
+	for (let r in radios) { enabled = enabled || r.up; pending = pending || r.pending; }
+	return { available: length(radios) > 0, enabled: enabled, pending: pending, aps: aps, radios: radios };
+};
+function radio(m) {
+	let cached = decode(readfile('/var/run/wayne-radio/status.json')) || {};
+	let age = cached.sample_uptime == null ? null : uptime() - cached.sample_uptime;
+	let fresh = age != null && age >= 0 && age < 180;
+	let lte = fresh ? (cached.signal?.lte || {}) : {};
+	let serving = fresh ? (cached.serving || {}) : {};
+	let signal = { rsrp: number(lte.rsrp), rsrq: number(lte.rsrq), rssi: number(lte.rssi), snr: number(lte.snr) };
+	if (signal.rsrp == null) signal.rsrp = number(serving.rsrp);
+	if (signal.rsrq == null) signal.rsrq = number(serving.rsrq);
+	let source = 'ModemManager / Wayne radio cache', measured = false;
+	// One passive NAS query fills RSSI/SNR even when MM signal polling is off.
+	let port = match(m?.generic?.['primary-port'] || '', /^qrtr([0-9]+)$/);
+	if (port && m.generic.state != 'disabled' && text('/sys/class/modem-boot/modem0/state') == 'online') {
+		let q = run(['/usr/bin/qmicli', '-d', 'qrtr://' + port[1], '--nas-get-signal-info']);
+		let active = false;
+		if (q.rc == 0) for (let line in split(q.text, '\n')) {
+			if (match(line, /^[A-Za-z0-9 -]+:$/)) active = trim(line) == 'LTE:';
+			if (!active) continue;
+			let v = match(line, /^[ \t]*(RSSI|RSRP|RSRQ|SNR):[ \t]*'(-?[0-9.]+) dB(m)?'/);
+			if (v) { signal[lc(v[1])] = number(v[2]); measured = true; }
+		}
+		if (measured) source = 'QMI NAS live + Wayne serving-cell cache';
+	}
+	return { present: m != null, state: m?.generic?.state || 'unavailable', operator: m?.['3gpp']?.['operator-name'],
+		data: m == null ? null : m.generic.state == 'connected',
+		enabled: m == null ? null : index(['disabled', 'disabling', 'failed', 'unknown'], m.generic.state) < 0,
+		signal: signal, source: source, band: fresh ? cached.rf?.band : null,
+		cache_age_seconds: age, cache_stale: !fresh, sim_slot: fresh ? cached.sim?.primary_gw_slot : null,
+		sim_switch_supported: false, sim_switch_reason: SIM_REASON };
+};
+function status() {
+	let m = modem(), r = radio(m), w = wifi(), b = bluetooth();
+	let saved = decode(readfile(AIR));
+	return { ok: true, uptime: uptime(), battery: battery(), lte: r, wifi: w, bluetooth: b,
+		airplane: { enabled: !!saved, verified: saved ? r.enabled === false && w.enabled === false && (!b.supported || b.enabled === false) : null },
+		power: { restart: stat('/sbin/reboot') != null, poweroff: stat('/sbin/poweroff') != null } };
+};
+function checked(result, message) { if (result.rc != 0) die(message + ': ' + result.text); };
+function set_modem(enabled) { checked(mm([enabled ? '--enable' : '--disable']), 'Modem request failed'); };
+function set_bluetooth(enabled) {
+	let b = bluetooth();
+	if (!b.supported || b.blocked) die(b.reason);
+	if (writefile(b.path + '/soft', enabled ? '0\n' : '1\n') == null) die('Cannot write Bluetooth rfkill');
+	if (bluetooth().enabled !== enabled) die('Bluetooth power readback mismatch');
+};
+function set_wifi(enabled, radios) {
+	if (!bus) die('ubus is unavailable');
+	for (let r in radios) {
+		bus.call('network.wireless', enabled ? 'up' : 'down', { device: r.name });
+		// netifd returns no payload on a successful up/down. null is not an error.
+		let error = bus.error();
+		if (error != null) die('Wi-Fi request failed for ' + r.name + ': ' + error);
+	}
+};
+function airplane(enabled) {
+	let saved = decode(readfile(AIR));
+	if (enabled) {
+		if (saved) die('Airplane mode is already requested; turn it off to restore radios');
+		let m = modem();
+		if (!m) die('Modem not available; airplane mode cannot be verified');
+		let w = wifi(), b = bluetooth();
+		if (!w.available) die('Wireless status unavailable; airplane mode cannot be verified');
+		saved = { modem: index(['disabled', 'disabling'], m.generic.state) < 0, data: m.generic.state == 'connected',
+			radios: [], bluetooth: b.supported ? b.enabled : null };
+		for (let r in w.radios) if (r.up) push(saved.radios, r);
+		// Save before the first write: even a partial failure has an explicit restore path.
+		if (writefile(AIR, sprintf('%J', saved)) == null) die('Cannot save radio restore state');
+		set_modem(false);
+		set_wifi(false, w.radios);
+		if (b.supported && b.enabled) set_bluetooth(false);
+	} else {
+		if (!saved) die('No airplane-mode restore state exists');
+		if (saved.modem) set_modem(true);
+		set_wifi(true, saved.radios || []);
+		if (saved.bluetooth === true) set_bluetooth(true);
+		if (saved.data) {
+			let connected = run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'connect']);
+			let result = decode(connected.text);
+			if (connected.rc != 0 || !result?.ok) die('Data restore failed: ' + (result?.detail || connected.text));
+		}
+		unlink(AIR);
+	}
+	return { ok: true, pending: true, detail: enabled ? 'Radios requested off. Check the live states; USB management stays available.' : 'Previous radio states requested. Wi-Fi and LTE registration may take a moment.' };
+};
+function control(p) {
+	if (type(p) != 'object' || p.confirmation != 'confirm-dashboard-action') die('Explicit confirmation required');
+	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'sim', 'restart', 'poweroff'], p.action) < 0) die('Unsupported action');
+	if (p.action == 'sim') die(SIM_REASON);
+	if (index(['airplane', 'bluetooth', 'data', 'wifi'], p.action) >= 0 && type(p.enabled) != 'bool') die('enabled must be boolean');
+	if (p.action == 'airplane') return airplane(p.enabled);
+	if (readfile(AIR) != null && index(['bluetooth', 'data', 'wifi'], p.action) >= 0) die('Turn airplane mode off before changing individual radios');
+	if (p.action == 'bluetooth') {
+		set_bluetooth(p.enabled);
+		return { ok: true, verified: true, detail: 'Bluetooth radio power read back from rfkill.' };
+	}
+	if (p.action == 'wifi') {
+		let w = wifi();
+		if (!w.available) die('No configured Wi-Fi radio');
+		set_wifi(p.enabled, w.radios);
+		return { ok: true, pending: true, detail: 'Wi-Fi request accepted. The live tile will confirm when the radio settles.' };
+	}
+	if (p.action == 'data') {
+		let r = run(['/usr/lib/wayne/wayne-modem-ctl.sh', p.enabled ? 'connect' : 'disconnect']);
+		let result = decode(r.text);
+		if (r.rc != 0 || !result?.ok) die(result?.detail || r.text);
+		return { ok: true, pending: true, detail: result.detail + '. Check the live LTE state.' };
+	}
+	// Same graceful procd/BusyBox shutdown used by luci-app-poweroffdevice.
+	// Close all RPC descriptors; allow the acknowledgement to leave before shutdown.
+	let command = p.action == 'restart' ? '/sbin/reboot' : '/sbin/poweroff';
+	checked(run(['/bin/sh', '-c', '(sleep 3; ' + command + ') </dev/null >/dev/null 2>&1 &']), 'Cannot schedule power action');
+	return { ok: true, pending: true, detail: p.action == 'restart' ? 'Restart scheduled. Reconnect after boot.' : 'Power off scheduled. Use the physical button to turn the phone on again.' };
+};
+let output;
+try {
+	if (ARGV[0] == 'status') output = status();
+	else if (ARGV[0] == 'control') output = control(decode(readfile('/dev/stdin')));
+	else die('Invalid invocation');
+} catch (e) { output = { ok: false, detail: '' + e }; }
+print(sprintf('%J\n', output));

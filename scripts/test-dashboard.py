@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Home include packaging and real ucode backend fixtures (UCODE optional)."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+BASE = Path(__file__).resolve().parents[1]
+OVERLAY = BASE / 'overlay-openwrt'
+spec = importlib.util.spec_from_file_location('assembly', BASE / 'scripts/assemble-2410.py')
+assert spec is not None and spec.loader is not None
+assembly = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(assembly)
+
+
+class DashboardPackaging(unittest.TestCase):
+    def test_dashboard_is_on_existing_home_and_installed_byte_exact(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            assembly.install_wayne_dashboard(BASE, root)
+            expected = [
+                'usr/libexec/rpcd/wayne.dashboard', 'usr/lib/wayne/dashboard.uc',
+                'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json',
+                'www/luci-static/resources/view/status/include/00_wayne.js',
+                'www/luci-static/resources/view/wayne-modem/dashboard.css',
+                'etc/uci-defaults/99-wayne-dashboard',
+            ]
+            for rel in expected:
+                self.assertEqual((root / rel).read_bytes(), (OVERLAY / rel).read_bytes())
+            for rel in [expected[0], expected[-1]]:
+                self.assertTrue((root / rel).stat().st_mode & 0o111)
+                subprocess.run(['sh', '-n', str(root / rel)], check=True)
+            self.assertFalse((root / 'usr/share/luci/menu.d').exists(), 'not a separate menu page')
+
+    def test_acl_is_method_scoped_without_generic_exec_or_uci(self):
+        acl = json.loads((OVERLAY / 'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json').read_text())
+        grant = acl['luci-app-wayne-dashboard']
+        self.assertEqual(grant['read'], {'ubus': {'wayne.dashboard': ['status']}})
+        self.assertEqual(grant['write'], {'ubus': {'wayne.dashboard': ['control']}})
+        advertised = subprocess.check_output(['sh', str(OVERLAY / 'usr/libexec/rpcd/wayne.dashboard'), 'list'], text=True)
+        self.assertEqual(set(json.loads(advertised)), {'status', 'control'})
+
+    def test_runtime_and_theme_are_wired_into_rom(self):
+        source = (BASE / 'scripts/assemble-2410.py').read_text()
+        self.assertIn('    install_wayne_dashboard(repo, root)', source)
+        self.assertIn("luci.main.mediaurlbase='/luci-static/shadcn'", (OVERLAY / 'etc/uci-defaults/99-wayne-dashboard').read_text())
+        ui = (OVERLAY / 'www/luci-static/resources/view/status/include/00_wayne.js').read_text()
+        self.assertNotIn('innerHTML', ui)
+        self.assertNotIn('setInterval', ui)
+
+    @unittest.skipUnless(os.environ.get('UCODE') or shutil.which('ucode'), 'native ucode not installed; run --emit-ucode fixtures on device')
+    def test_real_ucode_backend(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / 'dashboard-tests.uc'
+            script.write_text(backend_fixture())
+            subprocess.run([os.environ.get('UCODE', 'ucode'), str(script)], check=True)
+
+
+def backend_fixture():
+    source = (OVERLAY / 'usr/lib/wayne/dashboard.uc').read_text()
+    definitions = '\n'.join(line for line in source.split('let output;')[0].splitlines() if not line.startswith('import ') and not line.startswith('#!'))
+    # Substitute only imports and entry point. All production functions execute
+    # unchanged on the native ucode runtime, against isolated fake hardware.
+    return (BASE / 'scripts/fixtures/dashboard-prelude.uc').read_text() + '\n' + definitions + '\n' + (BASE / 'scripts/fixtures/dashboard-assertions.uc').read_text()
+
+
+if __name__ == '__main__':
+    import sys
+    if sys.argv[1:] == ['--emit-ucode']:
+        print(backend_fixture())
+    else:
+        unittest.main()

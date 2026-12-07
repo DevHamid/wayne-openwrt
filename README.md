@@ -4,6 +4,43 @@
 
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
+## Home/status pocket-modem dashboard
+
+**Status → Overview** now starts with live Battery, LTE signal and Wi-Fi tiles,
+followed by Android-style quick actions. This is the existing LuCI home page, not
+another modem page; all original status sections and Wayne Modem/Radio views remain.
+The ROM selects the installed **luci-theme-shadcn**, and the component inherits its
+light/dark tokens, typography and corner radii.
+
+- Battery percentage, charging status and temperature come from the phone's actual
+  `/sys/class/power_supply/*` entry whose `type` is `Battery` (on Wayne:
+  `/sys/class/power_supply/battery`). Missing/invalid readings are unavailable,
+  never fabricated zeroes. Temperature is converted from tenths of a degree.
+- LTE shows operator, state, RSRP/RSRQ/RSSI/SNR and measured active band. It reuses
+  the existing Wayne radio cache for serving-cell/band data and makes one passive
+  QMI NAS signal query; it never presents the allowed-band mask as an active band.
+- Wi-Fi shows each configured AP's SSID, runtime channel and hostapd client count.
+  A stopped AP's configured channel is explicitly distinguished from a live channel.
+- Confirmed actions: airplane mode (cellular, Wi-Fi, Bluetooth), mobile data,
+  Wi-Fi, Bluetooth radio power, restart and graceful power off. Airplane mode saves
+  prior radio/data states in RAM for explicit restoration. USB management is kept
+  intact; radio toggles are temporary until reboot. Power-off requires the physical
+  button to start the phone again.
+- **Switch SIM is visibly unsupported**, not a pretend toggle: this modem firmware
+  exposes no qualified data-SIM switch. Two-card presence does not prove switching.
+  Bluetooth is radio power only, not a pairing/tethering implementation.
+
+The narrow `wayne.dashboard` ubus object has read-only `status` and separately
+write-ACLed `control`; there is no browser-granted arbitrary exec, sysfs write or
+UCI access. The status include uses LuCI's existing poll loop, throttles its own
+hardware reads to ten seconds and keeps focused controls mounted across refreshes.
+Assembly and packed-rootfs CI gates require every dashboard file.
+
+On-device verification includes live tiles plus data/Wi-Fi/airplane/Bluetooth
+round trips. Restart/power-off confirmation dialogs were cancelled; their fixed
+command scheduling is tested with isolated native ucode fixtures, not a claimed
+physical power-cycle test. See [dashboard evidence and source references](docs/evidence/wayne-dashboard.md).
+
 ## 1. Project overview and current status
 
 The project runs an OpenWrt userspace on the phone's vendor Android Linux **4.19** kernel. It targets ImmortalWrt **24.10.4** for the recovery-installable product path; a newer mainline kernel or OpenWrt release is a separate future effort.

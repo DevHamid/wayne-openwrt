@@ -27,6 +27,30 @@ LTE also needs a separate healthy-boot check: one reboot during this work
 showed the existing ModemManager port-pairing retry problem; no modem code or
 configuration was changed for the Wi-Fi fix.
 
+## Home dashboard delivered (7 December 2026)
+
+The existing **LuCI Status → Overview home page** now opens with battery,
+LTE signal and Wi-Fi tiles plus a shadcn-styled Android-style quick-action panel.
+Live readings were verified on the real phone: actual battery sysfs, Telkomsel
+LTE signal and Band 1, and the `ImmortalWrt` AP on channel 36 with hostapd client
+count. Missing/stale data is identified rather than invented.
+
+Mobile data, Wi-Fi, airplane mode and Bluetooth radio-power toggles were each
+exercised off/on in the browser, with state read back and previous settings restored.
+The layout was checked at 390px and 1440px in light/dark mode, with no dashboard
+overflow, 44px-or-larger tap targets and measured text contrast above 4.5:1.
+The existing Wayne Modem and Wayne Radio pages are unchanged.
+
+**Limits:** SIM switching is explicitly disabled because the current firmware has
+no qualified data-slot switch. Restart/power-off confirmations were checked and
+cancelled; an actual shutdown/restart was not used as a UI test. Bluetooth toggles
+radio power only. The initial device reboot/modem-unavailable interval is recorded,
+not hidden. The installed shadcn header also emits an existing LuCI `String.format`
+startup error, outside the dashboard module; the dashboard and actions still run.
+
+Code, ROM assembly wiring, ACLs and regression fixtures are included together.
+[Verification details and upstream references](docs/evidence/wayne-dashboard.md).
+
 ## Where things stand
 
 | Capability | Status |

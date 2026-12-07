@@ -1,0 +1,7 @@
+{
+  "luci-app-wayne-dashboard": {
+    "description": "Wayne home dashboard telemetry and confirmed quick actions",
+    "read": { "ubus": { "wayne.dashboard": [ "status" ] } },
+    "write": { "ubus": { "wayne.dashboard": [ "control" ] } }
+  }
+}

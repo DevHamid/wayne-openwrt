@@ -1,0 +1,68 @@
+/* Inherit shadcn's actual colour tokens, typography and light/dark selection. */
+.wayne-dashboard {
+	color: var(--foreground, inherit);
+	font-family: inherit;
+	font-size: 14px;
+}
+.wayne-dashboard .wayne-tiles {
+	display: grid;
+	grid-template-columns: minmax(160px, .8fr) minmax(280px, 1.4fr) minmax(200px, 1fr);
+	gap: 1rem;
+}
+.wayne-dashboard .wayne-tile {
+	min-width: 0;
+	padding: 1.25rem;
+	background: var(--panel-bg, transparent);
+	border: 1px solid var(--border, #888);
+	border-radius: var(--radius-lg, .5rem);
+}
+.wayne-dashboard h4 { font-size: 1rem; font-weight: 600; margin: 0 0 1rem; }
+.wayne-dashboard p { margin: .5rem 0 0; overflow-wrap: anywhere; }
+.wayne-dashboard .wayne-value { display: block; font-size: 2.25rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.wayne-dashboard .wayne-operator, .wayne-dashboard .wayne-ssid { font-size: 1.4rem; overflow-wrap: anywhere; }
+.wayne-dashboard .wayne-detail { font-size: .85rem; color: var(--secondary-foreground, inherit); }
+.wayne-dashboard meter { display: block; width: 100%; height: 1.2rem; margin-top: .75rem; accent-color: var(--primary, currentColor); }
+.wayne-dashboard meter[hidden] { display: none; }
+.wayne-dashboard .wayne-signal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; margin: 1rem 0; }
+.wayne-dashboard dt { font-size: .8rem; color: var(--secondary-foreground, inherit); }
+.wayne-dashboard dd { margin: .2rem 0 0; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wayne-dashboard .wayne-quick { margin-top: 1.5rem; }
+.wayne-dashboard .wayne-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; }
+.wayne-dashboard button.wayne-action {
+	appearance: none;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: space-between;
+	min-width: 0;
+	min-height: 88px;
+	height: auto;
+	padding: 1rem;
+	gap: .5rem;
+	border: 1px solid var(--border, #888);
+	border-radius: var(--radius-xl, .75rem);
+	background: var(--secondary, transparent);
+	color: var(--foreground, inherit);
+	font: inherit;
+	text-align: left;
+	white-space: normal;
+	cursor: pointer;
+}
+.wayne-dashboard button.wayne-action > strong, .wayne-dashboard button.wayne-action > span { color: inherit; background: transparent; opacity: 1; }
+.wayne-dashboard .wayne-action span { font-size: .8rem; }
+.wayne-dashboard button.wayne-action:not([aria-pressed="true"]) { background: var(--secondary, transparent); color: var(--foreground, inherit); }
+.wayne-dashboard button.wayne-action[aria-pressed="true"] { background: var(--primary, #333); color: var(--primary-foreground, #fff); border-color: var(--primary, #333); }
+.wayne-dashboard button.wayne-action:hover:not(:disabled) { border-color: currentColor; text-decoration: underline; }
+.wayne-dashboard button.wayne-action:active:not(:disabled) { transform: translateY(1px); }
+.wayne-dashboard button.wayne-action:focus-visible { outline: 3px solid var(--ring, currentColor); outline-offset: 3px; }
+.wayne-dashboard button.wayne-action:disabled { cursor: not-allowed; opacity: .65; border-style: dashed; }
+.wayne-dashboard .wayne-notice { min-height: 1.5em; }
+.wayne-dashboard[data-stale] .wayne-tile { border-style: dashed; }
+.wayne-dashboard .wayne-ap + .wayne-ap { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border, #888); }
+@media (max-width: 1100px) { .wayne-dashboard .wayne-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wayne-dashboard .wayne-tile:nth-child(2) { grid-row: span 2; } }
+@media (max-width: 600px) {
+	.wayne-dashboard .wayne-tiles { grid-template-columns: minmax(0, 1fr); }
+	.wayne-dashboard .wayne-tile:nth-child(2) { grid-row: auto; }
+	.wayne-dashboard .wayne-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.wayne-dashboard button.wayne-action { padding: .8rem; }
+}

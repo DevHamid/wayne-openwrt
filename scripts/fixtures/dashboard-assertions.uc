@@ -1,0 +1,47 @@
+let passed = 0;
+function check(condition, label) { if (!condition) die('FAIL ' + label + '\n'); passed++; print('PASS ' + label + '\n'); };
+function reject(p, label) {
+	let before = length(commands), refused = false;
+	try { control(p); } catch (e) { refused = true; }
+	check(refused && length(commands) == before, label);
+};
+function request(action, enabled) { return { action: action, enabled: enabled, confirmation: 'confirm-dashboard-action' }; };
+let sample = status();
+check(sample.battery.percent == 72 && sample.battery.status == 'Charging' && sample.battery.charging && sample.battery.plugged && sample.battery.temperature_c == 32.5, 'battery uses physical sysfs and converts tenths of a degree');
+check(sample.wifi.aps[0].clients == 2 && sample.wifi.aps[0].channel == 36 && sample.wifi.aps[0].ssid == '<unsafe SSID>', 'Wi-Fi reports hostapd client count and runtime channel');
+check(index(sprintf('%J', sample), 'SECRET') < 0, 'Wi-Fi credentials are never published');
+check(sample.lte.signal.rsrp == -104 && sample.lte.signal.rsrq == -12 && sample.lte.signal.rssi == -72 && sample.lte.signal.snr == 8.5, 'only LTE section of live QMI signal is parsed');
+check(sample.lte.band == 'eutran-1' && sample.lte.cache_age_seconds == 10, 'band comes from fresh RF cache, not allowed band mask');
+files['/sys/class/power_supply/battery/capacity'] = 'not a number';
+check(battery().percent == null, 'malformed battery capacity is not zero');
+files['/sys/class/power_supply/battery/capacity'] = '101';
+check(battery().percent == null, 'out-of-range battery capacity is unavailable');
+files['/sys/class/power_supply/battery/type'] = 'BMS';
+check(!battery().present && battery().percent == null, 'missing physical battery has explicit empty state');
+files['/sys/class/power_supply/battery/type'] = 'Battery';
+files['/var/run/wayne-radio/status.json'] = '{"sample_uptime":1500,"rf":{"band":"eutran-3"}}';
+let stale = radio(null);
+check(stale.cache_stale && stale.band == null && stale.signal.rsrp == null, 'cache from another boot cannot become live LTE');
+reject(request('sim', true), 'unsupported SIM refuses all modem writes');
+reject(request('reboot;touch /etc/pwned', true), 'arbitrary action rejected before execution');
+reject({action:'data', enabled:true, confirmation:'wrong'}, 'missing confirmation rejected before execution');
+reject(request('data', 'true'), 'string boolean is refused');
+check(control(request('bluetooth', true)).verified && bluetooth().enabled, 'Bluetooth on requires rfkill readback');
+check(control(request('bluetooth', false)).verified && !bluetooth().enabled, 'Bluetooth off requires rfkill readback');
+control(request('wifi', false)); check(!wifi().enabled, 'Wi-Fi off uses netifd');
+control(request('wifi', true)); check(wifi().enabled, 'Wi-Fi on uses netifd');
+control(request('data', false)); check(state == 'registered', 'mobile data off reuses existing modem controller');
+control(request('data', true)); check(state == 'connected', 'mobile data on reuses existing modem controller');
+let on = control(request('airplane', true));
+check(on.ok && status().airplane.verified && files[AIR] != null, 'airplane mode switches radios off and preserves restore state');
+reject(request('wifi', true), 'individual radios cannot override airplane mode');
+let off = control(request('airplane', false));
+check(off.ok && files[AIR] == null && state == 'connected' && wifi().enabled && !bluetooth().enabled, 'airplane restore retains prior data Wi-Fi and blocked Bluetooth states');
+control(request('airplane', true)); fail_data = true;
+let failed = false; try { control(request('airplane', false)); } catch (e) { failed = true; }
+check(failed && files[AIR] != null, 'failed JSON data restore retains restore marker even with shell exit zero');
+fail_data = false; control(request('airplane', false));
+let count = length(commands);
+check(control(request('restart', false)).pending && control(request('poweroff', false)).pending, 'power actions report scheduling, not a verified power state');
+check(length(commands) == count + 2 && index(commands[-2], '/sbin/reboot') >= 0 && index(commands[-1], '/sbin/poweroff') >= 0, 'power actions use graceful fixed commands after acknowledgement');
+print('TOTAL ' + passed + ' backend checks passed\n');
