@@ -51,13 +51,14 @@ return baseclass.extend({
 			bluetooth: enabled ? _('Power the Bluetooth radio on? This does not configure Bluetooth pairing or tethering.') : _('Power the Bluetooth radio off?'),
 			flashlight: enabled ? _('Turn the rear torch LED on? It stays on and drains the battery until you turn it off.') : _('Turn the torch LED off?'),
 			flashlight_front: enabled ? _('Turn the front torch LED on? It stays on and drains the battery until you turn it off.') : _('Turn the front torch LED off?'),
+			sim: _('Switch the data SIM to the other card? Mobile data drops and reconnects on the new SIM, which may re-register on a different network.'),
 			restart: _('Restart the phone? All connections will drop until it has booted again.'),
 			poweroff: _('Power off the phone? All connections will drop. You must use its physical power button to turn it on again.')
 		};
 		if (!window.confirm(prompts[action])) return Promise.resolve();
 		this.busy = true; this.updateButtons();
 		this.notice.textContent = _('Sending request…');
-		return control(action, enabled, 'confirm-dashboard-action').then(function(result) {
+		return control(action, enabled, action === 'sim' ? 'confirm-sim-switch' : 'confirm-dashboard-action').then(function(result) {
 			self.notice.textContent = result.detail || _('No action result returned');
 			if (!result.ok) throw new Error(result.detail || _('Action failed'));
 			if (action === 'restart' || action === 'poweroff') {
@@ -82,9 +83,10 @@ return baseclass.extend({
 			data: lte.present && lte.enabled && !air, wifi: wifi.available && !wifi.pending && !air,
 			// The torch LED is not a radio: it stays usable in airplane mode.
 			flashlight: !!flash.supported, flashlight_front: !!front.supported,
-			sim: false, restart: d.power && d.power.restart, poweroff: d.power && d.power.poweroff
+			// Enabled when the modem reports a usable USIM in both slots.
+			sim: !!lte.sim_switch_supported, restart: d.power && d.power.restart, poweroff: d.power && d.power.poweroff
 		};
-		var captions = { sim: _('Unsupported on this firmware'), restart: _('Reboot phone'), poweroff: _('Physical button to turn on') };
+		var captions = { sim: lte.sim_slot != null ? _('Data SIM slot ') + lte.sim_slot : _('Switch data SIM'), restart: _('Reboot phone'), poweroff: _('Physical button to turn on') };
 		Object.keys(this.buttons).forEach(L.bind(function(action) {
 			var b = this.buttons[action], state = states[action];
 			b.disabled = !valid || !available[action];

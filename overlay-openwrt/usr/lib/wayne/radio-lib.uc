@@ -91,28 +91,61 @@ export function parse_rf(text) {
 };
 
 export function parse_uim(text) {
-	let out = { slots: [] }, current = null, app = null;
-	let primary = match(text, /Primary GW:[ \t]*slot '([0-9]+)'/);
-	if (primary) out.primary_gw_slot = int(primary[1]);
+	let out = { slots: [] }, current = null, app = null, want_aid = false;
+	let primary = match(text, /Primary GW:[ 	]*slot '([0-9]+)', application '([0-9]+)'/);
+	if (primary) { out.primary_gw_slot = int(primary[1]); out.primary_gw_application = int(primary[2]); }
 	let lines = split(text, '\n');
 	for (let i = 0; i < length(lines); i++) {
 		let line = trim(lines[i]), m = match(line, /^Slot \[([0-9]+)\]:/);
 		if (m) {
-			current = { slot: int(m[1]), applications: [] }; app = null;
+			current = { slot: int(m[1]), applications: [] }; app = null; want_aid = false;
 			push(out.slots, current); continue;
 		}
 		if (!current) continue;
+		// The USIM AID is printed as colon-separated hex on the line after its label.
+		if (match(line, /^Application ID:/)) { want_aid = true; continue; }
+		if (want_aid) {
+			let hex = match(line, /^([0-9A-F:]+)$/);
+			if (hex) app.aid = replace(hex[1], /:/g, '');
+			want_aid = false;
+			continue;
+		}
 		m = match(line, /^Card state: '([^']+)'/);
 		if (m) current.card_state = m[1];
 		m = match(line, /^Application \[([0-9]+)\]:/);
-		if (m) { app = {}; push(current.applications, app); }
+		if (m) { app = { index: int(m[1]) }; push(current.applications, app); continue; }
 		if (!app) continue;
-		m = match(line, /^Application type:[ \t]*'([a-z0-9-]+)/);
+		m = match(line, /^Application type:[ 	]*'([a-z0-9-]+)/);
 		if (m) app.type = m[1];
 		m = match(line, /^Application state: '([a-z0-9-]+)'/);
 		if (m) app.state = m[1];
 	}
 	return out;
+};
+// A slot is a switch destination when it holds a physical USIM (SIM card type 2)
+// with a readable AID. Card state 'present' is enough; application 'ready' is only
+// required for the currently-provisioned card.
+export function sim_usim_aid(slot) {
+	if (!slot || type(slot.applications) != 'array') return null;
+	for (let i = 0; i < length(slot.applications); i++) {
+		let a = slot.applications[i];
+		if (a && a.type == 'usim' && a.aid) return a.aid;
+	}
+	return null;
+};
+export function primary_gw_slot(sim) {
+	return (sim && sim.primary_gw_slot != null) ? sim.primary_gw_slot : null;
+};
+// True when a USIM is present and readable in at least two slots, so the UIM
+// primary-GW provisioning session can be moved between them.
+export function sim_can_switch(sim) {
+	let slots = (sim && type(sim.slots) == 'array') ? sim.slots : [];
+	let count = 0;
+	for (let i = 0; i < length(slots); i++) {
+		let s = slots[i];
+		if (s && s.card_state == 'present' && sim_usim_aid(s)) count++;
+	}
+	return count >= 2;
 };
 export function make_status(info, signal, cell_lines, rf_text, sim) {
 	let g = info.generic || {}, net = info['3gpp'] || {};
@@ -123,10 +156,12 @@ export function make_status(info, signal, cell_lines, rf_text, sim) {
 		current_bands: g['current-bands'] || [], current_modes: g['current-modes'],
 		supported_bands: g['supported-bands'] || [], modes: [], cells: [],
 		rf: parse_rf(rf_text), sim: sim || { slots: [] },
-		capabilities: { sim_switch: false, channel_lock: false, lte_only: false,
+		capabilities: { sim_switch: sim_can_switch(sim || {}), channel_lock: false, lte_only: false,
 			bands: length(g['supported-bands'] || []) > 0,
 			modes: length(g['supported-modes'] || []) > 0 },
-		sim_switch_reason: 'SIM switching is not yet qualified. UIM Get Slot Status returned NotSupported, but the separate provisioning-session path is not disproven. Device switching tests remain open.',
+		sim_switch_reason: sim_can_switch(sim || {})
+			? 'Data-SIM switching is supported by moving the UIM primary-GW provisioning session to the other card. Use the Switch SIM action on the Pocket Modem home dashboard; this page shows the active slot only.'
+			: 'Data-SIM switching needs a present USIM with a readable application in both slots. Only one card is currently usable.',
 		channel_lock_reason: 'No qualified stock MM/qmicli EARFCN or PCI setter. Band masks restrict frequency ranges, not individual channels or cells.' };
 	let supported = g['supported-modes'] || [];
 	for (let i = 0; i < length(supported); i++) {
