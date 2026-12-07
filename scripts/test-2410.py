@@ -459,6 +459,103 @@ class LuCIAppTests(unittest.TestCase):
         self.assertIn("option apn", cfg)
 
 
+class UtilityDependencyTests(unittest.TestCase):
+    def install_fixture(self, root, providers, dependency='uci-firewall'):
+        import io
+        import tarfile
+        from unittest.mock import patch
+
+        # Only curl is fetched; all other requested utilities are in the image.
+        present = [
+            'openssh-sftp-server', 'tcpdump', 'ethtool', 'ip-full', 'htop',
+            'procps-ng', 'rsync', 'luci-app-sms-manager', 'ucode', 'ucode-mod-fs',
+            'ucode-mod-uci', 'flock', 'rpcd-mod-file', 'sms-tool', 'adguardhome',
+            'luci-app-dockerman',
+        ]
+        records = [dict(Package=name, Version='1', Status='install ok installed')
+                   for name in present] + providers
+        status = root / 'usr/lib/opkg/status'
+        (status.parent / 'info').mkdir(parents=True)
+        status.write_text('\n\n'.join('\n'.join(f'{k}: {v}' for k, v in p.items())
+                                    for p in records) + '\n\n')
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode='w:gz'):
+            pass
+        payload = io.BytesIO()
+        with tarfile.open(fileobj=payload, mode='w:gz') as archive:
+            member = tarfile.TarInfo('data.tar.gz')
+            member.size = len(data.getvalue())
+            archive.addfile(member, io.BytesIO(data.getvalue()))
+        ipk = payload.getvalue()
+        index = gzip.compress((
+            'Package: curl\nVersion: 1\nFilename: curl.ipk\n'
+            f'Depends: {dependency}\nSHA256sum: {assembly.digest(ipk)}\n\n'
+        ).encode())
+
+        def fetch(url):
+            if url.endswith('Packages.gz'):
+                return index
+            if url.endswith('/curl.ipk'):
+                return ipk
+            self.fail(f'Unexpected fetch: {url}')
+
+        with patch.object(assembly, 'fetch', side_effect=fetch), \
+                patch.object(assembly, 'COMMUNITY_FEED', ''):
+            added = assembly.install_utils(root)
+        return added, list(assembly.package_fields(status.read_text()))
+
+    def test_installed_firewall_provider_satisfies_virtual_dependency(self):
+        for name in ('firewall', 'firewall4'):
+            with self.subTest(provider=name), tempfile.TemporaryDirectory() as temp:
+                provider = dict(Package=name, Version='1',
+                                Provides='other-firewall, uci-firewall',
+                                Status='install ok installed')
+                added, records = self.install_fixture(Path(temp), [provider])
+                self.assertEqual([p['Package'] for p in added], ['curl'])
+                self.assertIn(provider, records)
+                self.assertNotIn('uci-firewall', [p['Package'] for p in records])
+                curl = next(p for p in records if p['Package'] == 'curl')
+                self.assertEqual(curl['Depends'], 'uci-firewall')
+
+    def test_virtual_dependency_requires_an_installed_provider(self):
+        for providers in ([], [dict(Package='firewall', Version='1',
+                                    Provides='uci-firewall',
+                                    Status='deinstall ok config-files')]):
+            with self.subTest(providers=providers), tempfile.TemporaryDirectory() as temp:
+                with self.assertRaisesRegex(ValueError,
+                        'Package not found in any feed: uci-firewall'):
+                    self.install_fixture(Path(temp), providers)
+
+    def test_unknown_dependency_still_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            provider = dict(Package='firewall', Version='1',
+                            Provides='uci-firewall', Status='install ok installed')
+            with self.assertRaisesRegex(ValueError,
+                    'Package not found in any feed: missing-helper'):
+                self.install_fixture(Path(temp), [provider], 'missing-helper')
+
+    def test_virtual_dependency_preserves_exact_version_check(self):
+        with tempfile.TemporaryDirectory() as temp:
+            provider = dict(Package='firewall', Version='1',
+                            Provides='uci-firewall', Status='install ok installed')
+            with self.assertRaisesRegex(ValueError,
+                    'Version mismatch uci-firewall: 1 != 2'):
+                self.install_fixture(Path(temp), [provider], 'uci-firewall (= 2)')
+
+    def test_real_installed_package_takes_precedence_over_virtual_alias(self):
+        with tempfile.TemporaryDirectory() as temp:
+            providers = [
+                dict(Package='firewall', Version='1', Provides='uci-firewall',
+                     Status='install ok installed'),
+                dict(Package='uci-firewall', Version='2', Status='install ok installed'),
+            ]
+            added, records = self.install_fixture(
+                Path(temp), providers, 'uci-firewall (= 2)')
+            self.assertEqual([p['Package'] for p in added], ['curl'])
+            for provider in providers:
+                self.assertIn(provider, records)
+
+
 class RadioPackagingTests(unittest.TestCase):
     def test_radio_installed_tree_has_all_entrypoints_and_passive_boot(self):
         import json

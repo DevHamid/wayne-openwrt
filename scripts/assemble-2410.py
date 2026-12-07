@@ -633,6 +633,17 @@ def install_utils(root):
     status = root / 'usr/lib/opkg/status'
     old = list(package_fields(status.read_text()))
     installed = {p['Package']: p for p in old}
+    # Installed virtual packages are satisfied too: the base rootfs's firewall4
+    # and our legacy firewall replacement both Provide uci-firewall, which has
+    # no standalone armsr feed ipk. Keep the provider's real status record and
+    # the consumer's Depends intact; never invent an installed virtual package.
+    for p in old:
+        if p.get('Status', '').split()[-1:] != ['installed']:
+            continue
+        for provided in p.get('Provides', '').split(','):
+            provided = provided.strip()
+            if provided:
+                installed.setdefault(provided, p)
     index = {}
     # Merge the target-built userspace feed too: dockerd (via luci-app-dockerman)
     # Depends on iptables-mod-extra / ip6tables, which the armsr target publishes
