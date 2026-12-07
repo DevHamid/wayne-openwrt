@@ -3,12 +3,20 @@
 import { readfile, writefile, glob, popen, unlink, stat } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
+import { parse_uim, sim_usim_aid, primary_gw_slot, sim_can_switch } from './radio-lib.uc';
 
 const AIR = '/var/run/wayne-dashboard-airplane.json';
 const FLASH = '/sys/class/leds/flashlight';
 const FRONT = '/sys/class/leds/led:torch_2';
 const FRONT_SWITCH = '/sys/class/leds/led:switch_1';
-const SIM_REASON = 'SIM switching is not yet qualified. MM slot mapping is unavailable; the separate QMI provisioning path still needs device testing. This is not proof of a hardware limitation.';
+const SIM_CONFIRM = 'confirm-sim-switch';
+// Data-SIM switching uses the Qualcomm UIM Change Provisioning Session (0x0038)
+// operation with the primary-GW session type. This is a different operation from
+// the physical-slot mapping (Switch Slot 0x0046), which this firmware rejects via
+// Get Slot Status NotSupported. Verified on device: activating the destination
+// slot's USIM moves primary-GW provisioning to that card and is reversible.
+const SIM_SESSION_TYPE = 'primary-gw-provisioning';
+const SIM_UNAVAILABLE = 'Data-SIM switching needs a present USIM in both slots.';
 const bus = connect(null, 3000);
 function decode(s) { try { return json(s); } catch (e) { return null; } };
 function text(path) { let s = readfile(path); return s == null ? null : trim(s); };
@@ -144,7 +152,9 @@ function radio(m) {
 		enabled: m == null ? null : index(['disabled', 'disabling', 'failed', 'unknown'], m.generic.state) < 0,
 		signal: signal, source: source, band: fresh ? cached.rf?.band : null,
 		cache_age_seconds: age, cache_stale: !fresh, sim_slot: fresh ? cached.sim?.primary_gw_slot : null,
-		sim_switch_supported: false, sim_switch_reason: SIM_REASON };
+		sim_slots: fresh ? (cached.sim?.slots || []) : [],
+		sim_switch_supported: fresh ? sim_can_switch(cached.sim || {}) : false,
+		sim_switch_reason: fresh && !sim_can_switch(cached.sim || {}) ? SIM_UNAVAILABLE : null };
 };
 function status() {
 	let m = modem(), r = radio(m), w = wifi(), b = bluetooth(), f = flashlight();
@@ -207,10 +217,81 @@ function airplane(enabled) {
 	}
 	return { ok: true, pending: true, detail: enabled ? 'Radios requested off. Check the live states; USB management stays available.' : 'Previous radio states requested. Wi-Fi and LTE registration may take a moment.' };
 };
+// Switch which physical USIM carries the data subscription by moving the UIM
+// primary-GW provisioning session to the other slot. Verified on device: this is
+// reversible and needs no reboot. It intentionally drops the data bearer; the
+// caller re-establishes it afterwards.
+function sim_port() {
+	let m = modem();
+	if (!m) die('Modem not available');
+	let port = match(m?.generic?.['primary-port'] || '', /^qrtr([0-9]+)$/);
+	if (!port || text('/sys/class/modem-boot/modem0/state') != 'online')
+		die('No online Wayne QRTR port for SIM switching');
+	return 'qrtr://' + port[1];
+};
+function switch_sim() {
+	let dev = sim_port();
+	// Read card state fresh: the cached inventory can be stale right after a swap.
+	let r = run(['/usr/bin/qmicli', '-d', dev, '--uim-get-card-status']);
+	if (r.rc != 0) die('Cannot read SIM card status; SIM not switched');
+	let sim = parse_uim(r.text);
+	let slots = type(sim.slots) == 'array' ? sim.slots : [];
+	let candidates = [];
+	for (let i = 0; i < length(slots); i++) {
+		let s = slots[i], aid = sim_usim_aid(s);
+		if (s && s.card_state == 'present' && aid) push(candidates, { slot: s.slot, aid: aid });
+	}
+	if (length(candidates) < 2)
+		die('A second USIM must be present to switch; only ' + length(candidates) + ' card is usable');
+	let from = primary_gw_slot(sim);
+	let to = null;
+	for (let i = 0; i < length(candidates); i++)
+		if (candidates[i].slot != from) { to = candidates[i]; break; }
+	if (!to || to.slot == from) die('No alternate USIM slot to switch to');
+	// Drop the data session first: provisioning changes while a bearer is up are
+	// what the firmware is least likely to honour cleanly.
+	let connected = modem()?.generic?.state == 'connected';
+	if (connected) {
+		let d = run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'disconnect']);
+		if (d.rc != 0) die('Could not disconnect the data bearer before switching');
+	}
+	let argv = ['/usr/bin/qmicli', '-d', dev, '--uim-change-provisioning-session',
+		'session-type=' + SIM_SESSION_TYPE + ',activate=yes,slot=' + to.slot + ',aid=' + to.aid];
+	let sw = run(argv);
+	if (sw.rc != 0) {
+		let detail = trim(sw.text) || 'qmicli reported failure';
+		if (connected) run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'connect']);
+		die('Modem refused the SIM switch: ' + detail);
+	}
+	// Read back the provisioning mapping; only a confirmed move counts as success.
+	let v = run(['/usr/bin/qmicli', '-d', dev, '--uim-get-card-status']);
+	let now = v.rc == 0 ? parse_uim(v.text) : {};
+	let active = primary_gw_slot(now);
+	if (active != to.slot) {
+		if (connected) run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'connect']);
+		die('SIM switch did not take effect (primary GW still slot ' + (active == null ? 'unknown' : active) + '); no retry was sent');
+	}
+	let reconnected = false;
+	if (connected) {
+		let c = run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'connect']);
+		reconnected = c.rc == 0;
+	}
+	return { ok: true, verified: true, pending: true,
+		detail: 'Data SIM switched to slot ' + to.slot + ' (was slot ' + (from == null ? '?' : from) + '). Provisioning read back. ' +
+			(reconnected ? 'Mobile data is reconnecting on the new SIM.' : 'Reconnect mobile data to use the new SIM.') };
+};
 function control(p) {
-	if (type(p) != 'object' || p.confirmation != 'confirm-dashboard-action') die('Explicit confirmation required');
+	// The generic dashboard token covers radio/power toggles; SIM switching carries
+	// its own stronger token, validated in the sim branch below.
+	if (type(p) != 'object' || (p.confirmation != 'confirm-dashboard-action' && p.confirmation != SIM_CONFIRM))
+		die('Explicit confirmation required');
 	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight', 'flashlight_front', 'sim', 'restart', 'poweroff'], p.action) < 0) die('Unsupported action');
-	if (p.action == 'sim') die(SIM_REASON);
+	// SIM switching changes which card carries the data subscription. It needs its
+	// own explicit confirmation, stronger than the generic dashboard token.
+	if (p.action == 'sim') {
+		if (p.confirmation != SIM_CONFIRM) die('Explicit SIM-switch confirmation required');
+		return switch_sim();
+	}
 	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight', 'flashlight_front'], p.action) >= 0 && type(p.enabled) != 'bool') die('enabled must be boolean');
 	if (p.action == 'airplane') return airplane(p.enabled);
 	if (readfile(AIR) != null && index(['bluetooth', 'data', 'wifi'], p.action) >= 0) die('Turn airplane mode off before changing individual radios');
