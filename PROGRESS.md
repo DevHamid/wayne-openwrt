@@ -133,6 +133,57 @@ startup error, outside the dashboard module; the dashboard and actions still run
 Code, ROM assembly wiring, ACLs and regression fixtures are included together.
 [Verification details and upstream references](docs/evidence/wayne-dashboard.md).
 
+## Requested app packages + VPNHide assessment — 7 December 2026
+
+Added the requested LuCI apps to the ImmortalWrt 24.10 image and assessed VPNHide.
+
+**Shipped (7 of 8).** `adguardhome` and `luci-app-dockerman` come from the official
+24.10 feeds. `luci-app-guest-wifi`, `luci-app-store`, `luci-app-advanced` (kenzok8),
+`luci-app-tailscale-community` (Tokisaki-Galaxy) and `luci-app-mini-diskmanager`
+(4IceG) are not in any official feed, so a new
+`.github/workflows/build-community-packages.yml` compiles them against the
+**ImmortalWrt 24.10 SDK** (armsr/armv8) and uploads a `community-packages-2410`
+artifact; `build-2410-split-rom.yml` takes a `community_run` input and injects it
+as a local feed via `WAYNE_COMMUNITY_FEED`. All install through `assemble-2410.py`
+into the opkg database (real, listable packages), not a bare tar overwrite.
+
+**Docker host.** `luci-app-dockerman` pulls `dockerd`, whose kmod deps
+(`kmod-veth`, `kmod-ipt-nat`, `kmod-ipt-nat6`, `kmod-ipt-physdev`, `kmod-nf-ipvs`,
+`kmod-fs-btrfs`) and iptables/ip6tables frontends can never resolve — the armsr
+target publishes no kmods. The vendor kernel already builds the essential Docker
+plumbing in (`VETH`, `BRIDGE`, `OVERLAY_FS`, namespaces, cgroups, `NF_CONNTRACK`,
+`NF_NAT`, `MASQUERADE`), so `assemble-2410.py` strips the unsatisfiable kmod +
+frontend deps from the docker-chain control records and installs the stack. A
+feed-closure probe confirmed the full engine (`dockerd`, `docker`, `docker-compose`,
+`containerd`, `tini`) resolves with **no kmod reached** (~303 MiB; the 6 GB system
+partition absorbs it). Gaps: btrfs storage driver, IPv6 NAT, physdev match.
+
+**lite-watchdog — blocker, not shipped.** Needs `kmod-usb-serial` +
+`kmod-usb-serial-option` (USB-serial GSM watchdog via `comgt`); the vendor kernel
+has no USB-serial host driver (`CONFIG_USB_G_SERIAL` unset, no `option.ko`). A
+kmod-stripped copy would be a LuCI page whose function cannot run — omitted.
+
+**VPNHide — assessed, not integrated (not cleanly feasible).** Its backend core is
+a custom **kernel** component (`/dev/vpnhide_ctrl` ioctl ABI, per-app-UID
+interface/netlink/procfs/socket hiding); published modules target Android GKI
+5.10–6.18, not this vendor 4.19 kernel, and a userspace `.ipk` cannot supply a
+kernel feature — the daemon exits if it cannot open that device, so packaging it
+alone installs a nonfunctional service. The frontend is an Android Kotlin/LSPosed
+module (needs Android's framework), so a LuCI page would be a from-scratch
+rewrite. Protection is local to the device hosting the apps, so a router-side
+install would not hide downstream phones. Backend license is also unresolved (no
+repository-wide LICENSE; some GPL-2.0 kernel files). Closest alternative: terminate
+the VPN on the router (`openvpn-openssl` + `luci-app-openvpn`; `CONFIG_TUN=y` is
+built in).
+
+**25 test line — blocked.** ImmortalWrt 25.12.2 switched packaging from opkg/`.ipk`
+to **APK** and ships only disk/rootfs images (no `Image.gz-dtb` + cpio initramfs
+the split-ROM assembly consumes), and there is no 25-branch vendor 4.19 kernel
+artifact matching the phone's modem/WLAN bring-up. A real 25 build means a new
+kernel line plus an APK-format rewrite of the assembler and sysupgrade path —
+tracked separately rather than risked against the just-stabilized 24 baseline.
+`vendorUP.zip` still ships as a separate release asset, never bundled.
+
 ## Where things stand
 
 | Capability | Status |

@@ -223,6 +223,91 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 
+### Requested app packages (added 2026-12-07)
+
+Eight apps were requested for the ImmortalWrt 24.10 image. Seven ship; one is a
+documented blocker. They are installed by `scripts/assemble-2410.py` into the
+opkg database (not a bare tar overwrite), so each is a real, listable package.
+
+| Package | Source | Status |
+|---|---|---|
+| `adguardhome` | official `packages` feed | ships (DNS ad-blocking, ~29 MiB) |
+| `luci-app-dockerman` | official `luci` feed | ships — Docker host UI (see note) |
+| `luci-app-guest-wifi` | kenzok8, built from source | ships (24.10 SDK build) |
+| `luci-app-store` | kenzok8, built from source | ships (24.10 SDK build) |
+| `luci-app-advanced` | kenzok8, built from source | ships (24.10 SDK build) |
+| `luci-app-tailscale-community` | Tokisaki-Galaxy, built from source | ships (24.10 SDK build) |
+| `luci-app-mini-diskmanager` | 4IceG, built from source | ships (24.10 SDK build) |
+| `luci-app-lite-watchdog` | 4IceG | **NOT shipped — blocker below** |
+
+**How the source-only apps are built.** Five of these are not in any official
+24.10 feed, and their upstream repos publish either source only (kenzok8) or
+newer releases that dropped the opkg `.ipk` for the APK format used by
+ImmortalWrt 25.x. `.github/workflows/build-community-packages.yml` compiles them
+against the **ImmortalWrt 24.10 SDK** (armsr/armv8) so the resulting `.ipk` match
+the rootfs ABI and package format exactly, and uploads a
+`community-packages-2410` artifact. `build-2410-split-rom.yml` takes a
+`community_run` input; when set it downloads that artifact and points
+`assemble-2410.py` at it via `WAYNE_COMMUNITY_FEED` as a local feed. Leaving
+`community_run` empty builds the historical image with no community apps.
+
+**Docker host note.** `luci-app-dockerman` pulls `dockerd`, which hard-depends on
+`kmod-veth`, `kmod-ipt-nat`, `kmod-ipt-nat6`, `kmod-ipt-physdev`, `kmod-nf-ipvs`,
+`kmod-fs-btrfs`, plus `iptables`/`ip6tables` frontends that drag further kmods.
+The armsr/armv8 target publishes **no** kmod packages, and this image runs the
+vendor kernel whose features are built in (`=y`), so those kmods can never
+resolve. The vendor kernel already builds the essential Docker plumbing in —
+`VETH`, `BRIDGE`, `OVERLAY_FS`, `NAMESPACES`, `NET_NS`, cgroups, `NF_CONNTRACK`,
+`NF_NAT`, `MASQUERADE`, `XT_MATCH_IPVS` (see `kernel-config-fragment.txt`) — so
+`assemble-2410.py` installs the Docker stack by **stripping the unsatisfiable
+kmod/iptables-frontend deps** from those control records. Docker works for
+bridge/veth/overlay/NAT containers (the pocket-modem Docker-host use case).
+Known gaps, because the kernel lacks the option: **btrfs storage driver**,
+**IPv6 NAT**, **physdev match**. The added stack is ~300 MiB; the 6 GB system
+partition absorbs it.
+
+**lite-watchdog blocker.** Its watchdog scripts drive a USB-serial GSM modem via
+`comgt` and hard-depend on `kmod-usb-serial` + `kmod-usb-serial-option`. The
+vendor kernel has no USB-serial host driver (`CONFIG_USB_G_SERIAL` is unset and
+there is no `option.ko`). Shipping a kmod-stripped copy would install a LuCI page
+whose core function cannot run on this hardware — a broken package, not a
+feature — so it is intentionally omitted. Closest alternative for "auto-restart a
+hung modem": the built-in `wayne-modem` control (`Network → Wayne Modem` →
+Restart) plus `luci-app-lite-watchdog` upstream, once a kernel with USB-serial
+host support is built.
+
+**VPNHide — assessed, not integrated.** [soranerai/vpnhide_next_backend] and
+[vpnhide_next] were evaluated for packaging as an OpenWrt `.ipk` + LuCI app.
+Verdict: **not cleanly feasible.** The backend's core is a custom **kernel**
+component (interface/netlink/procfs/socket hiding per-app-UID) reached through a
+`/dev/vpnhide_ctrl` ioctl ABI; its published modules target Android GKI 5.10–6.18,
+not this vendor 4.19 kernel, and a userspace `.ipk` cannot supply a kernel
+feature. The daemon exits immediately if it cannot open that control device, so
+packaging it alone would install a nonfunctional service. The existing frontend
+(`vpnhide_next`) is an Android Kotlin/LSPosed module requiring Android's
+framework — OpenWrt has neither, so a LuCI page would be a from-scratch rewrite,
+not a repackaging. Protection is also local to the device hosting the apps, so
+running it on the router would not hide downstream phones' VPN flag. License is
+a further blocker: the frontend is MIT but the backend has no repository-wide
+license (only some GPL-2.0 kernel/policy files) — clarify before redistributing.
+**Closest alternative:** terminate the VPN on the router so no phone runs a local
+VPN transport — `openvpn-openssl` + `luci-app-openvpn` (needs TUN, which the
+kernel builds in as `CONFIG_TUN=y`). Per-client policy routing (`pbr`) and
+`sing-box` both declare kmod deps and are not automatically safe here.
+
+### Dual build line: 24 stable + 25 test
+
+The 24 line (`build-2410-split-rom.yml`) remains the stable, device-tested
+baseline and now optionally carries the community apps. A true ImmortalWrt **25**
+test build is **blocked**, not merely unstarted: 25.12.2 switched the package
+manager from opkg/`.ipk` to **APK**, and ships only disk/rootfs images (no
+`Image.gz-dtb` + cpio initramfs the wayne split-ROM assembly consumes), and there
+is no 25-branch vendor 4.19 kernel artifact matching the phone's modem/WLAN
+bring-up. Porting would mean a new kernel line plus an APK-format rewrite of the
+assembler and sysupgrade path — a separate, risky effort, tracked on its own card
+rather than risked against a just-stabilized 24 baseline. `vendorUP.zip` continues
+to ship as a separate release asset, never bundled.
+
 ## 7. Troubleshooting by layer
 
 ### Wi-Fi PHY is absent after a fresh flash

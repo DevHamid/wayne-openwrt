@@ -15,6 +15,10 @@ on:
         description: Release tag the ROM assets will live under; needed for an online OTA manifest (empty = offline manifest only)
         required: false
         default: ''
+      community_run:
+        description: 'Run id of "Build community LuCI packages (24.10 SDK)" whose community-packages-2410 artifact to inject (empty = build WITHOUT the community LuCI apps)'
+        required: false
+        default: ''
   push:
     # Single push block: `tags` is the only key, so a `v*` tag push triggers this
     # workflow directly (GitHub ANDs branches+paths+tags WITHIN one block, but a
@@ -41,6 +45,10 @@ jobs:
       SOURCE_RUN: ${{ inputs.source_run }}
       SOURCE_SHA: ${{ inputs.source_sha }}
       RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name) || '' }}
+      # Run id of the community-packages build whose artifact to inject.
+      # Empty (dispatch default, and every tag push) => assemble WITHOUT the
+      # community LuCI apps (assemble-2410.py's COMMUNITY_FEED stays empty).
+      COMMUNITY_RUN: ${{ inputs.community_run }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -180,7 +188,24 @@ jobs:
           ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
           test -x "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
 
+      # Optional: pull the community LuCI packages (.ipk + Packages index) built
+      # by build-community-packages.yml and point assemble-2410.py at them as a
+      # LOCAL feed (WAYNE_COMMUNITY_FEED). Skipped entirely when community_run is
+      # empty, so a plain dispatch builds the historical image with no community
+      # apps. download-artifact v4 can cross-run fetch by run-id + token.
+      - name: Download community LuCI packages (optional)
+        if: env.COMMUNITY_RUN != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: community-packages-2410
+          run-id: ${{ env.COMMUNITY_RUN }}
+          github-token: ${{ github.token }}
+          path: build/community-feed
+
       - name: Assemble ImmortalWrt 24.10.4 system rootfs
+        env:
+          # Empty when COMMUNITY_RUN is unset => no community apps injected.
+          WAYNE_COMMUNITY_FEED: ${{ env.COMMUNITY_RUN != '' && format('{0}/build/community-feed', github.workspace) || '' }}
         run: |
           set -euo pipefail
           bash scripts/build-wlfw.sh "$GITHUB_WORKSPACE/build/wlfw-out"

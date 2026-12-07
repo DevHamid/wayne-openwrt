@@ -1,0 +1,186 @@
+name: Build community LuCI packages (24.10 SDK)
+
+# Builds the requested LuCI apps that are NOT in any ImmortalWrt 24.10 feed.
+# The 24.10 SDK compiles them against the exact 24.10 ABI (luci-base, rpcd,
+# libuci, ucode) so the resulting .ipk install cleanly into the assembled
+# rootfs. Output is a directory of .ipk + a Packages index that
+# scripts/assemble-2410.py consumes as a LOCAL override feed.
+#
+# Shipped from source (not in any 24.10 feed):
+#   luci-app-guest-wifi, luci-app-store, luci-app-advanced   (kenzok8 feed)
+#   luci-app-tailscale-community                              (Tokisaki-Galaxy)
+#   luci-app-mini-diskmanager                                 (4IceG)
+# Injected directly from official feeds by assemble-2410.py (NOT built here):
+#   adguardhome (packages feed), luci-app-dockerman (luci feed, kmod deps
+#   stripped at install — see assemble-2410.py).
+# NOT shipped — documented blocker:
+#   luci-app-lite-watchdog needs kmod-usb-serial/option/comgt; the vendor
+#   kernel has no USB-serial host driver and the armsr target publishes no
+#   kmods. See README "Package blockers".
+#
+# Why build vs prebuilt upstream .ipk? kenzok8 publishes source only; the
+# standalone repos' newest releases dropped .ipk for the APK format used by
+# ImmortalWrt 25.x, not the opkg/.ipk this 24.10 build installs. Building here
+# guarantees ABI + package-format match.
+#
+# Dispatch-only. Produces artifact `community-packages-2410`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit/ref to build from (default: this checkout)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  SDK_URL: https://downloads.immortalwrt.org/releases/24.10.4/targets/armsr/armv8/immortalwrt-sdk-24.10.4-armsr-armv8_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+  KENZOK8: https://github.com/kenzok8/openwrt-packages.git
+  TAILSCALE_APP: https://github.com/Tokisaki-Galaxy/luci-app-tailscale-community.git
+  DISKMANAGER_APP: https://github.com/4IceG/luci-app-mini-diskmanager.git
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Install host deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential ccache ecj fastjar file \
+            g++ g++-multilib gawk gettext git java-propose-classpath zstd \
+            libelf-dev libncurses5-dev libncursesw5-dev libssl-dev \
+            python3-dev rsync unzip zlib1g-dev
+
+      - name: Download + unpack 24.10 SDK
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fSL --retry 3 -o sdk.tar.zst "$SDK_URL"
+          tar --zstd -xf sdk.tar.zst
+          SDKDIR=$(find . -maxdepth 1 -type d -name 'immortalwrt-sdk-*' | head -1)
+          test -n "$SDKDIR"
+          echo "SDKDIR=$RUNNER_TEMP/$SDKDIR" >> "$GITHUB_ENV"
+
+      - name: Add kenzok8 feed + standalone package repos
+        working-directory: ${{ env.SDKDIR }}
+        run: |
+          set -euo pipefail
+          echo "src-git kenzok8 $KENZOK8" >> feeds.conf
+          ./scripts/feeds update kenzok8
+          ./scripts/feeds install -a -p kenzok8 || true
+          ./scripts/feeds install luci-app-guest-wifi luci-app-store luci-app-advanced || true
+          git clone --depth 1 "$TAILSCALE_APP"   package/luci-app-tailscale-community
+          git clone --depth 1 "$DISKMANAGER_APP" package/luci-app-mini-diskmanager
+
+      - name: Select packages
+        working-directory: ${{ env.SDKDIR }}
+        run: |
+          set -euo pipefail
+          cat > .config <<'EOF'
+          CONFIG_TARGET_armsr=y
+          CONFIG_TARGET_armsr_armv8=y
+          CONFIG_TARGET_armsr_armv8_DEVICE_generic=y
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+          # satisfy deps from the release feeds, not a full rebuild
+          CONFIG_ALL_KMOD=n
+          CONFIG_ALL_NONSHARED=n
+          EOF
+          for p in luci-app-guest-wifi luci-app-store luci-app-advanced \
+                   luci-app-tailscale-community luci-app-mini-diskmanager; do
+            echo "CONFIG_PACKAGE_${p}=y" >> .config
+          done
+          # tailscale-community needs the tailscale daemon
+          echo "CONFIG_PACKAGE_tailscale=y" >> .config
+          # mini-diskmanager partitioning backends
+          echo "CONFIG_PACKAGE_block-mount=y" >> .config
+          echo "CONFIG_PACKAGE_parted=y" >> .config
+          echo "CONFIG_PACKAGE_fdisk=y" >> .config
+          echo "CONFIG_PACKAGE_lsblk=y" >> .config
+          make defconfig
+          echo "=== selected target packages ==="
+          grep -E '^CONFIG_PACKAGE_(luci-app-(guest-wifi|store|advanced|tailscale-community|mini-diskmanager)|tailscale|block-mount|parted|fdisk|lsblk)=y' .config \
+            || { echo "::error::expected packages not selected"; exit 1; }
+
+      - name: Build packages
+        working-directory: ${{ env.SDKDIR }}
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" defconfig
+          for p in luci-app-guest-wifi luci-app-store luci-app-advanced \
+                   luci-app-tailscale-community luci-app-mini-diskmanager; do
+            echo "::group::build $p"
+            make -j"$(nproc)" "package/$p/compile"
+            echo "::endgroup::"
+          done
+
+      - name: Collect .ipk + build local feed index
+        working-directory: ${{ env.SDKDIR }}
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/community-out"
+          mkdir -p "$OUT"
+          # Only ship the 5 target apps + their non-feed deps (tailscale,
+          # block-mount, parted, fdisk, lsblk) that the rootfs can't get from
+          # the official release feeds. Everything else resolves from the
+          # official 24.10.4 feeds at assemble time.
+          WANT='luci-app-guest-wifi luci-app-store luci-app-advanced
+                luci-app-tailscale-community luci-app-mini-diskmanager
+                tailscale block-mount parted fdisk lsblk'
+          find bin/packages bin/targets -name '*.ipk' -print0 \
+            | xargs -0 -I{} bash -c 'f="{}"; b=$(basename "$f" .ipk); p=${b%%_*};
+                 case " '"$WANT"' " in *" $p "*) cp -n "$f" "$OUT"/ ;; esac' || true
+          echo "=== collected ==="; ls -lh "$OUT"
+          test -n "$(ls -A "$OUT")" || { echo "::error::no ipks collected"; exit 1; }
+          python3 - <<'PY'
+          import gzip, hashlib, io, os, tarfile
+          out=os.environ['GITHUB_WORKSPACE']+'/community-out'
+          os.chdir(out)
+          rows=[]
+          for f in sorted(os.listdir('.')):
+              if not f.endswith('.ipk'): continue
+              with tarfile.open(f, mode='r:*') as t:
+                  m=next(x for x in t.getmembers() if x.name.removeprefix('./').startswith('control.tar'))
+                  cf=t.extractfile(m).read()
+              with tarfile.open(fileobj=io.BytesIO(cf), mode='r:*') as t:
+                  ctrl=t.extractfile(next(x for x in t.getmembers() if x.name.removeprefix('./')=='control')).read().decode()
+              d={}
+              for line in ctrl.splitlines():
+                  if ': ' in line and not line.startswith(' '):
+                      k,v=line.split(': ',1); d[k]=v
+              if 'Package' not in d: continue
+              rows.append((d,f,hashlib.sha256(open(f,'rb').read()).hexdigest(),os.path.getsize(f)))
+          with open('Packages','w') as pk, gzip.open('Packages.gz','wt') as pg:
+              for d,f,sha,size in rows:
+                  block=[f'Package: {d["Package"]}', f'Version: {d.get("Version","")}',
+                         f'Depends: {d.get("Depends","")}',
+                         f'Architecture: {d.get("Architecture","all")}',
+                         f'Installed-Size: {d.get("Installed-Size","0")}',
+                         f'Filename: {f}', f'SHA256sum: {sha}', f'Size: {size}',
+                         'Source: community-local', f'SourceName: {d["Package"]}']
+                  txt='\n'.join(block)+'\n\n'
+                  pk.write(txt); pg.write(txt)
+          print(f'indexed {len(rows)} packages:')
+          for d,f,sha,size in rows:
+              print(f"  {d['Package']:36s} {d.get('Version',''):22s} {size//1024} KiB")
+          PY
+
+      - name: Upload community packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: community-packages-2410
+          if-no-files-found: error
+          path: community-out/

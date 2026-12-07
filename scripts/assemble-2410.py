@@ -37,6 +37,17 @@ REQUIRED_ROOTFS = '24.10.4'
 # endpoint fix for WDA error 48) that must shadow the stock `packages` build.
 # Its runtime deps (libqmi/libmbim/libqrtr-glib/ppp/…) are NOT hosted in the
 # wayne feed, so they still resolve from base/packages below.
+# Community LuCI apps (store/advanced/guest-wifi/tailscale-community/
+# mini-diskmanager) are NOT in any official 24.10 feed. They are compiled
+# against the 24.10 SDK by .github/workflows/build-community-packages.yml,
+# which uploads a `community-packages-2410` artifact (a directory of .ipk +
+# a Packages index). build-2410-split-rom.yml downloads that artifact and
+# points WAYNE_COMMUNITY_FEED at it, so install_utils resolves these apps
+# from a LOCAL feed with the same SHA256-verified, opkg-DB-consistent path
+# as every other package. Empty (default) = no community feed, matching the
+# historical behaviour for builds that skip the community step.
+COMMUNITY_FEED = os.environ.get('WAYNE_COMMUNITY_FEED', '').strip()
+
 PKG_REPOS = {
     # Override feed first: patched ModemManager + third-party pkgs. See DevHamid/wayne-opkg-feed.
     'wayne': 'https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/master/aarch64_generic/',
@@ -44,6 +55,92 @@ PKG_REPOS = {
     'packages': 'https://downloads.immortalwrt.org/releases/24.10.4/packages/aarch64_generic/packages/',
     'luci': 'https://downloads.immortalwrt.org/releases/24.10.4/packages/aarch64_generic/luci/',
 }
+if COMMUNITY_FEED:
+    # Local directory feed (file:// URL). Inserted FIRST so the community apps
+    # shadow any same-named package in a later feed (dict.setdefault wins on
+    # first insertion in the install_* index merge).
+    PKG_REPOS = {'community': 'file://' + str(Path(COMMUNITY_FEED).resolve()),
+                 **PKG_REPOS}
+
+# The armsr/armv8 target publishes NO kmod packages, and this image refuses
+# foreign kernel modules by design (it runs the vendor 4.19 kernel whose
+# features are built in, =y, not as loadable kmods). Two requested apps
+# hard-Depends on kmod-* that therefore can never resolve:
+#
+#   luci-app-dockerman -> the docker backend pulls dockerd + docker-compose,
+#     which hard-Depends on kmod-veth, kmod-ipt-nat, kmod-ipt-nat6,
+#     kmod-ipt-physdev, kmod-nf-ipvs, kmod-fs-btrfs. NOTE these kmod deps sit
+#     on the docker/DOCKERD/DOCKER-COMPOSE control records, NOT on
+#     luci-app-dockerman itself — so the strip must apply across the whole
+#     docker dependency chain, not just the LuCI app (a per-app filter would
+#     still walk into dockerd and die on kmod-veth).
+#   luci-app-lite-watchdog -> kmod-usb-serial, kmod-usb-serial-option (+ comgt).
+#
+# For dockerman the vendor kernel ALREADY builds the essential Docker plumbing
+# into the image: VETH, BRIDGE, OVERLAY_FS, NAMESPACES, NET_NS, CGROUP_*,
+# NF_CONNTRACK, NF_NAT, XT_MATCH_CONNTRACK, XT_TARGET_MASQUERADE,
+# XT_MATCH_IPVS (kernel-config-fragment.txt). So we install the docker stack by
+# STRIPPING the unsatisfiable kmod-* deps from those control records — the app
+# + docker daemon work for bridge/veth/overlay/NAT containers, which covers the
+# pocket-modem Docker-host use case. Known gaps (kernel lacks the option):
+# btrfs storage driver, IPv6 NAT, physdev match. Documented in README.
+#
+# lite-watchdog is NOT shipped: its watchdog scripts drive a USB serial GSM
+# modem via comgt, and the vendor kernel has no USB-serial host driver
+# (CONFIG_USB_G_SERIAL unset, no option.ko). Stripping its kmods would install
+# a UI whose core function cannot work on this device — a broken package, not
+# a feature. See README "Package blockers".
+# Packages whose control records we install but whose unsatisfiable kmod-* deps
+# we strip (the armsr target publishes no kmods; the vendor kernel builds the
+# needed features in). This is the whole docker dependency chain — the kmod deps
+# sit on docker/DOCKERD/DOCKER-COMPOSE/BTRFS-PROGS records, NOT on
+# luci-app-dockerman itself, so a per-LuCI-app filter would still walk into
+# dockerd and die on kmod-veth.
+KMOD_STRIP_PACKAGES = frozenset({
+    'luci-app-dockerman', 'docker', 'dockerd', 'docker-compose',
+    # btrfs-progs (docker storage driver) hard-deps kmod-fs-btrfs; the vendor
+    # kernel has no btrfs, so strip it — Docker falls back to overlay2 (built in).
+    'btrfs-progs', 'btrfs-progs-extra',
+})
+# Dependencies dropped ENTIRELY from the docker chain (not installed). These are
+# the userspace iptables/ip6tables frontends dockerd Depends on, each of which
+# either resolves to a virtual not present in any feed (iptables, ip6tables —
+# provided by the already-installed iptables-zz-legacy/ip6tables-zz-legacy) or
+# drags a kmod the armsr target never publishes (iptables-mod-extra ->
+# kmod-ipt-extra). The vendor kernel already builds NF_CONNTRACK/NF_NAT/
+# MASQUERADE in, so Docker's NAT works without these frontends on the ROM.
+DROP_DEPS = frozenset({
+    'iptables', 'iptables-mod-extra', 'iptables-mod-ipopt', 'iptables-mod-nat',
+    'iptables-mod-conntrack', 'iptables-mod-filter',
+    'ip6tables', 'ip6tables-extra', 'ip6tables-mod-nat',
+})
+# kmod-* names to strip from KMOD_STRIP_PACKAGES control records.
+KMOD_STRIP = frozenset({
+    'kmod-veth', 'kmod-ipt-nat', 'kmod-ipt-nat6', 'kmod-ipt-physdev',
+    'kmod-nf-ipvs', 'kmod-fs-btrfs', 'kmod-usb-serial', 'kmod-usb-serial-option',
+    'kmod-ipt-extra', 'kmod-ip6tables', 'kmod-ip6tables-nat',
+    'kmod-ipt-conntrack', 'kmod-ipt-filter', 'kmod-ip-opt',
+})
+
+
+def filter_deps(name, depends):
+    """Drop unsatisfiable deps for the documented vendor-kernel Docker stack.
+
+    For the allow-listed packages only, drop (a) any kmod-* dep in KMOD_STRIP
+    and (b) any userspace frontend dep in DROP_DEPS (virtual-or-kmod-dragging
+    iptables/ip6tables). Every other package keeps its Depends verbatim, so a
+    genuinely-needed kmod elsewhere still fails loudly rather than silently
+    degrading. The docker packages themselves are NEVER dropped — only their
+    unsatisfiable deps are — so the Docker engine still installs.
+    """
+    if name not in KMOD_STRIP_PACKAGES:
+        return depends
+    drop = KMOD_STRIP | DROP_DEPS
+    kept = [d for d in depends.split(',')
+            if d.strip() and d.strip().split()[0] not in drop]
+    return ','.join(kept)
+
+
 assert VERSION == REQUIRED_ROOTFS, (
     f'ImmortalWrt {REQUIRED_ROOTFS} is the mandatory baseline; refusing to assemble {VERSION}. '
     'Do not downgrade to 21.02 — update REQUIRED_ROOTFS only with an explicit operator decision.')
@@ -519,7 +616,12 @@ def install_utils(root):
     old = list(package_fields(status.read_text()))
     installed = {p['Package']: p for p in old}
     index = {}
-    for base in PKG_REPOS.values():
+    # Merge the target-built userspace feed too: dockerd (via luci-app-dockerman)
+    # Depends on iptables-mod-extra / ip6tables, which the armsr target publishes
+    # ONLY in TARGET_PACKAGES, not in base/packages/luci. Without it dockerman
+    # fails with "Package not found in any feed". kmod-*/kernel entries from this
+    # feed are still refused by the install() guard below.
+    for base in (*PKG_REPOS.values(), TARGET_PACKAGES):
         text = gzip.decompress(fetch(base + 'Packages.gz')).decode()
         for p in package_fields(text):
             index.setdefault(p['Package'], dict(p, _base=base))
@@ -530,11 +632,32 @@ def install_utils(root):
                  'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
                  'luci-app-sms-manager',
                  'ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'flock', 'rpcd-mod-file',
-                 'sms-tool']  # sms-manager reads SMS via sms-tool (official feed).
-                 # NOTE: 'modemdata' (koshev-msk/modemfeed) is source-only — NOT in any
-                 # reachable feed; a build here would fail "not found". It belongs in the
-                 # source-build lane (SDK CI), not requested. sms-manager installs and
-                 # reads SMS via sms-tool without it; modemdata is an optional extra.
+                 'sms-tool',  # sms-manager reads SMS via sms-tool (official feed).
+                 # Requested app packages (kanban: "add 8 LuCI apps").
+                 # Official 24.10 feeds:
+                 'adguardhome',           # packages feed; DNS ad-blocking
+                 'luci-app-dockerman',    # luci feed; Docker host UI. Its docker
+                                          # backend hard-deps kmod-* the armsr
+                                          # target never publishes; filter_deps
+                                          # strips those (vendor kernel builds the
+                                          # needed plumbing in). See KMOD_STRIP_*.
+                 ]
+    if COMMUNITY_FEED:
+        # Compiled from source against the 24.10 SDK by
+        # build-community-packages.yml and resolved from the LOCAL community
+        # feed. Only requested when that feed is wired in, so a build that
+        # skips the community step still assembles.
+        requested += [
+            'luci-app-guest-wifi',           # kenzok8
+            'luci-app-store',                # kenzok8
+            'luci-app-advanced',             # kenzok8
+            'luci-app-tailscale-community',  # Tokisaki-Galaxy
+            'luci-app-mini-diskmanager',     # 4IceG
+        ]
+    # NOTE: 'luci-app-lite-watchdog' (4IceG) is deliberately NOT requested —
+    # it needs USB-serial host kmods the vendor kernel lacks; shipping a
+    # kmod-stripped copy would install a UI whose watchdog function cannot run
+    # on this device. Documented blocker (README "Package blockers").
     added, visiting = {}, set()
 
     def install(name):
@@ -549,7 +672,11 @@ def install_utils(root):
         visiting.add(name)
         info = index[name]
         base = info['_base']
-        for dep in info.get('Depends', '').split(','):
+        # Strip allow-listed unsatisfiable kmod deps (dockerman) so the walker
+        # never recurses into a kmod-* package, then record the stripped
+        # Depends so the shipped opkg status matches what is actually satisfied.
+        deps = filter_deps(name, info.get('Depends', ''))
+        for dep in deps.split(','):
             if not dep.strip():
                 continue
             if '|' in dep:
@@ -571,7 +698,7 @@ def install_utils(root):
             data = member_file.read()
         with tarfile.open(fileobj=io.BytesIO(data), mode='r:*') as archive:
             archive.extractall(root, filter='tar')
-        added[name] = dict(info, Status='install ok installed')
+        added[name] = dict(info, Status='install ok installed', Depends=deps)
         info_dir = root / 'usr/lib/opkg/info'
         (info_dir / (name + '.list')).write_text('\n'.join('/' + m.name.removeprefix('./') for m in tarfile.open(fileobj=io.BytesIO(data)).getmembers()) + '\n')
         visiting.remove(name)
