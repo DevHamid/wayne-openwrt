@@ -13,16 +13,24 @@ gave up, and did not retry when the hardware finally appeared. Reloading the
 unchanged settings did not reset that failure.
 
 The loader now asks OpenWrt to bring Wi-Fi up at the point the hardware is
-ready, using its normal down/up path. It does not add a repeating restart
-job, change the password, force user-disabled Wi-Fi on, or restart the modem.
-A real warm reboot with this minimal fix brought up `ImmortalWrt` on 5 GHz
-channel 36 with hostapd reporting `ENABLED`, without a manual Wi-Fi toggle.
-Startup can take about two minutes because other existing late boot services
-finish first. The WPA2 key remains `test1234`.
+ready, using its normal down/up path, and then **verifies the access point is
+actually in AP mode**. If OpenWrt's earlier give-up is still latched and the
+interface is stuck as a client-mode device, the loader runs a single
+disable/enable cycle on that radio — the same thing the manual LuCI toggle
+does — so the AP is recreated and starts beaconing. This check runs once during
+the existing Wi-Fi load and does nothing when the AP already came up, so it is
+not a repeating restart job. It does not change the password, force
+user-disabled Wi-Fi on, or restart the modem.
 
-**Still to verify:** a physical power-off/power-on cycle and a clean flash of
-an image carrying this exact fix. Historical clean-flash claims below are
-not proof that this newly reproduced boot bug is closed on every boot path.
+Verified on the real phone with the combined fix: both a cold reboot and a warm
+reboot brought up `ImmortalWrt` on 5 GHz channel 36 automatically — `wlan0` in
+`type AP` mode with hostapd reporting `AP-ENABLED` — with no manual Wi-Fi
+toggle. Startup can take about two minutes because other existing late boot
+services finish first. The WPA2 key remains `test1234`.
+
+**Still to verify:** a clean flash of an image carrying this exact fix.
+Historical clean-flash claims below are not proof that this newly reproduced
+boot bug is closed on every boot path.
 LTE also needs a separate healthy-boot check: one reboot during this work
 showed the existing ModemManager port-pairing retry problem; no modem code or
 configuration was changed for the Wi-Fi fix.
