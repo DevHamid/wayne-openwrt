@@ -106,6 +106,15 @@ esac''',
                     (root / 'settings').read_text(),
                     (root / 'root/wlan-load.log').read_text())
 
+    def test_late_phy_rearms_netifd_after_initial_no_phy_failure(self):
+        # Real-device negative control: wifi reload and ubus wireless up leave
+        # retry_setup_failed latched; the native wifi up down/reload/up clears it.
+        result, calls, settings, log = self.run_loader(phy_after=1, configured=True)
+        self.assertEqual(result.returncode, 0, log)
+        self.assertIn('wifi up\n', calls, log)
+        self.assertNotIn('wifi reload\n', calls, log)
+        self.assertNotIn('uci -q set', calls)
+
     def test_other_online_subsystem_is_not_reported_as_modem_online(self):
         result, calls, settings, log = self.run_loader(modem_online=False)
         self.assertIn('modem_online_observed: no', log)
@@ -146,7 +155,7 @@ esac''',
         self.assertIn('wifi config\n', calls, log)
         self.assertIn('wireless.radio0.disabled=1', settings)
         self.assertLess(calls.index('wifi config'), calls.index('disabled=1'))
-        self.assertLess(calls.index('disabled=1'), calls.index('wifi reload'))
+        self.assertLess(calls.index('disabled=1'), calls.index('wifi up'))
         self.assertNotIn('firewall', calls)
 
     def test_existing_phy_still_gets_native_inventory_without_loading(self):

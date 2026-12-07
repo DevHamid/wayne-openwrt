@@ -1,8 +1,31 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 6 December 2026**
+**Plain-English status · 7 December 2026**
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
+
+## Boot-time Wi-Fi fix — 7 December 2026
+
+The reported “Wi-Fi disappears after reboot until I disable/enable it” bug
+was reproduced on the phone. The saved access-point settings were intact.
+OpenWrt tried starting Wi-Fi before the phone's wireless hardware was ready,
+gave up, and did not retry when the hardware finally appeared. Reloading the
+unchanged settings did not reset that failure.
+
+The loader now asks OpenWrt to bring Wi-Fi up at the point the hardware is
+ready, using its normal down/up path. It does not add a repeating restart
+job, change the password, force user-disabled Wi-Fi on, or restart the modem.
+A real warm reboot with this minimal fix brought up `ImmortalWrt` on 5 GHz
+channel 36 with hostapd reporting `ENABLED`, without a manual Wi-Fi toggle.
+Startup can take about two minutes because other existing late boot services
+finish first. The WPA2 key remains `test1234`.
+
+**Still to verify:** a physical power-off/power-on cycle and a clean flash of
+an image carrying this exact fix. Historical clean-flash claims below are
+not proof that this newly reproduced boot bug is closed on every boot path.
+LTE also needs a separate healthy-boot check: one reboot during this work
+showed the existing ModemManager port-pairing retry problem; no modem code or
+configuration was changed for the Wi-Fi fix.
 
 ## Where things stand
 

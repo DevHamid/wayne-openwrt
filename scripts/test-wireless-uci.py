@@ -136,7 +136,7 @@ class NativeUciTests(unittest.TestCase):
         source = source.replace('/root/wlan-load.log', str(log))
         harness = '''uci() { "$UCI_BIN" -c "$TEST_CONFIG" -t "$TEST_STATE" "$@"; }
 sleep() { :; }
-wifi() { [ "$1" != reload ] || uci get wireless.default_radio0.macaddr > "$RELOAD_MAC"; }
+wifi() { [ "$1" != up ] || uci get wireless.default_radio0.macaddr > "$RELOAD_MAC"; }
 '''
         result = subprocess.run(['sh', '-c', harness + source], capture_output=True,
                                 text=True, timeout=5, env=dict(os.environ,

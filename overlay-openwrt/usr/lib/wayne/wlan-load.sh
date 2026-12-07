@@ -103,8 +103,12 @@ configure_wireless() {
         added=1
     done
     [ "$added" = 0 ] || uci -q commit wireless || return 1
-    wifi reload || { say 'native wifi reload failed'; return 1; }
-    say 'native wireless inventory refreshed; new radios disabled for LuCI setup'
+    # Early netifd setup sees no PHY and the mac80211 handler sets retry=0.
+    # Reloading unchanged UCI leaves retry_setup_failed latched. Native wifi
+    # up performs down/reload/up here, after PHY readiness, to re-arm setup
+    # while honoring disabled radios and preserving the AP configuration.
+    wifi up || { say 'native wifi up failed'; return 1; }
+    say 'native wireless inventory refreshed; setup re-armed after PHY readiness'
 }
 
 main() {

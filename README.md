@@ -12,7 +12,7 @@ The project runs an OpenWrt userspace on the phone's vendor Android Linux **4.19
 |---|---|---|
 | Boot | ImmortalWrt boots on the real phone. | Final clean-flash and release-image acceptance remain open. |
 | SIM / LTE | SIM activation and LTE registration work; the phone has loaded a real HTTPS page over LTE. | The SIM's carrier plan/walled-garden restricts general public internet access. |
-| Wi-Fi on the installed system | WPA2 AP works, is editable at **Network → Wireless**, and returns after reboot. | One band at a time; concurrent 2.4/5 GHz is intentionally unsupported. |
+| Wi-Fi on the installed system | WPA2 AP works; boot-time exhausted netifd retries are re-armed after PHY readiness (see below). | Warm reboot verified with the fixed loader; cold boot and a clean flash of this fix remain unverified. One band at a time. |
 | Wi-Fi client routing | AP → `br-lan` → DHCP → legacy iptables NAT → `rmnet_data0` works end-to-end on the tested installed system and survives reboot. | A carrier walled-garden may still deny specific destinations. |
 | Radio status UI | **Network → Wayne Radio** displays signal, Cell ID, and active band. | This is a status surface; do not infer unverified write controls from it. |
 | Fresh-flash Wi-Fi | **Open gate.** A clean flash does not register the Wi-Fi PHY. | Root cause is the kernel image lacking the QRTR service registry needed by the WLAN firmware handshake. A registry-bearing build is in progress. |
@@ -113,6 +113,41 @@ The SIM activates with one command and registers on LTE. The phone itself has lo
 Detailed point-in-time records: [LTE r24 startup/recovery contract](docs/lte-r24-startup-recovery.md), [historical crash analysis](docs/crash-analysis-20261126.md).
 
 ### Wi-Fi and client-to-LTE routing
+
+#### Boot AP regression: late PHY and exhausted netifd retries
+
+A real reboot reproduced the reported failure on the installed 24.10.4 image
+(repository `4969544`, kernel source run `47671462352`). This is **not** the
+historical missing-PHY failure described later: ICNSS reaches `WLAN FW is ready`
+at about 66 seconds and `phy0`/`wlan0` exist, but the AP is down.
+
+The native mac80211 handler runs earlier, cannot resolve the PHY, calls
+`wireless_set_retry 0`, and leaves netifd with `retry_setup_failed=true`.
+The later loader used `wifi reload`, which on the installed wifi-scripts is
+only `ubus call network reload`. Unchanged wireless UCI does not clear this
+exhausted-retry state. Even `network.wireless up` alone was a negative control;
+wireless **down then up** cleared the latch and started hostapd.
+
+`configure_wireless()` now calls native `wifi up` once at the existing
+post-PHY handoff, instead of `wifi reload`. Its down/reload/up sequence re-arms
+netifd with the now-present PHY, preserving the single native AP owner. This
+is not a delayed restart watchdog: there is no new polling/restart loop,
+modem restart, wpad restart, or SSID/encryption/network rewrite. Existing
+user-disabled radios remain disabled by UCI; newly detected extra radios
+retain the existing disabled-by-default policy.
+
+The detector-clobber hypothesis was tested and rejected for this failure:
+`default_radio0`, WPA2 settings and radio enablement survived boot and an
+explicit `wifi config` byte-for-byte. The failed boot had `disabled=false`,
+`autostart=true`, `up=false`, `retry_setup_failed=true`, and no hostapd BSS.
+With the fixed loader, boot `9b40ec22-b2e5-4c59-a6e0-67850e08aa56`
+reached hostapd `ENABLED`, SSID `ImmortalWrt`, channel 36 / 5180 MHz without
+a manual radio toggle. Allow the existing late boot services to finish
+(about two minutes on this device), not merely for SSH to become reachable.
+Cold power-on and clean flashing an image containing this exact fix are
+**still separate, unverified acceptance gates**. Earlier release claims below
+must not be treated as evidence for this regression fix.
+
 
 The WLAN chain depends on the modem-side QRTR services and the WLAN firmware handshake. “QMI connected” is an intermediate step, not proof of `FW_READY`, a registered PHY, or a working AP. With the registry-bearing kernel, the intended sequence proceeds through WLFW/ICNSS, firmware-ready notification, PHY registration, and AP start.
 
