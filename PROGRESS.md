@@ -58,7 +58,7 @@ counts that climb while data flows. An IPv6 address row was added; it shows `--`
 when the carrier hands out no IPv6, as it did during this test. The LTE signal
 numbers (RSRP/RSRQ/RSSI/SNR) were already live and are unchanged.
 
-## Radio choices across reboot — source fix; device reboot test pending
+## Radio choices across reboot — verified on device (7 December 2026)
 
 The old Radio page never saved selected bands or network-mode preference. Native
 network startup also reset modes before connecting. The backend now commits
@@ -68,12 +68,23 @@ restored policy cannot retain registration, with one previous-policy recovery
 attempt. Wi-Fi and thermal startup are untouched. Exact cell/channel lock is
 still unqualified and is not replayed.
 
-The phone is reachable again and was observed registered with LTE data connected;
-the new backend compiled on-device and its native parser checks passed. **No RF
-change or reboot was attempted by this worker:** other workers were editing the
-shared checkout, so an exclusive device window must be confirmed first. This is
-not yet an accepted persistence fix. [Implementation, rollback and the remaining
-single-reboot check](docs/wayne-radio-persistence.md).
+**Verified with a real reboot on the live phone.** With a saved band mask that
+retains the measured serving band (`eutran-1`) and drops non-serving
+`eutran-41`, and `reapply_boot=1`, one reboot produced a new boot id and
+`boot-apply.json` reported `ok/applied/verified` all true ("Saved policy
+restored and registration verified"). After the reboot the modem registered home
+on TELKOMSEL LTE band 1 with the native data bearer up, and the live
+ModemManager band mask matched the saved policy — `eutran-41` absent, `eutran-1`
+retained. The device was returned to the `reapply_boot=0` shipped default with
+the test policy cleared, so no standing band lock is left behind.
+
+The reboot test surfaced two boot-race bugs that had silently disabled the
+restore while the source tests stayed green, both fixed in `2035afe`:
+BusyBox `flock` has no `-w` (the helper now polls `flock -n`), and
+`qmicli --nas-get-rf-band-info` returns an empty active-band list in the first
+seconds after registration (the serving-band guard now polls briefly, still
+failing closed on a genuine QMI error). Exact cell/channel lock remains
+unqualified and is not replayed. [Full writeup](docs/wayne-radio-persistence.md).
 
 ## Radio page controls — what works and what is deliberately off (7 December 2026)
 
