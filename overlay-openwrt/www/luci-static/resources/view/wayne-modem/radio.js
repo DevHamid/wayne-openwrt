@@ -74,15 +74,26 @@ return view.extend({
 	runAction: function(action, value) {
 		var self = this;
 		var prompt = action === 'arm' ? _('Arm radio writes? This does not change the modem yet. Band and mode changes may persist in modem firmware and can lose service.') :
-			action === 'disarm' ? _('Disarm radio writes?') : _('Apply this radio policy? Service may be lost. No reset, reconnect, retry or automatic rollback will be attempted.');
+			action === 'disarm' ? _('Disarm radio writes?') :
+			action === 'persist_on' ? _('Re-apply the last verified band/mode policy after every boot? A policy that is no longer advertised is skipped, never sent.') :
+			action === 'persist_off' ? _('Stop re-applying the saved policy at boot? The saved policy is kept.') :
+			action === 'clear' ? _('Clear the saved policy? The modem keeps its current settings until the next change.') :
+			_('Apply this radio policy? Service may be lost. No live reset, reconnect, retry or automatic rollback will be attempted.');
 		if (!window.confirm(prompt)) return Promise.resolve();
 		this.busy = true; this.updateButtons();
 		return fs.exec(CONTROL, [action, value || '', 'confirm-radio-change']).then(function(r) {
 			var result;
 			try { result = JSON.parse(r.stdout); } catch (e) { result = {ok: false, detail: r.stderr || _('Backend busy or unavailable')}; }
 			ui.addNotification(null, E('p', {}, shown(result.detail)), result.ok ? 'info' : 'error');
-			// Gate changes do not claim a new modem sample.
+			// Gate and persistence changes do not claim a new modem sample.
 			if (result.ok && (action === 'arm' || action === 'disarm')) self.data.write_enabled = action === 'arm';
+			if (result.ok && (action === 'persist_on' || action === 'persist_off')) self.data.reapply_boot = action === 'persist_on';
+			if (result.ok && (action === 'persist_on' || action === 'persist_off' || action === 'clear')) {
+				self.data.reapply_boot = action === 'persist_off' ? false : self.data.reapply_boot;
+				if (action === 'clear') self.data.saved_policy = { bands: null, mode: null, reason: null, ts: null };
+				dom.content(self.controlNode, self.controls(self.data));
+				self.updateButtons();
+			}
 		}, function(error) {
 			ui.addNotification(null, E('p', {}, String(error)), 'error');
 		}).then(function() {
@@ -99,6 +110,18 @@ return view.extend({
 		}
 		if (this.bandButton) this.bandButton.disabled = !safe || !caps.bands;
 		if (this.modeButton) this.modeButton.disabled = !safe || !caps.modes;
+		if (this.persistButton) {
+			this.persistButton.disabled = !permitted;
+			this.persistButton.textContent = d.reapply_boot ? _('Disable boot re-apply') : _('Enable boot re-apply');
+		}
+		if (this.clearButton) this.clearButton.disabled = !permitted || !d.saved_policy || (!d.saved_policy.bands && !d.saved_policy.mode);
+	},
+	savedPolicyText: function(d) {
+		var p = d.saved_policy || {}, bits = [];
+		if (p.bands) bits.push(_('Bands') + ': ' + String(p.bands).split('|').join(', '));
+		if (p.mode) bits.push(_('Network-mode policy') + ': ' + String(p.mode).split(';').join(' / '));
+		if (!bits.length) return _('No verified policy saved yet. Apply a band or mode control to store one.');
+		return bits.join(' — ') + (p.ts ? ' (' + new Date(p.ts * 1000).toLocaleString() + ')' : '');
 	},
 	controls: function(d) {
 		var self = this;
@@ -129,9 +152,21 @@ return view.extend({
 		var simOptions = ((d.sim || {}).slots || []).map(function(s) {
 			return E('option', {value: s.slot, selected: s.slot === (d.sim || {}).primary_gw_slot ? '' : null}, _('SIM slot') + ' ' + s.slot);
 		});
+		this.persistButton = E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() {
+			return self.runAction(self.data.reapply_boot ? 'persist_off' : 'persist_on', '');
+		}}, self.data.reapply_boot ? _('Disable boot re-apply') : _('Enable boot re-apply'));
+		this.clearButton = E('button', { 'class': 'cbi-button', 'click': function() {
+			return self.runAction('clear', '');
+		}}, _('Clear saved policy'));
 		return E('div', {}, [
-			E('p', { 'class': 'alert-message warning' }, _('Write tests have NOT been performed on this modem. Changes are disarmed by default. Disconnect the data bearer explicitly before applying. Boot never reapplies a policy.')),
+			E('p', { 'class': 'alert-message warning' }, _('Write tests have NOT been performed on this modem. Changes are disarmed by default. Disconnect the data bearer explicitly before applying.')),
 			this.armButton,
+			section(_('Persistence across reboot'), [
+				E('p', {}, this.savedPolicyText(d)),
+				E('p', {}, _('Applied band/mode choices are saved to UCI. Enable boot re-apply to restore modem-volatile choices after registration. Restore is skipped if it excludes the serving band/access technology, cannot be validated, or a data bearer is already active. If registration is lost, the previous policy is restored once and boot re-apply is disabled. No modem reset or reboot is attempted.')),
+				this.persistButton, ' ', this.clearButton,
+				d.boot_apply && d.boot_apply.ts ? E('p', {}, _('Last boot re-apply: ') + shown(d.boot_apply.detail)) : null
+			]),
 			section(_('Band / frequency-range selection'), [ this.bandSelect, E('p', {}, [all, ' ', restore]), this.bandButton,
 				E('p', {}, _('A single LTE band restricts the frequency range; it does not lock an EARFCN, tower or PCI. Preserve non-LTE bands if you want fallback.')) ]),
 			section(_('Network-mode lock / preference'), [ this.modeSelect, ' ', this.modeButton,
@@ -143,8 +178,8 @@ return view.extend({
 	refresh: function() {
 		var self = this;
 		return this.fetchStatus().then(function(data) {
-			var before = JSON.stringify([self.data.supported_bands, self.data.modes, self.data.sim, self.data.previous]);
-			var after = JSON.stringify([data.supported_bands, data.modes, data.sim, data.previous]);
+			var before = JSON.stringify([self.data.supported_bands, self.data.modes, self.data.sim, self.data.previous, self.data.saved_policy, self.data.reapply_boot, self.data.boot_apply]);
+			var after = JSON.stringify([data.supported_bands, data.modes, data.sim, data.previous, data.saved_policy, data.reapply_boot, data.boot_apply]);
 			self.data = data; dom.content(self.statusNode, self.readout(data));
 			if (!self.busy && before !== after) dom.content(self.controlNode, self.controls(data));
 			self.updateButtons();

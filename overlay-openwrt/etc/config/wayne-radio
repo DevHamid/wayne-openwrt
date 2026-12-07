@@ -1,5 +1,13 @@
 config radio 'main'
 	option enabled '1'
 	option poll_interval '60'
-	# Permission gate only. Never reapply radio settings or switch SIMs at boot.
+	# Permission gate for live webui writes only. Boot re-apply has its own switch.
 	option allow_changes '0'
+	# Re-apply the last verified band/mode policy after the modem registers.
+	# Disabled by default: enabling it is a deliberate opt-in.
+	option reapply_boot '0'
+
+# Written automatically when a setting is applied and read back verified.
+# Never edited by hand; cleared by the 'Clear saved policy' control.
+config policy 'policy'
+	option reason ''

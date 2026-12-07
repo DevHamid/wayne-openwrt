@@ -1,0 +1,25 @@
+#!/bin/sh
+# Restore per native pre-connect; one fallback attempt when auto-connect is off.
+# No modem reset, restart, bearer disconnect or reboot.
+umask 022
+mkdir -p /var/run/wayne-radio || exit 1
+[ "$(uci -q get wayne-radio.main.reapply_boot)" = 1 ] || exit 0
+if [ "$1" != preconnect ]; then
+	# Native netifd runs the same helper before connect when autoconnect is on.
+	if [ "$(uci -q get network.wwan.proto)" = modemmanager ] &&
+	   [ "$(uci -q get network.wwan.auto)" != 0 ]; then exit 0; fi
+	mkdir /var/run/wayne-radio/boot-attempt 2>/dev/null || exit 0
+fi
+# Readiness polls only; the existing DPM/UIM/MM bring-up remains the owner.
+i=0
+while [ "$i" -lt 60 ]; do
+	status="$(/usr/bin/mmcli --timeout=5 -m any -K 2>/dev/null)"
+	if printf '%s\n' "$status" | grep -Eq '^modem.generic.state[[:space:]]+:[[:space:]]+(registered|connected)$'; then
+		# Same lock as the collector and live control endpoint, bounded wait.
+		exec /usr/bin/flock -w 30 /var/run/wayne-radio/lock /usr/bin/ucode /usr/lib/wayne/wayne-radio.uc boot_apply
+	fi
+	sleep 2
+	i=$((i + 1))
+done
+logger -t wayne-radio 'No registered modem within readiness window; saved policy not applied'
+exit 0

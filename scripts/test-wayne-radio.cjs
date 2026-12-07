@@ -116,8 +116,23 @@ function backend(args, options = {}) {
     'supported-modes': ['allowed: 2g, 3g, 4g; preferred: 4g'] };
   const info = {generic, 'dbus-path':'/org/freedesktop/ModemManager1/Modem/0'};
   let armed = options.armed === false ? '0' : '1';
+  // Minimal UCI store: [section, option] -> value, so persistence and boot
+  // re-apply can be exercised without a device.
+  const store = { ...(options.store || {}), 'main.allow_changes': armed };
+  let commits = 0;
+  if (options.state) generic.state = options.state;
+  if (options.absent) generic.plugin = 'generic';
+  generic['access-technologies'] = ['lte'];
+  info['3gpp'] = {'registration-state': 'home'};
+  const cursor = {
+    get: (a, b, k) => store[b + '.' + k] ?? null,
+    set: (a, b, k, v) => { store[b + '.' + k] = v; },
+    delete: (a, b, k) => { delete store[b + '.' + k]; },
+    section: () => 'policy',
+    save: () => true, commit: () => { commits++; return !options.commitFailure; }
+  };
   const env = {...c, ARGV: args, json: JSON.parse, time: () => 1000,
-    cursor: () => ({get: () => armed, set: (a,b,k,v) => {armed=v;}, save: () => true, commit: () => true}),
+    cursor: () => cursor,
     print: text => output.push(text),
     readfile: name => name.includes('/sys/class/') ? 'online\n' : name === '/proc/uptime' ? '10000.00 0.00\n' : (files[name] || null),
     writefile: (name, text) => {files[name] = text; return text.length;},
@@ -127,21 +142,27 @@ function backend(args, options = {}) {
       if (command.includes('--set-current-bands=')) {
         if (!options.mismatch) generic['current-bands'] = ['eutran-1'];
         if (options.writeFailure) rc = 1;
-      } else if (command.includes('--set-allowed-modes=')) {
+      } else if (command.includes('--set-allowed-modes=') || command.includes('--set-preferred-mode=')) {
+        if (command.includes('--set-allowed-modes=2g|3g|4g')) generic['current-modes'] = 'allowed: 2g, 3g, 4g; preferred: 4g';
         if (options.writeFailure) rc = 1;
       } else if (command.includes('--signal-get')) text = JSON.stringify({modem:{signal:{lte:{rsrp:'-104'}}}});
       else if (command.includes('--get-cell-info')) text = JSON.stringify({modem:{generic:{'cell-info':['cell type: lte, serving: yes, ci: 459D721, physical ci: 2C, earfcn: 500']}}});
       else if (command.includes('--nas-get-rf-band-info')) text = "Radio Interface: 'lte'\nActive Band Class: 'eutran-1'\nActive Channel: '500'\n";
       else if (command.includes('--uim-get-card-status')) text = "Primary GW: slot '1', application '1'\nSlot [1]:\nCard state: 'present'\n";
       else if (command.includes('--output-json')) text = JSON.stringify({modem:info});
+      else if (command.includes('/bin/sleep')) { if (options.registrationLost) {generic.state = 'searching'; info['3gpp']['registration-state'] = 'searching';} }
+      else if (command.includes('logger')) { calls.push(command); return {read: () => '', close: () => 0}; }
       else throw new Error('unexpected command ' + command);
       return {read: () => text, close: () => rc};
     },
     sprintf: (f, x) => f.startsWith('%J') ? JSON.stringify(x) + (f.endsWith('\n') ? '\n' : '') : c.sprintf(f,x)
   };
   vm.createContext(env);
+  // boot_apply reuses the library parsers, so expose them the same way the
+  // backend imports them on the target.
+  vm.runInContext(fs.readFileSync(libpath, 'utf8').replace(/^export /gm, ''), env);
   vm.runInContext(fs.readFileSync(path.join(path.dirname(libpath),'wayne-radio.uc'),'utf8').replace(/^import .*;\n/gm,''), env);
-  return {result: JSON.parse(output.join('')), calls, files, armed};
+  return {result: JSON.parse(output.join('')), calls, files, armed, store, commits};
 }
 test('collector performs only read operations and publishes a usable atomic cache', () => {
   const b = backend(['collect']);
@@ -168,6 +189,95 @@ test('control validates confirmation and capabilities, sends one setter, then ve
     const no = backend(['control',action,value,'confirm-radio-change']);
     assert.equal(no.result.ok,false); assert.ok(!no.calls.some(x => x.includes('--set-')));
   }
+});
+
+test('a verified band or mode change is stored for boot re-apply; an unverified one is not', () => {
+  const bands = backend(['control', 'bands', 'eutran-1', 'confirm-radio-change']);
+  assert.equal(bands.result.ok, true);
+  assert.equal(bands.store['policy.bands'], 'eutran-1');
+  const mismatch = backend(['control', 'bands', 'eutran-1', 'confirm-radio-change'], { mismatch: true });
+  assert.equal(mismatch.result.ok, false);
+  assert.equal(mismatch.store['policy.bands'], undefined);
+  assert.equal(mismatch.store['policy.mode'], undefined);
+  const failed = backend(['control', 'bands', 'eutran-1', 'confirm-radio-change'], { writeFailure: true });
+  assert.equal(failed.store['policy.bands'], undefined);
+  const modes = backend(['control', 'modes', '2g|3g|4g;4g', 'confirm-radio-change']);
+  assert.equal(modes.result.ok, true);
+  assert.equal(modes.store['policy.mode'], '2g|3g|4g;4g');
+  const cleared = backend(['control', 'clear', '', 'confirm-radio-change'],
+    { store: { 'policy.bands': 'eutran-1', 'policy.mode': '2g|3g|4g;4g' } });
+  assert.equal(cleared.result.ok, true);
+  assert.equal(cleared.store['policy.bands'], undefined);
+  assert.equal(cleared.store['policy.mode'], undefined);
+});
+
+test('boot refuses a supported mask excluding the registered serving band', () => {
+  const b = backend(['boot_apply'], {store: {'main.reapply_boot':'1', 'policy.bands':'eutran-3'}});
+  assert.equal(b.result.applied, false);
+  assert.ok(!b.calls.some(x => x.includes('--set-')));
+});
+
+test('boot re-apply restores the saved policy only when enabled and still advertised', () => {
+  // Disabled by default: nothing is sent even with a policy stored.
+  const off = backend(['boot_apply'], {
+    store: { 'policy.bands': 'eutran-1', 'policy.mode': '2g|3g|4g;4g' } });
+  assert.equal(off.result.applied, false);
+  assert.equal(off.calls.length, 0);
+  // Enabled: one bands setter and one mode pair, then a readback.
+  const on = backend(['boot_apply'], {
+    store: { 'main.reapply_boot': '1', 'policy.bands': 'eutran-1', 'policy.mode': '2g|3g|4g;4g' } });
+  assert.equal(on.result.ok, true);
+  assert.equal(on.result.applied, true);
+  assert.equal(on.calls.filter(x => x.includes('--set-current-bands=eutran-1')).length, 1);
+  assert.equal(on.calls.filter(x => x.includes('--set-allowed-modes=2g|3g|4g')).length, 1);
+  assert.equal(on.calls.filter(x => x.includes('--set-preferred-mode=4g')).length, 1);
+  // A band the modem no longer advertises is dropped, never sent.
+  const stale = backend(['boot_apply'], {
+    store: { 'main.reapply_boot': '1', 'policy.bands': 'eutran-7|eutran-1' } });
+  assert.equal(stale.result.applied, false);
+  assert.equal(stale.calls.filter(x => x.includes('--set-current-bands')).length, 0);
+  assert.match(stale.result.detail, /Unsupported/);
+  const staleMode = backend(['boot_apply'], {
+    store: { 'main.reapply_boot': '1', 'policy.mode': '4g;none' } });
+  assert.equal(staleMode.calls.filter(x => x.includes('--set-')).length, 0);
+  assert.match(staleMode.result.detail, /not advertised/);
+  // A modem that is absent fails closed without sending anything.
+  const absent = backend(['boot_apply'], {
+    store: { 'main.reapply_boot': '1', 'policy.bands': 'eutran-1' },
+    absent: true });
+  assert.equal(absent.result.ok, false);
+  assert.ok(!absent.calls.some(x => x.includes('--set-')));
+});
+
+test('failed registration restores baseline once and leaves the boot latch disabled', () => {
+  const b = backend(['boot_apply'], {registrationLost:true,
+    store:{'main.reapply_boot':'1','policy.bands':'eutran-1'}});
+  assert.equal(b.result.ok, false);
+  assert.equal(b.result.applied, false);
+  assert.equal(b.store['main.reapply_boot'], '0');
+  assert.match(b.result.detail, /previous policy restore attempted/);
+  assert.equal(b.calls.filter(x => x.includes('--set-current-bands=')).length, 2);
+  assert.ok(b.calls.some(x => x.includes('--set-current-bands=eutran-1|eutran-3')));
+});
+test('commit failure is reported and boot refuses to write without a recovery latch', () => {
+  const b = backend(['control','bands','eutran-1','confirm-radio-change'], {commitFailure:true});
+  assert.equal(b.result.ok, false); assert.equal(b.result.saved, false);
+  assert.equal(b.commits, 1);
+  const boot = backend(['boot_apply'], {commitFailure:true,
+    store:{'main.reapply_boot':'1','policy.bands':'eutran-1'}});
+  assert.ok(!boot.calls.some(x => x.includes('--set-')));
+});
+test('boot never changes a connected or unregistered modem', () => {
+  for (const state of ['connected','searching']) {
+    const b = backend(['boot_apply'], {state,store:{'main.reapply_boot':'1','policy.bands':'eutran-1'}});
+    assert.equal(b.result.applied, false);
+    assert.ok(!b.calls.some(x => x.includes('--set-')));
+  }
+});
+test('mode allowed and preferred are sent together in one MM request', () => {
+  const b = backend(['boot_apply'], {store:{'main.reapply_boot':'1','policy.mode':'2g|3g|4g;4g','policy.bands':'eutran-1'}});
+  const modes = b.calls.filter(x => x.includes('--set-allowed-modes='));
+  assert.equal(modes.length, 1); assert.ok(modes[0].includes('--set-preferred-mode=4g'));
 });
 
 test('cache freshness uses device uptime, not the skewed device wall clock', () => {

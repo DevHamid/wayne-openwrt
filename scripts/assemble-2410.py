@@ -524,6 +524,23 @@ def patch_qcom_soc_rule(root):
     rule.write_text(text)
 
 
+def patch_radio_preconnect(root):
+    """Restore after netifd's default mode/registration writes, before bearer setup."""
+    proto = root / 'lib/netifd/proto/modemmanager.sh'
+    text = proto.read_text()
+    marker = '# Wayne saved radio policy: after registration, before connect.'
+    if marker in text:
+        return
+    anchor = '\t# setup connect args; APN mandatory (even if it may be empty)'
+    if text.count(anchor) != 1:
+        raise ValueError('Unknown modemmanager netifd pre-connect contract')
+    hook = (f'\t{marker}\n'
+            '\tif [ -x /usr/lib/wayne/wayne-radio-boot ]; then\n'
+            '\t\t/usr/lib/wayne/wayne-radio-boot preconnect || logger -t wayne-radio "safe restore skipped; connecting with baseline policy"\n'
+            '\tfi\n\n')
+    proto.write_text(text.replace(anchor, hook + anchor, 1))
+
+
 def install_modem(root):
     """Install ModemManager + LuCI glue so the built-in sdm660 modem is
     controllable from OpenWrt. ModemManager's `qcom-soc` plugin speaks QMI
@@ -598,6 +615,7 @@ def install_modem(root):
     startup = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(startup)
     startup.patch_startup(root)
+    patch_radio_preconnect(root)
     keep = [p for p in old if p['Package'] != 'kernel' and not p['Package'].startswith('kmod-')]
     status.write_text('\n\n'.join('\n'.join(f'{k}: {v}' for k, v in p.items()) for p in keep + list(added.values())) + '\n\n')
     return [{k: p[k] for k in ('Package', 'Version', 'Filename', 'SHA256sum')} for p in added.values()]
@@ -737,6 +755,7 @@ def install_wayne_radio(repo, root):
     """Install the MM-owned radio UI and passive, cached readout service."""
     paths = [
         'etc/config/wayne-radio', 'etc/init.d/wayne-radio',
+        'etc/init.d/wayne-radio-boot', 'usr/lib/wayne/wayne-radio-boot',
         'usr/lib/wayne/radio-lib.uc', 'usr/lib/wayne/wayne-radio.uc',
         'usr/lib/wayne/wayne-radio-status', 'usr/lib/wayne/wayne-radio-ctl',
         'usr/lib/wayne/wayne-radio-daemon',
@@ -744,7 +763,9 @@ def install_wayne_radio(repo, root):
         'usr/share/luci/menu.d/luci-app-wayne-radio.json',
         'www/luci-static/resources/view/wayne-modem/radio.js',
     ]
-    executable = {'etc/init.d/wayne-radio', 'usr/lib/wayne/wayne-radio-status',
+    executable = {'etc/init.d/wayne-radio', 'etc/init.d/wayne-radio-boot',
+                  'usr/lib/wayne/wayne-radio-boot',
+                  'usr/lib/wayne/wayne-radio-status',
                   'usr/lib/wayne/wayne-radio-ctl', 'usr/lib/wayne/wayne-radio-daemon'}
     for path in paths:
         copy(repo, root, 'overlay-openwrt/' + path, path, executable=path in executable)
@@ -753,6 +774,9 @@ def install_wayne_radio(repo, root):
     link = rc / 'S96wayne-radio'
     link.unlink(missing_ok=True)
     link.symlink_to('../init.d/wayne-radio')
+    link = rc / 'S99wayne-radio-boot'
+    link.unlink(missing_ok=True)
+    link.symlink_to('../init.d/wayne-radio-boot')
 
 
 def configure_console(root):

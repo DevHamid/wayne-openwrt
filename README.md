@@ -236,6 +236,18 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 
+### Radio policy persistence (implementation; reboot acceptance pending)
+
+Applied band masks and allowed/preferred network modes now save readback-verified
+intent to UCI. **Enable boot re-apply** opts into a guarded restore after native
+netifd registration and before bearer connect; an S99 worker covers autoconnect-off
+boots. Unsupported values, a mask excluding the serving band, or a mode excluding
+the active access technology are skipped. Failed registration attempts the prior
+policy once and disables future restore. Exact EARFCN/PCI locking remains
+unqualified/disabled, not a setting silently claimed to persist. Native ucode
+compilation/parser checks passed on the phone; a coordinated single-reboot RF
+and registration test is still required. [Contract, recovery and evidence](docs/wayne-radio-persistence.md).
+
 ### Requested app packages (added 2026-12-07)
 
 Eight apps were requested for the ImmortalWrt 24.10 image. Seven ship; one is a

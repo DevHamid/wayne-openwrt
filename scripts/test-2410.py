@@ -467,6 +467,7 @@ class RadioPackagingTests(unittest.TestCase):
             assembly.install_wayne_radio(BASE, root)
             expected = [
                 'etc/config/wayne-radio', 'etc/init.d/wayne-radio',
+                'etc/init.d/wayne-radio-boot', 'usr/lib/wayne/wayne-radio-boot',
                 'usr/lib/wayne/radio-lib.uc', 'usr/lib/wayne/wayne-radio.uc',
                 'usr/lib/wayne/wayne-radio-status', 'usr/lib/wayne/wayne-radio-ctl',
                 'usr/lib/wayne/wayne-radio-daemon',
@@ -477,15 +478,69 @@ class RadioPackagingTests(unittest.TestCase):
             for rel in expected:
                 self.assertEqual((root / rel).read_bytes(), (BASE / 'overlay-openwrt' / rel).read_bytes())
             self.assertEqual((root / 'etc/rc.d/S96wayne-radio').readlink(), Path('../init.d/wayne-radio'))
+            self.assertEqual((root / 'etc/rc.d/S99wayne-radio-boot').readlink(), Path('../init.d/wayne-radio-boot'))
+            self.assertIn("option reapply_boot '0'", (root / 'etc/config/wayne-radio').read_text())
             self.assertIn("option allow_changes '0'", (root / 'etc/config/wayne-radio').read_text())
             acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-radio.json').read_text())['luci-app-wayne-radio']
             self.assertEqual(set(acl['read']['file']), {'/usr/lib/wayne/wayne-radio-status'})
             self.assertEqual(set(acl['write']['file']), {'/usr/lib/wayne/wayne-radio-ctl'})
             self.assertNotIn('uci', acl['write'])
-            for rel in ['etc/init.d/wayne-radio', 'usr/lib/wayne/wayne-radio-status',
+            for rel in ['etc/init.d/wayne-radio', 'etc/init.d/wayne-radio-boot',
+                        'usr/lib/wayne/wayne-radio-boot', 'usr/lib/wayne/wayne-radio-status',
                         'usr/lib/wayne/wayne-radio-ctl', 'usr/lib/wayne/wayne-radio-daemon']:
                 self.assertTrue((root / rel).stat().st_mode & 0o111)
                 subprocess.run(['sh', '-n', str(root / rel)], check=True)
+
+
+    def test_radio_preconnect_hook_follows_registration_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            proto = root / 'lib/netifd/proto/modemmanager.sh'
+            proto.parent.mkdir(parents=True)
+            original = ('#!/bin/sh\n'
+                'echo default-mode\necho registered\n'
+                '\t# setup connect args; APN mandatory (even if it may be empty)\n'
+                'echo connected\n')
+            proto.write_text(original)
+            assembly.patch_radio_preconnect(root)
+            once = proto.read_text()
+            assembly.patch_radio_preconnect(root)
+            self.assertEqual(proto.read_text(), once)
+            helper = root / 'restore'
+            helper.write_text('#!/bin/sh\necho restore-$1\nexit 1\n')
+            helper.chmod(0o755)
+            source = once.replace('/usr/lib/wayne/wayne-radio-boot', str(helper))
+            proto.write_text(source)
+            result = subprocess.run(['sh', str(proto)], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), ['default-mode','registered','restore-preconnect','connected'])
+            proto.write_text('unknown package revision')
+            with self.assertRaisesRegex(ValueError, 'pre-connect contract'):
+                assembly.patch_radio_preconnect(root)
+
+
+    def test_boot_restore_dispatch_is_opt_in_and_supervised_without_respawn(self):
+        service = BASE / 'overlay-openwrt/etc/init.d/wayne-radio-boot'
+        harness = r"""
+start() { :; }
+boot() { start; }
+. "$1"
+config_load() { :; }
+config_get_bool() { eval "$1=$ENABLED"; }
+procd_open_instance() { :; }
+procd_close_instance() { :; }
+procd_set_param() { printf '%s\n' "$*"; }
+if [ "$USE_PROCD" = 1 ]; then start() { start_service; }; fi
+"$ACTION"
+"""
+        import os
+        for action in ('boot', 'start'):
+            for enabled in ('0', '1'):
+                result = subprocess.run(['sh', '-c', harness, 'fixture', str(service)],
+                    env=dict(os.environ, ENABLED=enabled, ACTION=action),
+                    text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, 'command /usr/lib/wayne/wayne-radio-boot\nstdout 1\nstderr 1\n' if enabled == '1' else '')
 
 
 if __name__ == '__main__':

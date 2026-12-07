@@ -58,6 +58,23 @@ counts that climb while data flows. An IPv6 address row was added; it shows `--`
 when the carrier hands out no IPv6, as it did during this test. The LTE signal
 numbers (RSRP/RSRQ/RSSI/SNR) were already live and are unchanged.
 
+## Radio choices across reboot — source fix; device reboot test pending
+
+The old Radio page never saved selected bands or network-mode preference. Native
+network startup also reset modes before connecting. The backend now commits
+verified choices to UCI, and an opt-in restore runs after registration but before
+the data connection. It refuses unsafe/stale choices and disables itself if the
+restored policy cannot retain registration, with one previous-policy recovery
+attempt. Wi-Fi and thermal startup are untouched. Exact cell/channel lock is
+still unqualified and is not replayed.
+
+The phone is reachable again and was observed registered with LTE data connected;
+the new backend compiled on-device and its native parser checks passed. **No RF
+change or reboot was attempted by this worker:** other workers were editing the
+shared checkout, so an exclusive device window must be confirmed first. This is
+not yet an accepted persistence fix. [Implementation, rollback and the remaining
+single-reboot check](docs/wayne-radio-persistence.md).
+
 ## Radio page controls — what works and what is deliberately off (7 December 2026)
 
 The **Network → Wayne Radio** page exposes real, supported controls and does not
