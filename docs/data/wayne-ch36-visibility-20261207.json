@@ -1,0 +1,75 @@
+{
+  "date_utc": "2026-12-07",
+  "result": "inconclusive; no RF/config fix justified or applied",
+  "reported_client": {
+    "model": null,
+    "supports_5ghz": null,
+    "country": null,
+    "limitation": "The supplied other-device report does not identify the client. The bridge PC is an independent observer, not a confirmed identity for that client."
+  },
+  "initial_phone_observation": {
+    "probe_started_utc": "2026-12-07T17:20:08Z",
+    "phone_attempt": 1,
+    "usb_route_verified": true,
+    "boot_id": "dca5f4b8-92ea-49dd-bb24-6a01727eee16",
+    "uptime_seconds": 156.39,
+    "kernel": "4.19.325-LKGeek-devhamid-remastered",
+    "build_manifest_repository_commit": "4969544590b49f2996c19cb4e4a4d00e95e2a47c",
+    "build_manifest_source_run": "47671462352",
+    "hostapd": {
+      "status": "ENABLED",
+      "ssid": "ImmortalWrt",
+      "freq_mhz": 5180,
+      "channel": 36,
+      "op_class": 128,
+      "beacon_interval": 100,
+      "cac_active": false,
+      "country_field_returned": false
+    },
+    "uci": {"band": "5g", "channel": "36", "htmode": "VHT80", "country": "CN"},
+    "regulatory": {"global_country": "CN", "self_managed_phy_country": "CN"},
+    "channels_36_40_44_48": {"max_power_dbm": 23, "disabled": false, "radar": false, "no_ir": false},
+    "txpower_reports_dbm": {"first_iw_dev": 34, "iwinfo": 0, "later_iw_dev": 0},
+    "txpower_measurement_validated": false
+  },
+  "observer_pc": {
+    "adapter": "Qualcomm Atheros AR9462",
+    "driver": "ath9k",
+    "supports_2ghz": true,
+    "supports_5ghz": true,
+    "associated_frequency_mhz": 5785,
+    "regulatory_global_country": "US",
+    "channels_36_40_44_48": {"disabled": false, "no_ir": true, "radar": false},
+    "channels_149_157": {"disabled": false, "no_ir": true, "radar": false},
+    "fresh_scan_requested": true,
+    "fresh_scan_completed": false,
+    "scan_failure": "org.freedesktop.NetworkManager.wifi.scan request failed: not authorized",
+    "sudo_failure": "sudo: a password is required",
+    "cache_snapshot_utc": "2026-12-07T17:23:00.495737+00:00",
+    "cache_last_scan_age_seconds": 223.089,
+    "cached_target_entries": [],
+    "cache_proves_current_ap_invisible": false
+  },
+  "final_phone_observation": {
+    "log_captured_utc": "2026-12-07T17:23:52Z",
+    "boot_id": "9b40ec22-b2e5-4c59-a6e0-67850e08aa56",
+    "uptime_seconds": 75.70,
+    "hostapd_get_status": "Command failed: Not found",
+    "wireless_config_sha256": "80816f9b94fb9b68a21dc94623b435ee32f4b336df3945191c05682e20a84e22",
+    "reboot_initiated_by_this_investigation": false,
+    "reboot_cause_known": false
+  },
+  "mutations": {
+    "phone_configuration_changed": false,
+    "wifi_reload_or_service_restart": false,
+    "modem_or_firmware_changed": false,
+    "observer_connection_changed": false,
+    "packages_installed": false
+  },
+  "acceptance": {
+    "root_cause_identified": false,
+    "reported_client_band_limitation_established": false,
+    "five_ghz_client_visibility_verified": false,
+    "reversible_config_fix_applied": false
+  }
+}
