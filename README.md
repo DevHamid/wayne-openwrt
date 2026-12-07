@@ -206,7 +206,8 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 | Page | Purpose | Current status |
 |---|---|---|
 | **Network → Wireless** | Native OpenWrt wireless configuration: SSID, security, band/channel, enablement. | The tested AP uses WPA2 and is editable here. A clean-flash PHY failure still blocks the page from managing a working radio until the kernel fix is installed. |
-| **Network → Wayne Radio** | Displays radio signal, Cell ID, and active band. | Status/readout page is available on the tested system. Do not infer unverified control operations from the readout. |
+| **Network → Wayne Modem** | Live modem status and control: state, registration, LTE RSRP/RSRQ/RSSI/SNR, and the connected data bearer (interface, IPv4/IPv6 address, gateway, DNS, MTU, RX/TX bytes, session duration). Connect/Disconnect/Enable/Disable and APN are here. | Reads the **connected data bearer** (the bearer carrying `rmnet_data0`), not the empty default-attach EPS bearer, so the data fields show live values. Verified on device: `rmnet_data0`, `10.104.107.151/28`, gateway, DNS, MTU 1500, growing RX/TX. IPv6 shows `--` when the carrier assigns none. |
+| **Network → Wayne Radio** | Radio readout (operator, serving + neighboring cells, active RF band/frequency, SIM slots) plus band-mask and network-mode controls. | Band-mask and network-mode controls are armed-gated, validated against the modem's supported list, and read back after apply; they refuse to run while a bearer is connected. SIM switching and exact EARFCN/PCI cell lock are intentionally disabled — this firmware's UIM returns NotSupported for slot switching and stock MM/qmicli has no qualified channel setter. |
 
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 

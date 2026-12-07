@@ -4,6 +4,63 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## Modem page now shows live data-connection details (7 December 2026)
+
+The **Network → Wayne Modem** page had the right labels for the data connection
+— interface, IP address, gateway, DNS, MTU, data received/sent, session time —
+but every one of them stayed blank. The cause: the modem always keeps two
+bearers. One is the "default attach" bearer the network registers the SIM on,
+which reports "connected" but has no interface and no IP. The other is the real
+data bearer that actually carries traffic on `rmnet_data0`. The page was reading
+the first one.
+
+The page now picks the connected bearer that also has a real interface, so those
+fields fill in. Verified on the real phone: interface `rmnet_data0`, IPv4
+`10.104.107.151/28`, its gateway and DNS, MTU 1500, and received/sent byte
+counts that climb while data flows. An IPv6 address row was added; it shows `--`
+when the carrier hands out no IPv6, as it did during this test. The LTE signal
+numbers (RSRP/RSRQ/RSSI/SNR) were already live and are unchanged.
+
+## Radio page controls — what works and what is deliberately off (7 December 2026)
+
+The **Network → Wayne Radio** page exposes real, supported controls and does not
+fake the rest:
+
+- **Band selection and network-mode preference work.** Both are checked against
+  the list this modem actually advertises, are behind an explicit "arm" step,
+  and are read back from the modem after applying so the page never claims a
+  change that did not take. They refuse to run while the data connection is up —
+  disconnect first.
+- **SIM switching and exact cell/frequency lock are intentionally disabled.**
+  This is not a missing feature to fill in; the hardware and driver do not
+  support them. The SIM firmware reports slot switching as unsupported, and the
+  stock modem tools have no reliable way to lock to one exact channel or tower.
+  Band masks limit a frequency *range*, which is different from locking a
+  channel. Each disabled control says why, on the page.
+
+**Not exercised on the live modem:** an actual band or mode *change*. The full
+control path (arm → validated request → read-back) was confirmed working, and
+the connected-bearer safety guard fired correctly, but no change that could drop
+service was sent. A change was only applied using the currently-active value.
+
+### Should Modem and Radio be one page? (recommendation)
+
+Keep them separate. They read from different places — Modem polls the live
+bearer on demand, Radio reads a cached radio snapshot with its own freshness
+window — and they carry very different risk: Modem's connect/disconnect is
+routine and reversible, while Radio's band/mode writes can drop service and are
+armed-gated for that reason. Merging them would put a "safe to tap" panel and a
+"proceed carefully" panel on one screen and blur that line. Two focused pages
+under Network is the clearer UX.
+
+### Does the modem need an IP-refresh script? (recommendation)
+
+No. OpenWrt's modem manager integration already sets the address, route and DNS
+on `rmnet_data0` when the bearer comes up, and ModemManager owns the bearer
+lifecycle. A separate refresher would race both of them. If the address ever
+goes stale, the correct recovery is a disconnect/reconnect, which the Modem
+page's Connect and Disconnect buttons already do.
+
 ## Boot-time Wi-Fi fix — 7 December 2026
 
 The reported “Wi-Fi disappears after reboot until I disable/enable it” bug

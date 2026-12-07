@@ -15,7 +15,8 @@
 #     "ts": <epoch>,                when this snapshot was taken
 #     "modem":  { ... },            mmcli -m any --output-json  -> .modem
 #     "signal": { ... },            mmcli --signal-get           -> .modem.signal
-#     "bearer": { ... } | omitted   first bearer, when one exists
+#     "bearer": { ... } | omitted   the connected DATA bearer (the one with an
+#                                   interface + IP), when one exists
 #   }
 # When no modem is present it emits {"present":false,"ts":...,"error":...}
 # so the page can render a clean "modem not detected" state instead of breaking.
@@ -71,24 +72,40 @@ SIGNAL_KEY="$(printf '%s' "$SIGNAL_JSON" \
 	| sed -e 's/^{//' -e 's/}$//')"
 
 # ---- bearer detail --------------------------------------------------------
-# Query each bearer, prefer the one that is connected (a stale disconnected
-# bearer from a previous connect lingers otherwise). Fall back to the first
-# bearer seen so a disconnected modem still shows its (inactive) bearer.
+# The modem ALWAYS holds a "default-attach" EPS bearer (usually Bearer/0) that
+# reports connected=yes but carries NO interface and NO IP config — reading it
+# blanks every data field on the page (interface/IP/gateway/DNS/MTU/RX/TX all
+# show "--"). The real data bearer is the CONNECTED one that ALSO exposes an
+# interface (rmnet_data0). Score each bearer (+2 connected, +1 real interface)
+# and keep the highest; break early once a fully-qualified bearer is found.
+# Fall back to the first bearer seen so a disconnected modem still shows its
+# (inactive) bearer.
 BEARER_KEY=""
 BEARER_FALLBACK=""
+BEARER_SCORE=-1
 for BEARER_NUM in $BEARER_NUMS; do
 	BEARER_JSON="$("$MMCLI" -m any -b "$BEARER_NUM" --output-json 2>/dev/null)"
 	case "$BEARER_JSON" in
 		*'"bearer":'*) ;;
 		*) continue ;;
 	esac
-	case "$BEARER_JSON" in
-		*'"connected":"yes"'*)
-			BEARER_KEY="$(unwrap "$BEARER_JSON")"
-			break
-			;;
-	esac
 	[ -n "$BEARER_FALLBACK" ] || BEARER_FALLBACK="$(unwrap "$BEARER_JSON")"
+	bearer_score=0
+	case "$BEARER_JSON" in
+		*'"connected":"yes"'*) bearer_score=$((bearer_score + 2)) ;;
+	esac
+	# A real data bearer reports interface=rmnet_data0; a default-attach bearer
+	# reports the "--" placeholder. Treat only a non-placeholder as qualified.
+	BEARER_IFACE="$(printf '%s' "$BEARER_JSON" | sed -n 's/.*"interface":"\([^"]*\)".*/\1/p')"
+	case "$BEARER_IFACE" in
+		''|-- ) : ;;
+		*) bearer_score=$((bearer_score + 1)) ;;
+	esac
+	if [ "$bearer_score" -gt "$BEARER_SCORE" ]; then
+		BEARER_SCORE="$bearer_score"
+		BEARER_KEY="$(unwrap "$BEARER_JSON")"
+	fi
+	[ "$BEARER_SCORE" -ge 3 ] && break
 done
 [ -n "$BEARER_KEY" ] || BEARER_KEY="$BEARER_FALLBACK"
 

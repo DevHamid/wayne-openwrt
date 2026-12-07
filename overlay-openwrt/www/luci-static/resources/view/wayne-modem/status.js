@@ -85,6 +85,7 @@ function renderStatus(data) {
 	var bs = b.status || {};
 	var bprop = b.properties || {};
 	var ip4 = b['ipv4-config'] || {};
+	var ip6 = b['ipv6-config'] || {};
 	var stats = b.stats || {};
 
 	var sq = g['signal-quality'] || {};
@@ -130,6 +131,7 @@ function renderStatus(data) {
 	bearerRows.push(row(_('Gateway'), ip4.gateway || '--'));
 	bearerRows.push(row(_('DNS'), (ip4.dns || []).join(', ') || '--'));
 	bearerRows.push(row(_('MTU'), ip4.mtu || '--'));
+	bearerRows.push(row(_('IPv6 address'), ip6.address ? (ip6.address + '/' + (ip6.prefix || '')) : '--'));
 	bearerRows.push(row(_('Received'), fmtBytes(stats['bytes-rx'])));
 	bearerRows.push(row(_('Sent'), fmtBytes(stats['bytes-tx'])));
 	bearerRows.push(row(_('Session duration'), fmtDuration(stats.duration)));
