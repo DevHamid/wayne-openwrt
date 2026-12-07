@@ -156,8 +156,17 @@ function boot_apply() {
 		if (policy.bands) {
 			let port = match(g['primary-port'] || '', /^qrtr([0-9]+)$/);
 			if (!port) die('no Wayne QRTR port for serving band safety check');
-			let rf = run(['/usr/bin/qmicli', '-d', 'qrtr://' + port[1], '--nas-get-rf-band-info']);
-			let active = match(rf.text, /Active Band Class:[ 	]*'([a-z0-9-]+)'/);
+			// nas-get-rf-band-info can return an empty list in the first seconds
+			// after registration. Poll briefly so the guard decides on real RF
+			// information instead of a boot-race empty read; a genuine error still
+			// fails closed immediately.
+			let rf, active;
+			for (let tries = 0; tries < 6; tries++) {
+				rf = run(['/usr/bin/qmicli', '-d', 'qrtr://' + port[1], '--nas-get-rf-band-info']);
+				active = match(rf.text, /Active Band Class:[ 	]*'([a-z0-9-]+)'/);
+				if (rf.rc != 0 || active) break;
+				run(['/bin/sleep', '1']);
+			}
 			if (rf.rc != 0 || !active || index(policy.bands, active[1]) < 0)
 				die('saved mask excludes registered serving band or RF band is unknown');
 			push(requests, plan_change(g, 'bands', join('|', policy.bands)));

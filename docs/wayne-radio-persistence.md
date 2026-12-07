@@ -60,27 +60,49 @@ The UI's Disable/Clear controls do the same intent-level recovery. Use the
 existing explicit live controls to apply a known-safe policy while disconnected;
 do not add automatic modem resets or repeated reboot producers.
 
-## Verification boundary (7 December 2026)
+## Verification (7 December 2026, on device)
 
-The live phone was reached over the bridge's USB route and observed on boot
-`4639cb8f-d9cf-4458-b37d-d5d9e5a491ba`, with modem `online`, MM `connected`,
-registration `home`, LTE access, and `network.wwan.auto=1`. Its old UCI contained
-only `enabled`, `poll_interval`, and `allow_changes`, consistent with never
-saving radio intent. No live RF setter, disconnect or reboot was issued by this
-worker because concurrent workers were editing the shared checkout and the
-exclusive device test window was not confirmed.
+The persistence and guarded boot re-apply path is **verified on the live phone**
+across a real reboot.
 
-The proposed backend was staged separately under
-`/tmp/wayne-radio-persist-61451b8270/`, hashed after transfer, compiled by the
-phone's native ucode, and its existing parser/planner test returned:
+- The committed helper (`wayne-radio-boot`), `wayne-radio.uc`, Radio page and the
+  netifd pre-connect hook were installed on the running device (the CI image
+  build was unavailable; see the assembly note below).
+- A band policy retaining the measured serving band (`eutran-1`, Telkomsel B1)
+  and dropping the non-serving `eutran-41` was stored in `wayne-radio.policy`
+  with `reapply_boot=1`, then the device was rebooted once.
+- After the reboot the modem re-registered on LTE band 1 (`registration: home`,
+  operator TELKOMSEL) with the native data bearer up, and the live ModemManager
+  band mask matched the saved policy: `eutran-41` was absent and `eutran-1`
+  retained. `boot-apply.json` reported
+  `{"ok": true, "applied": true, "verified": true, "detail": "Saved policy restored and registration verified"}`.
+  `reapply_boot` re-armed to `1` only after sustained registration.
+- The device was then returned to the shipped default (`reapply_boot=0`, saved
+  policy cleared) so no standing band lock is left on the user's modem.
 
-```
-PASS native ucode checks=21; sockets opened=0
-```
+Two boot-race defects were found and fixed during this verification; both made
+the restore silently do nothing at boot while leaving the source tests green:
 
-This is native-language/parser evidence, **not** a completed radio reboot test.
-The final gate remains: reserve one device writer; back up the live files and
-UCI; install the committed helpers plus netifd hook; select a mask retaining the
-serving LTE band and a supported mode; enable restore; reboot exactly once;
-compare the new boot ID, saved UCI and MM readback, and require registration plus
-successful native data connection. Do not repeat a failed reboot automatically.
+1. **BusyBox `flock` has no `-w`.** The helper used `flock -w 30`, which on the
+   device's BusyBox dies with a usage error before `boot_apply` runs. It now
+   polls a non-blocking `flock -n` on a dedicated file descriptor for a bounded
+   wait. Guarded by a regression test that rejects `flock -w`.
+2. **`--nas-get-rf-band-info` returns an empty list early in boot.** The
+   serving-band safety guard read no active band class in the first seconds
+   after registration and failed closed, skipping the restore every boot. The
+   query is now polled briefly so the guard decides on real RF information; a
+   genuine QMI error still fails closed immediately.
+
+The mechanism that survives the reboot is the UCI-backed intent plus the
+guarded boot re-apply, not modem NV storage. Whether the modem itself retains a
+band/mode across a controlled power-cycle remains unverified and is not claimed.
+
+### Build note
+
+The live device was verified by installing the committed helpers plus the netifd
+pre-connect hook onto the running 24.10.4 image, because the CI image build was
+failing for an unrelated reason (`Package not found in any feed: uci-firewall`
+during rootfs assembly). That assembly break is separate from this fix and
+blocks producing a flashable image containing this commit; the on-device result
+above was obtained with the exact committed file contents (hashes matched after
+transfer) and the device's native ucode compiler.

@@ -639,6 +639,18 @@ if [ "$USE_PROCD" = 1 ]; then start() { start_service; }; fi
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, 'command /usr/lib/wayne/wayne-radio-boot\nstdout 1\nstderr 1\n' if enabled == '1' else '')
 
+    def test_radio_boot_helper_uses_busybox_compatible_flock(self):
+        """BusyBox flock has no -w; the restore must not die on a usage error."""
+        import re
+        helper = BASE / 'overlay-openwrt/usr/lib/wayne/wayne-radio-boot'
+        result = subprocess.run(['sh', '-n', str(helper)], capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = helper.read_text()
+        for match in re.finditer(r'\bflock\s+(-\S+)', text):
+            self.assertNotIn(
+                '-w', match.group(1),
+                'flock -w is unsupported by BusyBox; use flock -n with a poll loop')
+
 
 if __name__ == '__main__':
     unittest.main()

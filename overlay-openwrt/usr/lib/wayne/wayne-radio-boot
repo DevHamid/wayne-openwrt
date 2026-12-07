@@ -15,8 +15,20 @@ i=0
 while [ "$i" -lt 60 ]; do
 	status="$(/usr/bin/mmcli --timeout=5 -m any -K 2>/dev/null)"
 	if printf '%s\n' "$status" | grep -Eq '^modem.generic.state[[:space:]]+:[[:space:]]+(registered|connected)$'; then
-		# Same lock as the collector and live control endpoint, bounded wait.
-		exec /usr/bin/flock -w 30 /var/run/wayne-radio/lock /usr/bin/ucode /usr/lib/wayne/wayne-radio.uc boot_apply
+		# Same lock as the collector and live control endpoint. BusyBox flock has
+		# no -w, so poll a non-blocking exclusive lock for a bounded wait.
+		k=0
+		while [ "$k" -lt 15 ]; do
+			if exec 9>/var/run/wayne-radio/lock && flock -n 9; then
+				/usr/bin/ucode /usr/lib/wayne/wayne-radio.uc boot_apply
+				flock -u 9
+				exit 0
+			fi
+			sleep 2
+			k=$((k + 1))
+		done
+		logger -t wayne-radio 'Radio lock busy; saved policy not applied this boot'
+		exit 0
 	fi
 	sleep 2
 	i=$((i + 1))
