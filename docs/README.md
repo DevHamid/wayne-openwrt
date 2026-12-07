@@ -16,6 +16,7 @@ This index groups the project docs by what a reader needs to do. The two canonic
 |---|---|---|
 | New hardware | [Porting OpenWrt to another phone](guides/porting-new-device.md) | General bring-up phases, evidence gates, install safety, and Wayne lessons that can transfer to other devices. |
 | Installation and updates | [Upgrade and release audit](upgrade-release-audit.md) | Project-specific recovery ZIP and custom updater formats; point-in-time audit and explicit safety limits. |
+| SIM switching | [SIM-switch source investigation](wayne-sim-switch-investigation.md) | Open/blocked on recovery: distinguishes failed MM slot mapping from untested UIM provisioning/DDS routes; exact historical outputs and safe read-only collector. |
 | LTE / modem startup | [LTE r24 startup and recovery](lte-r24-startup-recovery.md) | Managed ModemManager startup contract and service-level test results from a particular device session. |
 | LuCI wireless | [Wireless page integration](luci-wireless.md) | Native LuCI/netifd integration design and an earlier device/offline audit. |
 | Wi-Fi diagnostics | [Native WLAN audit](wifi-native-audit.md) | Loader, firmware/PHY, native wireless, and packaging observations from a dated audit. Current fresh-flash blocker is documented in the main reference. |

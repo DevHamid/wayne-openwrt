@@ -28,9 +28,13 @@ light/dark tokens, typography and corner radii.
   available in airplane mode. USB management is kept intact; radio toggles are
   temporary until reboot. Power-off requires the physical button to start the
   phone again.
-- **Switch SIM is visibly unsupported**, not a pretend toggle: this modem firmware
-  exposes no qualified data-SIM switch. Two-card presence does not prove switching.
-  Bluetooth is radio power only, not a pairing/tethering implementation.
+- **Switch SIM remains disabled pending qualification**, not a pretend toggle.
+  MM's physical-slot API fails, but separate QMI provisioning/DDS routes are not
+  disproven. The earlier hardware-impossibility claim was unsupported. The phone
+  is in recovery, so no new device probes or switching writes were performed.
+  [SIM-switch investigation and exact historical evidence](docs/wayne-sim-switch-investigation.md).
+  This request remains **open**, not resolved. Bluetooth is radio power only,
+  not a pairing/tethering implementation.
 
 The narrow `wayne.dashboard` ubus object has read-only `status` and separately
 write-ACLed `control`; there is no browser-granted arbitrary exec, sysfs write or
@@ -223,7 +227,7 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 |---|---|---|
 | **Network → Wireless** | Native OpenWrt wireless configuration: SSID, security, band/channel, enablement. | The tested AP uses WPA2 and is editable here. A clean-flash PHY failure still blocks the page from managing a working radio until the kernel fix is installed. |
 | **Network → Wayne Modem** | Live modem status and control: state, registration, LTE RSRP/RSRQ/RSSI/SNR, and the connected data bearer (interface, IPv4/IPv6 address, gateway, DNS, MTU, RX/TX bytes, session duration). Connect/Disconnect/Enable/Disable and APN are here. | Reads the **connected data bearer** (the bearer carrying `rmnet_data0`), not the empty default-attach EPS bearer, so the data fields show live values. Verified on device: `rmnet_data0`, `10.104.107.151/28`, gateway, DNS, MTU 1500, growing RX/TX. IPv6 shows `--` when the carrier assigns none. |
-| **Network → Wayne Radio** | Radio readout (operator, serving + neighboring cells, active RF band/frequency, SIM slots) plus band-mask and network-mode controls. | Band-mask and network-mode controls are armed-gated, validated against the modem's supported list, and read back after apply; they refuse to run while a bearer is connected. SIM switching and exact EARFCN/PCI cell lock are intentionally disabled — this firmware's UIM returns NotSupported for slot switching and stock MM/qmicli has no qualified channel setter. |
+| **Network → Wayne Radio** | Radio readout (operator, serving + neighboring cells, active RF band/frequency, SIM slots) plus band-mask and network-mode controls. | Band-mask and network-mode controls are armed-gated, validated against the modem's supported list, and read back after apply; they refuse to run while a bearer is connected. SIM switching is disabled pending provisioning/DDS qualification (not proven hardware impossibility); the captured UIM Get Slot Status read returns NotSupported. Exact EARFCN/PCI lock is also disabled because stock MM/qmicli has no qualified channel setter. |
 
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 

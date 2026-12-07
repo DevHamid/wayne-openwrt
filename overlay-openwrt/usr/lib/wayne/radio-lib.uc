@@ -126,7 +126,7 @@ export function make_status(info, signal, cell_lines, rf_text, sim) {
 		capabilities: { sim_switch: false, channel_lock: false, lte_only: false,
 			bands: length(g['supported-bands'] || []) > 0,
 			modes: length(g['supported-modes'] || []) > 0 },
-		sim_switch_reason: 'Wayne MM exports no switchable SIM slots; UIM Get Slot Status returned NotSupported. Two-card presence is not data-subscription switching support.',
+		sim_switch_reason: 'SIM switching is not yet qualified. UIM Get Slot Status returned NotSupported, but the separate provisioning-session path is not disproven. Device switching tests remain open.',
 		channel_lock_reason: 'No qualified stock MM/qmicli EARFCN or PCI setter. Band masks restrict frequency ranges, not individual channels or cells.' };
 	let supported = g['supported-modes'] || [];
 	for (let i = 0; i < length(supported); i++) {

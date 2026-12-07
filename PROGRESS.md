@@ -4,6 +4,26 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## SIM switching — reopened; blocked on phone recovery
+
+**No working switch or hardware-impossibility proof has been delivered.** The
+previous statement that the hardware/driver cannot switch SIMs was not supported
+by the evidence. The modem rejects the physical-slot-status API used by
+ModemManager, but a separate Qualcomm provisioning-session command is already
+accepted for slot 1 at startup. Moving that session to slot 2 and proving data
+service and rollback are still untested. Android Wayne configuration also names
+dual-SIM dual-standby; it does not prove the OpenWrt implementation works.
+
+The phone is reported in recovery. This investigation made no SSH connection,
+reboot, bearer disconnect, logging change, AT write or SIM/provisioning write.
+A read-only evidence collector is prepared and host-tested, but must run only
+after the user/shifu confirms recovery is complete. Any actual switch needs a
+separately authorized disconnected maintenance window. The dashboard stays
+explicitly disabled, now without implying a proven hardware limitation. Keep
+this top-priority request **open/blocked**, not done. For now, retain the working
+slot-1 data path. [Source investigation, exact captured outputs and qualification
+requirements](docs/wayne-sim-switch-investigation.md).
+
 ## LTE boot reliability investigation — not yet fixed
 
 Six rebooted phone boots were captured. The current modem already has the right
@@ -48,12 +68,13 @@ fake the rest:
   and are read back from the modem after applying so the page never claims a
   change that did not take. They refuse to run while the data connection is up —
   disconnect first.
-- **SIM switching and exact cell/frequency lock are intentionally disabled.**
-  This is not a missing feature to fill in; the hardware and driver do not
-  support them. The SIM firmware reports slot switching as unsupported, and the
-  stock modem tools have no reliable way to lock to one exact channel or tower.
-  Band masks limit a frequency *range*, which is different from locking a
-  channel. Each disabled control says why, on the page.
+- **SIM switching and exact cell/frequency lock remain disabled, for different
+  reasons.** SIM switching is an **open qualification/integration task**, not a
+  proven hardware limitation: the failed physical-slot API does not rule out
+  Qualcomm provisioning-session or default-data-subscription control. Exact
+  channel/tower locking has no qualified stock-tool setter. Band masks limit a
+  frequency *range*, which is different from locking a channel. Each disabled
+  control says why, on the page.
 
 **Not exercised on the live modem:** an actual band or mode *change*. The full
 control path (arm → validated request → read-back) was confirmed working, and

@@ -6,7 +6,7 @@ import { cursor } from 'uci';
 
 const AIR = '/var/run/wayne-dashboard-airplane.json';
 const FLASH = '/sys/class/leds/flashlight';
-const SIM_REASON = 'This firmware exposes no qualified SIM-slot switch. Both cards may be present, but data-SIM switching is unsupported.';
+const SIM_REASON = 'SIM switching is not yet qualified. MM slot mapping is unavailable; the separate QMI provisioning path still needs device testing. This is not proof of a hardware limitation.';
 const bus = connect(null, 3000);
 function decode(s) { try { return json(s); } catch (e) { return null; } };
 function text(path) { let s = readfile(path); return s == null ? null : trim(s); };

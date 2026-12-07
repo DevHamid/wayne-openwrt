@@ -46,10 +46,12 @@ successful up/down returns a null payload, so `bus.error()` must be checked inst
 of mistaking null for failure. Data restore also checks the existing controller's
 JSON `ok`, because that helper intentionally exits zero on errors.
 
-SIM switching is deliberately refused: this device's MM/QMI implementation has
-already reported no qualified slot-switch operation. The UI includes the requested
-Switch SIM control as disabled with the reason visible. Bluetooth means radio power,
-not pairing or a claim that Bluetooth tethering is installed.
+SIM switching is deliberately refused because no end-to-end switch is qualified.
+The captured Get Slot Status failure blocks MM's physical-slot API, not necessarily
+the separate provisioning/DDS routes. [The SIM-switch investigation](../wayne-sim-switch-investigation.md)
+reopens qualification; hardware impossibility has not been proved. The UI includes
+the requested Switch SIM control as disabled with the reason visible. Bluetooth
+means radio power, not pairing or a claim that Bluetooth tethering is installed.
 
 The flashlight is the rear camera torch: Qualcomm PM660L flash LED, driver
 `qcom,qpnp-flash-led-v2`, at `/sys/class/leds/flashlight` (brightness 0–255). It is
