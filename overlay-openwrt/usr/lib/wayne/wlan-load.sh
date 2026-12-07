@@ -56,6 +56,56 @@ modload() {
 wifi_devices() {
     uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'
 }
+ap_iface() {
+    local iface
+    iface=$(uci -q get wireless.default_radio0.ifname)
+    printf '%s' "${iface:-wlan0}"
+}
+ap_radio() {
+    local radio
+    radio=$(uci -q get wireless.default_radio0.device)
+    printf '%s' "${radio:-radio0}"
+}
+ap_up() {
+    # A running hostapd is not proof of a broadcasting AP. The qcacld driver
+    # creates wlan0 as a MANAGED (STA) vif at registration; netifd/hostapd
+    # must still reclaim it as an AP. Only 'type AP' means it is beaconing.
+    local iface
+    iface=$(ap_iface)
+    iw dev "$iface" info 2>/dev/null | grep -q 'type AP'
+}
+force_ap_up() {
+    # netifd probes radio0 during early boot, long before ICNSS registers the
+    # PHY (~65s). It exhausts its retry budget ("setup failed, retry=0") and
+    # marks the radio down for good; it never revisits a PHY that appears
+    # later, and a latched retry_setup_failed can survive a plain 'wifi up'.
+    # The working manual fix is a full disable/enable cycle on the radio,
+    # which drops the stuck managed netdev and lets hostapd recreate it as an
+    # AP. Replicate that deterministically here, only when the AP is not
+    # already up.
+    local radio iface i=0
+    radio=$(ap_radio)
+    iface=$(ap_iface)
+    while [ "$i" -lt 15 ] && ! ap_up; do sleep 1; i=$((i+1)); done
+    ap_up && { say "AP $iface already in AP mode after reload (${i}s)"; return 0; }
+    say "AP $iface stuck as non-AP (netifd gave up on the late PHY); forcing radio cycle"
+    local attempt=0 n=0
+    while [ "$attempt" -lt "$MAX_ATTEMPTS" ] && ! ap_up; do
+        attempt=$((attempt+1))
+        say "wifi down/up $radio (attempt $attempt)"
+        wifi down "$radio" 2>/dev/null
+        sleep 2
+        wifi up "$radio" 2>&1 | while IFS= read -r line; do say "wifi up: $line"; done
+        n=0
+        while [ "$n" -lt 10 ] && ! ap_up; do sleep 1; n=$((n+1)); done
+    done
+    if ap_up; then
+        say "RESULT AP $iface recovered to AP mode (broadcasting)"
+        return 0
+    fi
+    say 'RESULT AP bring-up failed; run /root/wifi-diag.sh'
+    return 1
+}
 pin_ap_mac() {
     local mac i=0
     # qcacld already owns wlan0. Avoid netifd inventing a different BSSID;
@@ -163,6 +213,9 @@ main() {
     fi
     say "RESULT phy=$(ls /sys/class/ieee80211)"
     configure_wireless
+    # Configuration alone is not enough: netifd gave up on radio0 while the
+    # PHY was still absent, so guarantee the AP is actually beaconing.
+    force_ap_up
 }
 
 {
