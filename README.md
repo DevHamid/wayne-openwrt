@@ -187,8 +187,6 @@ Restoring it is opt-in and guarded (`wayne-radio.main.reapply_boot`, default `0`
   not persisted: there is no qualified setter, so there is nothing safe to
   restore. See the in-page capability reasons on the Radio page.
 
-
-
 ### LTE boot reliability: open, not fixed
 
 Repeated reboot investigation found the current kernel exposes a real
@@ -259,7 +257,7 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 |---|---|---|
 | **Network → Wireless** | Native OpenWrt wireless configuration: SSID, security, band/channel, enablement. | The tested AP uses WPA2 and is editable here. A clean-flash PHY failure still blocks the page from managing a working radio until the kernel fix is installed. |
 | **Network → Wayne Modem** | Live modem status and control: state, registration, LTE RSRP/RSRQ/RSSI/SNR, and the connected data bearer (interface, IPv4/IPv6 address, gateway, DNS, MTU, RX/TX bytes, session duration). Connect/Disconnect/Enable/Disable and APN are here. | Reads the **connected data bearer** (the bearer carrying `rmnet_data0`), not the empty default-attach EPS bearer, so the data fields show live values. Verified on device: `rmnet_data0`, `10.104.107.151/28`, gateway, DNS, MTU 1500, growing RX/TX. IPv6 shows `--` when the carrier assigns none. |
-| **Network → Wayne Radio** | Radio readout (operator, serving + neighboring cells, active RF band/frequency, SIM slots) plus band-mask and network-mode controls. | Band-mask and network-mode controls are armed-gated, validated against the modem's supported list, and read back after apply; they refuse to run while a bearer is connected. SIM switching is disabled pending provisioning/DDS qualification (not proven hardware impossibility); the captured UIM Get Slot Status read returns NotSupported. Exact EARFCN/PCI lock is also disabled because stock MM/qmicli has no qualified channel setter. |
+| **Network → Wayne Radio** | Radio readout (operator, serving + neighboring cells, active RF band/frequency, SIM slots) plus band-mask and network-mode controls. | Band-mask and network-mode controls are armed-gated, validated against the modem's supported list, and read back after apply; they refuse to run while a bearer is connected. A verified setting is saved to UCI and, when the owner enables **boot re-apply**, restored after the modem registers (best effort: unadvertised values are skipped, serving-band coverage is checked, registration must hold or the previous policy is restored once). SIM switching is disabled pending provisioning/DDS qualification (not proven hardware impossibility); the captured UIM Get Slot Status read returns NotSupported. Exact EARFCN/PCI lock is also disabled because stock MM/qmicli has no qualified channel setter — neither unsupported control is persisted, since there is nothing safe to restore. |
 
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 
