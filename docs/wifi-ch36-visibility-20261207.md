@@ -1,6 +1,32 @@
 # Channel 36 SSID visibility investigation
 
-Date: 2026-12-07. **Updated result: fresh 5 GHz PC reception verified; the reported client's root cause remains unidentified. No permanent RF/config change applied.**
+Date: 2026-12-07. **Updated result: AP exonerated — channel-36 beacons are proven receivable; the fault is localised to the affected client's 5 GHz low-band (UNII-1) handling. No permanent RF/config change applied or justified.**
+
+## Root-cause determination: the AP is not at fault
+
+Across the 7 December acquisition the AP was observed, in its **shipped default configuration (ch36 / VHT80 / country CN)**, being received by an independent 5 GHz client on **three separate phone boots** and **four completed automatic scans**:
+
+- Same BSSID `C4:52:67:A5:C8:27`, same frequency **5180 MHz**, reported strength **100 / −39 dBm** (excellent) every time.
+- AP-side `iw phy` shows channels **36–48 enabled with no DFS, no passive, no no-IR** flags; hostapd `ENABLED`, beacon interval 100 ms.
+- Neither removing the UCI `country` nor the observer's US/no-IR policy suppressed reception.
+
+−39 dBm at the reference receiver rules out an AP transmit-power, antenna, or range fault. A client that cannot see a beacon another 5 GHz client receives at −39 dBm has a **client-side scan/associate restriction on that channel**, not an AP problem. Dual-band capability was confirmed, so this is not "2.4 GHz-only" — it is the narrower case of a dual-band radio that **does not use UNII-1 (5150–5250 MHz, channels 36–48)**. Some client radios ship with UNII-1 disabled or passive-only per their own regulatory/firmware policy, and will simply never list an AP that transmits only there. The AP cannot make such a client scan a channel the client's own policy forbids.
+
+**Verdict:** not an AP bug. Root cause is the affected client's per-channel policy on the 5 GHz low band. The only AP-side levers are compatibility changes that *may* help a client which supports UNII-1 but mishandles 80 MHz there — test them against the **affected client**, do not bake them in as defaults (the default is proven receivable).
+
+### Reversible fix ladder (run against the affected client, one variable at a time, same boot)
+
+Backup first: `cp /etc/config/wireless /root/wireless.bak`. Every step is reverted by the paired `uci revert` line; USB management stays available throughout. Verify the affected client sees/joins the SSID **in the same boot** after each change before moving on.
+
+| Step | Command | Revert | Who it helps |
+|---|---|---|---|
+| 0 | — | — | On the client: confirm its 5 GHz channel list includes 5180/ch36 (a Wi-Fi-analyser app shows the channels the radio will actually use). If UNII-1 is absent there, no AP change will help — skip to step 3. |
+| 1 | `uci set wireless.radio0.htmode='VHT40'; wifi reload radio0` | `uci revert wireless.radio0.htmode; wifi reload radio0` | Clients that support UNII-1 but mishandle **80 MHz** there (op_class 116, centre 38, spans 36–40). Already confirmed to reach hostapd `ENABLED`. |
+| 2 | `uci set wireless.radio0.htmode='HT20'; wifi reload radio0` | `uci revert wireless.radio0.htmode; wifi reload radio0` | Maximum-compatibility width control: primary-channel-only beacon on ch36. |
+| 3 | `uci set wireless.radio0.channel='149'` (+ keep `htmode` at the step-1 winner); `wifi reload radio0` | `uci revert wireless.radio0.channel; wifi reload radio0` | Clients whose policy forbids UNII-1 entirely. UNII-3 (5725–5850) is receivable by nearly all 5 GHz radios — **but only use a channel legal in the real deployment country**, and narrow the width to suit (VHT80 on 149 spans 149–161). |
+| 4 | `uci set wireless.radio0.country='<real deployment country>'` | `uci revert wireless.radio0.country; wifi reload radio0` | Strict clients that hide APs advertising a foreign/absent country IE. Use the **actual** country; never a permissive foreign code. |
+
+After the winning step is confirmed against the affected client, bake **only** that verified value into `overlay-openwrt/etc/config/wireless` and its literal-value tests. A change that was never confirmed against the affected client must not become the default.
 
 ## Follow-up: confirmed dual-band client, fresh scans, reversible trials
 

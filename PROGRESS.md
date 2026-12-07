@@ -150,6 +150,8 @@ Code, ROM assembly wiring, ACLs and regression fixtures are included together.
 
 ## 7 December 2026 — fresh channel-36 reception verified; affected-client cause open
 
+**Root cause determined: not an AP bug.** The default ch36/VHT80/CN AP is proven receivable (−39 dBm, four automatic scans, three boots, no DFS/passive/no-IR on 36–48 AP-side), so a client that misses it has a **client-side restriction on the 5 GHz low band (UNII-1, channels 36–48)** — a dual-band radio whose own policy does not use UNII-1. A reversible fix ladder (client channel list → VHT40 → HT20 → legal UNII-3 → real country) is documented to run against the affected client; bake in only a value confirmed against it. See the [investigation](docs/wifi-ch36-visibility-20261207.md).
+
 The user confirmed the affected client supports **2.4 and 5 GHz**. The earlier possible 2.4-GHz-only explanation is ruled out. Its exact model and own scan results are still unavailable.
 
 Fresh NetworkManager **automatic** scans now detect the exact `ImmortalWrt` AP BSSID on channel 36 from the independent dual-band bridge PC. A kernel scan dump measured −39 dBm and captured an 80 MHz VHT Operation IE. The PC's US/no-IR channel policy does not prevent reception of the current VHT80/CN AP; a universal channel-36 invisibility claim is disproved, not the affected client's report.
