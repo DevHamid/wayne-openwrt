@@ -92,6 +92,37 @@ The explicit address preserves hostname/TLS verification and avoids confusing
 DNS failure with a broken data bearer. It is a point-in-time test endpoint, not
 a persistent network configuration or a guarantee that this address stays valid.
 
+## Root cause (established 2026-12-08, boot 4639cb8f)
+
+Not a net-port pairing bug. On a **good** boot both ports still grab and pair
+(`qrtr0 (qmi)` + `rmnet_ipa0 (net)`), yet `/var/log/mm.log` shows the QMI
+transport tearing down ~30 times before LTE settles:
+
+```text
+cannot connect to proxy: Could not connect: Connection refused
+spawning new qmi-proxy (try 1)...
+[modem0] port 'net/rmnet_ipa0' grabbed / port 'qrtr/qrtr0' grabbed
+[qrtr0/qmi] endpoint info updated: type 'embedded', interface number '1'
+<wrn> Cannot read from istream: connection broken
+[qrtr://0] endpoint hangup: removed
+[modem0] port 'qrtr0' no longer controllable, reprobing
+```
+
+MM spawn-races a **fresh `qmi-proxy` on every reprobe** (modem0→modem29, ~2 s
+apart, 108 hangup lines). The instance that finally sticks is an **orphan
+proxy (ppid=1)** that a *later* MM instance adopts. LTE "works" on a good boot
+only after this churn + an MM restart; on a bad boot nothing stabilizes within
+procd's 5-retry budget, so no bearer ever forms. The `mm-netport-replay` guard
+cannot help — replaying the rmnet_ipa0 add-event does not repair a broken QMI
+transport.
+
+Fix direction: own one persistent `qmi-proxy --no-exit` under procd, started
+after modem-boot-trigger (S97) and before MM's pairing gate (S99), so MM
+attaches to an already-running transport instead of spawn-racing a new one.
+This matches the diagnostic boots that dropped reprobes 37→0. Candidate
+`overlay-openwrt/etc/init.d/wayne-qmi-proxy` + `scripts/test-qmi-proxy-startup.py`
+sit uncommitted in the `fix/wayne-lte-proxy-lifecycle` worktree.
+
 ## Access blocker and rollback inventory
 
 The PC remains reachable. On the seventh reboot it reports:
