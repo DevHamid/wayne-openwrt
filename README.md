@@ -28,12 +28,15 @@ light/dark tokens, typography and corner radii.
   available in airplane mode. USB management is kept intact; radio toggles are
   temporary until reboot. Power-off requires the physical button to start the
   phone again.
-- **Switch SIM remains disabled pending qualification**, not a pretend toggle.
-  MM's physical-slot API fails, but separate QMI provisioning/DDS routes are not
-  disproven. The earlier hardware-impossibility claim was unsupported. The phone
-  is in recovery, so no new device probes or switching writes were performed.
+- **Switch SIM is working and on-device verified.** MM's physical-slot API is
+  unsupported by this modem, but the separate UIM Change Provisioning Session
+  (0x0038) with the `primary-gw-provisioning` session type is honored. Moving that
+  session to the other populated USIM switches the data card; verified both
+  directions through the dashboard path, reversible, no reboot. Requires a present
+  USIM with a readable AID in both slots. See
+  [live evidence](docs/evidence/wayne-sim-switch-live-verified.txt).
   [SIM-switch investigation and exact historical evidence](docs/wayne-sim-switch-investigation.md).
-  This request remains **open**, not resolved. Bluetooth is radio power only,
+  Bluetooth is radio power only,
   not a pairing/tethering implementation.
 
 The narrow `wayne.dashboard` ubus object has read-only `status` and separately

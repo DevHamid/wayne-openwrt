@@ -4,25 +4,22 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
-## SIM switching — reopened; blocked on phone recovery
+## SIM switching — WORKING and on-device verified
 
-**No working switch or hardware-impossibility proof has been delivered.** The
-previous statement that the hardware/driver cannot switch SIMs was not supported
-by the evidence. The modem rejects the physical-slot-status API used by
-ModemManager, but a separate Qualcomm provisioning-session command is already
-accepted for slot 1 at startup. Moving that session to slot 2 and proving data
-service and rollback are still untested. Android Wayne configuration also names
-dual-SIM dual-standby; it does not prove the OpenWrt implementation works.
+**Switch SIM is now functional.** The modem rejects the physical-slot-mapping API
+used by ModemManager (`--uim-get-slot-status` → QMI NotSupported 94), but a
+*separate* Qualcomm UIM operation — **Change Provisioning Session (0x0038)** with
+the `primary-gw-provisioning` session type — is honored by this firmware. Moving
+that session to the other populated USIM slot switches which physical card carries
+the data subscription.
 
-The phone is reported in recovery. This investigation made no SSH connection,
-reboot, bearer disconnect, logging change, AT write or SIM/provisioning write.
-A read-only evidence collector is prepared and host-tested, but must run only
-after the user/shifu confirms recovery is complete. Any actual switch needs a
-separately authorized disconnected maintenance window. The dashboard stays
-explicitly disabled, now without implying a proven hardware limitation. Keep
-this top-priority request **open/blocked**, not done. For now, retain the working
-slot-1 data path. [Source investigation, exact captured outputs and qualification
-requirements](docs/wayne-sim-switch-investigation.md).
+Verified live on 7 December 2026, both directions, through the real dashboard
+control path: slot 2 → slot 1, provisioning read back, mobile data reconnected and
+registered home; then reverted slot 1 → slot 2 the same way. Reversible, no reboot.
+The only requirement is a present USIM with a readable AID in both slots; the
+dashboard enables Switch SIM only when that holds. [Live evidence and exact
+outputs](docs/evidence/wayne-sim-switch-live-verified.txt); [background
+investigation](docs/wayne-sim-switch-investigation.md).
 
 ## LTE boot reliability investigation — not yet fixed
 
@@ -96,13 +93,11 @@ fake the rest:
   and are read back from the modem after applying so the page never claims a
   change that did not take. They refuse to run while the data connection is up —
   disconnect first.
-- **SIM switching and exact cell/frequency lock remain disabled, for different
-  reasons.** SIM switching is an **open qualification/integration task**, not a
-  proven hardware limitation: the failed physical-slot API does not rule out
-  Qualcomm provisioning-session or default-data-subscription control. Exact
-  channel/tower locking has no qualified stock-tool setter. Band masks limit a
-  frequency *range*, which is different from locking a channel. Each disabled
-  control says why, on the page.
+- **Exact cell/frequency lock remains disabled.** It has no qualified stock-tool
+  setter. Band masks limit a frequency *range*, which is different from locking a
+  channel. Switch SIM, previously blocked, is now working via UIM provisioning-session
+  control (see the SIM switching section above). Each disabled control says why, on
+  the page.
 
 **Not exercised on the live modem:** an actual band or mode *change*. The full
 control path (arm → validated request → read-back) was confirmed working, and
@@ -172,8 +167,8 @@ The layout was checked at 390px and 1440px in light/dark mode, with no dashboard
 overflow, 44px-or-larger tap targets and measured text contrast above 4.5:1.
 The existing Wayne Modem and Wayne Radio pages are unchanged.
 
-**Limits:** SIM switching is explicitly disabled because the current firmware has
-no qualified data-slot switch. Restart/power-off confirmations were checked and
+**Limits:** Switch SIM requires a present USIM with a readable AID in both slots
+and drops mobile data momentarily while it re-registers. Restart/power-off confirmations were checked and
 cancelled; an actual shutdown/restart was not used as a UI test. Bluetooth toggles
 radio power only. The initial device reboot/modem-unavailable interval is recorded,
 not hidden. The installed shadcn header also emits an existing LuCI `String.format`

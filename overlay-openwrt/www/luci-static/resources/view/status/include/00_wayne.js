@@ -129,7 +129,7 @@ return baseclass.extend({
 					this.makeButton('sim', _('Switch SIM'), false), this.makeButton('restart', _('Restart'), false),
 					this.makeButton('poweroff', _('Power off'), false)
 				]),
-				E('p', { 'class': 'wayne-detail' }, _('Switch SIM is unavailable: this firmware has no qualified data-slot switch. Bluetooth controls radio power, not pairing. Front and back flashlights are separate LEDs. Each stays on until turned off and uses extra power. Radio toggles are temporary until reboot.')),
+				E('p', { 'class': 'wayne-detail' }, _('Switch SIM moves the data subscription to the other card: mobile data drops and reconnects on the new SIM. Bluetooth controls radio power, not pairing. Front and back flashlights are separate LEDs. Each stays on until turned off and uses extra power. Radio toggles are temporary until reboot.')),
 				this.notice
 			]), this.freshness
 		]);

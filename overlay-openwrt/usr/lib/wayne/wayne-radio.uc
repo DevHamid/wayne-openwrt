@@ -6,7 +6,10 @@ import { parse_uim, parse_mode, make_status, plan_change } from './radio-lib.uc'
 
 const DIR = '/var/run/wayne-radio/';
 const cfg = cursor();
-const SIM_REASON = 'MM exposes no switchable slots; UIM Get Slot Status returned NotSupported (94). Data-SIM provisioning is not qualified.';
+// Data-SIM switching uses the UIM Change Provisioning Session (primary-GW) path,
+// not MM slot mapping: Get Slot Status (0x0047) returns NotSupported on this
+// firmware, so MM's Switch Slot is unavailable. The capability reason shown on the
+// Radio page comes from make_status() in radio-lib.uc.
 
 function quote(s) { return "'" + replace(s, /'/g, "'\\''") + "'"; }
 function run(argv) {
@@ -83,7 +86,6 @@ function collect() {
 	let out = make_status(info, signal, lines, rf, sim);
 	out.ts = time(); out.sample_uptime = monotonic(); out.errors = errors;
 	out.write_enabled = cfg.get('wayne-radio', 'main', 'allow_changes') == '1';
-	out.sim_switch_reason = SIM_REASON;
 	out.previous = decoded(readfile(DIR + 'previous.json') || '');
 	out.last_change = decoded(readfile(DIR + 'last-change.json') || '');
 	out.boot_apply = decoded(readfile(DIR + 'boot-apply.json') || '');

@@ -1,4 +1,16 @@
-# Wayne data-SIM switching — OPEN, blocked on recovered-device qualification
+# Wayne data-SIM switching — RESOLVED, on-device verified (7 Dec 2026)
+
+> **Update — now working.** Since this investigation was written, the switch was
+> qualified live. The modem still rejects the physical-slot-mapping API below, but
+> the **separate UIM Change Provisioning Session (0x0038)** operation with the
+> `primary-gw-provisioning` session type **is honored**. Moving that session to the
+> other populated USIM slot switches the data card. Verified both directions through
+> the real dashboard control path, reversible, no reboot. See
+> [live evidence and exact outputs](evidence/wayne-sim-switch-live-verified.txt).
+> The historical findings below are retained for provenance on *why* the MM
+> physical-slot route fails and why provisioning is a distinct operation.
+
+## Original investigation (historical)
 
 ## Result and acceptance boundary
 
