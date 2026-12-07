@@ -162,6 +162,33 @@ The SIM activates with one command and registers on LTE. The phone itself has lo
 
 Detailed point-in-time records: [LTE r24 startup/recovery contract](docs/lte-r24-startup-recovery.md), [historical crash analysis](docs/crash-analysis-20261126.md).
 
+### Radio setting persistence across reboot
+
+The modem forgets band-mask and network-mode locks on a power cycle, so a setting
+applied from the Wayne Radio page would otherwise vanish at the next boot. The
+applied value is now written to UCI (`wayne-radio.policy`) **only after** the
+modem reads it back verified; a value the modem refused is never stored.
+
+Restoring it is opt-in and guarded (`wayne-radio.main.reapply_boot`, default `0`):
+
+- `S99wayne-radio-boot` runs `/usr/lib/wayne/wayne-radio-boot`, which exits unless
+  the owner enabled boot re-apply, waits for a registered modem (the DPM/UIM/MM
+  bring-up stays the owner of modem start), and takes the same `flock` as the
+  collector and the live control endpoint.
+- `wayne-radio.uc boot_apply` skips instead of writing when the saved mode/band is
+  no longer advertised, would exclude the currently registered serving band, or the
+  modem has an active bearer. It sends one setter per setting, then requires
+  **sustained** registration (not just an acknowledgement) before it re-arms the
+  boot latch.
+- If verified registration is lost, it restores the previous policy once, leaves
+  boot re-apply disabled, and logs the outcome. No reset, MM restart, bearer
+  disconnect, retry loop or reboot is ever attempted.
+- Exact EARFCN/PCI lock and SIM switching remain unsupported and are therefore
+  not persisted: there is no qualified setter, so there is nothing safe to
+  restore. See the in-page capability reasons on the Radio page.
+
+
+
 ### LTE boot reliability: open, not fixed
 
 Repeated reboot investigation found the current kernel exposes a real
