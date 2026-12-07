@@ -1,11 +1,13 @@
 {
   "date_utc": "2026-12-07",
-  "result": "inconclusive; no RF/config fix justified or applied",
+  "result": "fresh dual-band bridge-PC reception verified; affected-client cause unresolved; no permanent RF/config change applied",
+  "historical_acquisition_note": "The initial/final phone observations and observer_pc scan fields below describe 17:20–17:24 UTC only. Current scan/trial evidence is in the followup file.",
+  "followup_evidence": "wayne-ch36-followup-20261207.json",
   "reported_client": {
     "model": null,
-    "supports_5ghz": null,
+    "supports_5ghz": true,
     "country": null,
-    "limitation": "The supplied other-device report does not identify the client. The bridge PC is an independent observer, not a confirmed identity for that client."
+    "limitation": "User confirmed the reported client is dual-band, ruling out a 2.4-GHz-only explanation. Its own fresh scan/model/regulatory data remain unavailable; the bridge PC is an independent observer."
   },
   "initial_phone_observation": {
     "probe_started_utc": "2026-12-07T17:20:08Z",
@@ -59,7 +61,7 @@
     "reboot_initiated_by_this_investigation": false,
     "reboot_cause_known": false
   },
-  "mutations": {
+  "historical_mutations_1720_1724_utc": {
     "phone_configuration_changed": false,
     "wifi_reload_or_service_restart": false,
     "modem_or_firmware_changed": false,
@@ -69,7 +71,9 @@
   "acceptance": {
     "root_cause_identified": false,
     "reported_client_band_limitation_established": false,
-    "five_ghz_client_visibility_verified": false,
+    "reported_client_2ghz_only_explanation_ruled_out": true,
+    "five_ghz_client_visibility_verified": true,
+    "reported_client_visibility_or_join_verified": false,
     "reversible_config_fix_applied": false
   }
 }

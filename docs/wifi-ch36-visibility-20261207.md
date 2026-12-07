@@ -1,10 +1,52 @@
 # Channel 36 SSID visibility investigation
 
-Date: 2026-12-07. **Result: inconclusive; no configuration change applied.**
+Date: 2026-12-07. **Updated result: fresh 5 GHz PC reception verified; the reported client's root cause remains unidentified. No permanent RF/config change applied.**
 
-The user reports that another device cannot see the Wayne AP. That is not yet a reproduced RF failure, and the other device's model, 5 GHz capability, and regulatory domain are unknown. Do not label it a 2.4-GHz-only client without identifying it. A separate, accessible PC has a confirmed 5 GHz adapter, but its cached scan is not a fresh visibility test.
+## Follow-up: confirmed dual-band client, fresh scans, reversible trials
 
-## Observed evidence
+The user has now confirmed that the affected client supports **both 2.4 and 5 GHz**. A 2.4-GHz-only explanation is **ruled out**, not a remaining hypothesis. Its exact model, OS, effective regulatory/channel rules, and a scan from that particular client are still unavailable. The accessible bridge PC remains an independent observer, not an identified substitute for the affected client.
+
+### Fresh external reception is now established
+
+The bridge PC's explicit scan request still returns `not authorized`, and noninteractive sudo requires a password. No authorization policy or active Wi-Fi connection was changed. Instead, a bounded read-only D-Bus observer waited for NetworkManager's **automatic scans**: `LastScan` advanced about every 311 seconds, and the target's `LastSeen` advanced too. Old entries expired before each scan and reappeared afterward; that cache expiry is not evidence that the AP stopped transmitting.
+
+| PC acquisition time (UTC) | LastScan, milliseconds since PC boot | Scan age / target age | Result |
+|---|---:|---|---|
+| 17:50:37.966 | 8847400 | 16.283 s / 23.683 s | `ImmortalWrt`, `C4:52:67:A5:C8:27`, 5180 MHz, reported strength 100. Phone rebooted shortly afterward; do not use this as a continuously bracketed test. |
+| 17:55:38.613 | 9158139 | 6.191 s / 13.330 s | Same BSSID/frequency/strength, after the width-trial boot had ended. **This is VHT80 baseline reception, not a VHT40 result.** |
+| 18:01:11.228 | 9468819 | 28.127 s / 35.946 s | Same target, received during the country-unset trial before the next phone reboot. |
+| 18:06:16.972 | 9779487 | 23.206 s / no target | A further baseline comparison was interrupted by another reboot: the subsequent AP read reached boot `ce85e951-06ef-4c1f-866e-e88100fbfa8f`, uptime 39.68 s, with hostapd absent. **Not a stable-AP negative.** |
+
+At 17:55:51.037 UTC a separate read-only kernel `GET_SCAN` dump contained the matching BSSID at 5180 MHz, `seen_ms_ago=26263`, signal `-3900` mBm (**−39 dBm**), and VHT Operation IE `012a00feff`: width code 1, center segment 42, consistent with 80 MHz. The returned information-element set did not contain a country IE; this alone does not establish the contents of every transmitted beacon/probe-response variant. At 17:55:55 UTC the phone was hostapd **ENABLED**, VHT80/CN, on boot `309e549a-eac3-4c58-a497-a99dbdf812fe`, uptime 142.54 seconds. Its boot therefore predates that scan. The PC remains in global **US** with channel-36 **no-IR**, yet receives this AP. Neither that PC's no-IR nor this AP's VHT80/CN configuration universally prevents visibility.
+
+### One-variable trials and their limits
+
+Only **uncommitted** UCI deltas were used, with field-specific rollback traps and no `uci commit`. The [follow-up structured evidence](data/wayne-ch36-followup-20261207.json) aggregates the actual D-Bus scan batches and AP trial snapshots; supporting `ch36-followup-*.log` files remain in the investigating profile's scratch directory. The persisted wireless file stayed at SHA-256 `80816f9b94fb9b68a21dc94623b435ee32f4b336df3945191c05682e20a84e22`. No firmware, calibration, LTE settings, boot-loader fix, package, or observer connection was changed.
+
+| Trial | Verified AP-side result | External result / conclusion |
+|---|---|---|
+| `VHT80 → VHT40`, country CN unchanged | Boot `478dace5-36c6-4454-a4dc-31e22a4fe70b`: hostapd ENABLED at 5180 MHz, op_class 116, `vht_oper_chwidth=0`, center segment 38; repeat snapshots at uptimes 145.76–175.82 s. | SSH closed and the phone entered a new boot before the next automatic client scan. **No fresh VHT40 scan was obtained.** The later positive scan was VHT80 after reboot; it cannot validate this trial. |
+| Remove UCI country, VHT80 unchanged | Boot `309e549a-eac3-4c58-a497-a99dbdf812fe`: hostapd ENABLED/op_class 128, no generated `country_code`/`ieee80211d` setting; both global and self-managed PHY domains **remained CN**. | Fresh positive target reception completed before the reboot, while same-boot AP snapshots remained ENABLED through uptime 443.13 s. This tests removal of the hostapd country advertisement, **not** an effective CN→US/00 regulatory change. It shows no improvement over the already-visible baseline on this PC and does not resolve the affected client's behavior. |
+
+The phone rebooted without a reboot command from this investigation before either planned timed rollback completed. Reboot discarded the volatile UCI deltas; later readback confirmed VHT80/CN, **zero pending wireless changes**, and the identical persisted config hash. Reboot cause is unknown; `/sys/fs/pstore` was empty on the sampled subsequent boot. Final readback at 18:07:20 UTC reached boot `ce85e951-06ef-4c1f-866e-e88100fbfa8f`, uptime 98.54 s, with hostapd **ENABLED**, ch36/VHT80/CN, zero pending wireless changes, the unchanged persisted hash, and ModemManager **connected**. Do not attribute the reboots to width, country, a modem fault, or the merged startup fix without crash evidence. Do not describe hostapd absence during the new boot's first minute as an invisible channel. The earlier pre-mutation reboot also occurred while no trial was running.
+
+Phone wall time was substantially behind the bridge after reboot. Acquisition UTC comes from the bridge; use phone **boot ID and uptime**, not its wall clock, to separate trials. The country-trial scan can be placed inside boot `309e…` using the 17:56:57 UTC / uptime 203.95 s observation and the continuous same-boot AP snapshots spanning uptimes 202.65–443.13 s. The final PC cache read occurs after the subsequent reboot, but its target `LastSeen` and scan-completion timestamps precede that reboot; it is not reception from the new AP startup.
+
+### What remains necessary on the affected client
+
+1. Record the actual client's model/OS and effective country/channel-36 support. Dual-band support alone does not disclose its per-channel policy. Do not guess deployment country from the PC's US code or the phone's current CN default.
+2. With the AP stably ENABLED, capture the phone boot ID, BSSID, channel, width, and client scan time. Run a **fresh scan on the affected client**, not just the bridge PC. Report whether the exact BSSID appears and whether it associates; an old saved-network list is insufficient.
+3. If that client misses the VHT80 baseline, use `uci set wireless.radio0.htmode=VHT40; wifi reload radio0` as a temporary, single-variable test over USB management. Confirm runtime op_class/width and immediately rescan the affected client in the **same boot**. Restore with `uci revert wireless.radio0.htmode; wifi reload radio0`; do not commit an ineffective trial. Compare again at restored VHT80 if practical. Use HT20 only as a separate next width control.
+4. Test country advertisement removal independently at restored VHT80 (`uci -q delete wireless.radio0.country; wifi reload radio0`, followed by `uci revert wireless.radio0.country; wifi reload radio0`). This may leave the effective PHY domain unchanged, as it did here. A real regdomain change requires the **actual deployment country** and live regulatory readback; do not choose a permissive foreign code or clear no-IR.
+5. If the phone reboots or hostapd disappears, stop the RF comparison and establish a new stable baseline. Only a reproducible disappearance/reappearance on the affected client, with a successful join after the isolated change, justifies retaining and baking in a fix.
+
+**Acceptance:** fresh dual-band observer detection is verified; a universal ch36/VHT80/CN visibility failure is not reproduced. The affected client's cause, its association, and a valid VHT40 external comparison remain open. No fix is claimed or shipped. Repeated unrequested reboots and the absence of a cooperative scan from the affected client block causal attribution; further speculative radio changes would not resolve that evidence gap.
+
+## Original acquisition (17:20–17:24 UTC; historical)
+
+The following evidence predates the user's dual-band confirmation and the successful automatic scans above. Its old unknown-client and scan-blocker statements describe that earlier acquisition, not the current conclusion.
+
+### Observed evidence
 
 The companion [structured evidence](data/wayne-ch36-visibility-20261207.json) retains the relevant values without wireless credentials or nearby SSIDs. Local acquisition logs are `wayne-ch36-20261207T172008Z.log`, `wayne-ch36-observer-20261207T172143Z.log`, `wayne-ch36-netlink-20261207T172300Z.log`, and `wayne-ch36-final-20261207T172352Z.log` in the investigating profile's scratch directory; they are temporary supporting logs, not repository assets.
 

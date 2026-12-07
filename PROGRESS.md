@@ -74,13 +74,15 @@ Code, ROM assembly wiring, ACLs and regression fixtures are included together.
 | Final, ready-to-use release | **Reached (6 Dec).** v0.14.10 delivers the pocket modem from a clean flash: bootloop dead, LTE data flows, Wi-Fi AP auto-up, DHCP serves leases — all verified on-device. Release: `v0.14.10`. |
 | Vendor firmware package | **Published as a separate, optional download.** The vendor/RF firmware update (`vendorUP.zip`, ~286 MB — modem, BT, DSP, xbl/abl, tz/keymaster, splash, vendor partition) ships alongside every `v*` release as its own asset, kept **out of** the flashable ROM so the ROM zip stays small. Flash it manually via recovery only when you specifically need a vendor refresh; the OpenWrt build never bundles it. Baseline: `vendor-firmware` release. |
 
-## 7 December 2026 — channel-36 visibility report remains unconfirmed
+## 7 December 2026 — fresh channel-36 reception verified; affected-client cause open
 
-A user reports that another device cannot see the 5 GHz AP. Its model and 5 GHz capability are still unknown, so a client-band limitation has **not** been ruled in or out. Historical visibility on 6 December does not resolve this new report.
+The user confirmed the affected client supports **2.4 and 5 GHz**. The earlier possible 2.4-GHz-only explanation is ruled out. Its exact model and own scan results are still unavailable.
 
-Read-only access captured hostapd **ENABLED**, SSID `ImmortalWrt`, ch36/5180 MHz, VHT80/op_class 128, country CN, and no AP-side DFS/no-IR flag on channels 36–48. The accessible PC has a confirmed dual-band AR9462 adapter; however, a fresh scan was permission-denied and its cache predates that AP snapshot. A later read reached a different phone boot (uptime 76 seconds) with `hostapd.wlan0` absent. This investigation did not reboot or reload the phone, and did not determine that reboot's cause.
+Fresh NetworkManager **automatic** scans now detect the exact `ImmortalWrt` AP BSSID on channel 36 from the independent dual-band bridge PC. A kernel scan dump measured −39 dBm and captured an 80 MHz VHT Operation IE. The PC's US/no-IR channel policy does not prevent reception of the current VHT80/CN AP; a universal channel-36 invisibility claim is disproved, not the affected client's report.
 
-**No configuration fix was justified or applied; root cause and fresh 5 GHz client visibility remain open.** Next requirements are the actual client model/band capability and an authorized fresh scan during a stable AP boot, coordinated with the separate Wi-Fi work. LTE and radio configuration were not changed. See the [findings and evidence](docs/wifi-ch36-visibility-20261207.md).
+A temporary VHT40 test reached ENABLED/op_class 116, but a phone reboot interrupted the trial before the next external scan. A separate country-unset trial remained ENABLED and was received by the PC, but the PHY stayed CN; it did not test an actual regulatory-domain change. Repeated reboots also occurred outside the trials. Their cause is unknown; early-boot hostapd absence must not be mistaken for an RF failure.
+
+**No permanent fix was applied.** Both tests used uncommitted UCI changes; reboot discarded them, and readback verified VHT80/CN, zero pending wireless changes, and the unchanged persisted config hash. LTE, firmware/calibration, the merged Wi-Fi startup fix, and the PC connection were untouched. The remaining gate is a fresh baseline/VHT40 comparison and join test on the **affected client** during one stable phone boot. See the [findings, timestamps, and exact continuation tests](docs/wifi-ch36-visibility-20261207.md).
 
 ## The important distinction: running system vs. clean flash
 
