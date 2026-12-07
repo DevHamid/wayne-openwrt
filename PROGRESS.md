@@ -42,6 +42,14 @@ configuration was changed for the Wi-Fi fix.
 | Final, ready-to-use release | **Reached (6 Dec).** v0.14.10 delivers the pocket modem from a clean flash: bootloop dead, LTE data flows, Wi-Fi AP auto-up, DHCP serves leases — all verified on-device. Release: `v0.14.10`. |
 | Vendor firmware package | **Published as a separate, optional download.** The vendor/RF firmware update (`vendorUP.zip`, ~286 MB — modem, BT, DSP, xbl/abl, tz/keymaster, splash, vendor partition) ships alongside every `v*` release as its own asset, kept **out of** the flashable ROM so the ROM zip stays small. Flash it manually via recovery only when you specifically need a vendor refresh; the OpenWrt build never bundles it. Baseline: `vendor-firmware` release. |
 
+## 7 December 2026 — channel-36 visibility report remains unconfirmed
+
+A user reports that another device cannot see the 5 GHz AP. Its model and 5 GHz capability are still unknown, so a client-band limitation has **not** been ruled in or out. Historical visibility on 6 December does not resolve this new report.
+
+Read-only access captured hostapd **ENABLED**, SSID `ImmortalWrt`, ch36/5180 MHz, VHT80/op_class 128, country CN, and no AP-side DFS/no-IR flag on channels 36–48. The accessible PC has a confirmed dual-band AR9462 adapter; however, a fresh scan was permission-denied and its cache predates that AP snapshot. A later read reached a different phone boot (uptime 76 seconds) with `hostapd.wlan0` absent. This investigation did not reboot or reload the phone, and did not determine that reboot's cause.
+
+**No configuration fix was justified or applied; root cause and fresh 5 GHz client visibility remain open.** Next requirements are the actual client model/band capability and an authorized fresh scan during a stable AP boot, coordinated with the separate Wi-Fi work. LTE and radio configuration were not changed. See the [findings and evidence](docs/wifi-ch36-visibility-20261207.md).
+
 ## The important distinction: running system vs. clean flash
 
 An already-upgraded phone has demonstrated both radios together after reboot: LTE is connected, the WPA2 access point comes up, Wi-Fi clients receive DHCP addresses, and legacy iptables forwards client traffic to LTE. That is real device evidence for the running system.

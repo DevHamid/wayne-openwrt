@@ -182,6 +182,12 @@ Implementation and earlier offline-audit detail: [LuCI wireless integration](doc
 3. Run the bundled read-only `/root/wifi-diag.sh` and preserve its output and relevant `dmesg` entries for QRTR, WLFW, and ICNSS. Do not alter BDF, calibration, or firmware aliases speculatively.
 4. Rebuild from the registry-bearing kernel branch, flash the matched recovery ZIP, and verify that the PHY appears before debugging bridge or DHCP behavior.
 
+### AP reports ENABLED on channel 36, but another device cannot see it
+
+Start with the **client's model and band capability**: a 2.4-GHz-only client cannot see a 5 GHz AP. An ENABLED hostapd status is not proof of over-the-air visibility. Compare the AP and client's effective regulatory/channel flags, then obtain a **fresh**, timestamped client scan matching the AP BSSID on the same phone boot. Client no-IR limits active probing; it does not by itself prevent passive beacon reception. Do not change country without establishing the real deployment country, or infer low TX power from inconsistent vendor-driver getters.
+
+The [7 December channel-36 investigation](docs/wifi-ch36-visibility-20261207.md) captured an ENABLED ch36/VHT80 AP with no AP-side DFS/no-IR restriction. The independent PC is 5-GHz-capable, but fresh scanning was permission-denied and its cache was stale. The phone subsequently entered a different boot with no hostapd object at the sampled startup point. **Root cause and client visibility remain unverified; no radio settings were changed.** Coordinate with the ongoing Wi-Fi work before a reversible, one-variable width/channel trial.
+
 ### AP is present but a client has no address
 
 Check in order: client association and WPA2 handshake; AP interface membership in `br-lan`; `br-lan` address; DHCP scope/lease; then NAT/forwarding to `rmnet_data0`. The bridge hotplug helper accounts for the AP interface name observed at startup. If the PHY is absent, this is an earlier failure and bridge changes cannot fix it.
