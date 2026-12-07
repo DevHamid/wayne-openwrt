@@ -4,6 +4,23 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## LTE boot reliability investigation — not yet fixed
+
+Six rebooted phone boots were captured. The current modem already has the right
+control and data ports together; its repeated startup failure is the QMI
+connection dropping and being reprobed. A separately managed proxy looked
+promising on one boot, but that is not a verified every-boot fix, and a competing
+modem-restart shell contaminated one baseline test. Three diagnostic boots
+passed a real, TLS-verified HTTPS download over LTE; public ping failures alone
+did not mean the LTE path was dead.
+
+The next reboot, restoring the original proxy binary as a control, lost USB
+network carrier and did not answer serial-console probes. The PC remains
+reachable, but the phone needs recovery before testing can continue. **No
+permanent LTE fix has been shipped and reliable startup remains open.** Wi-Fi
+and thermal code were not changed by this investigation. See the [evidence and
+remaining diagnostic rollback](docs/lte-boot-qmi-transport-investigation.md).
+
 ## Modem page now shows live data-connection details (7 December 2026)
 
 The **Network → Wayne Modem** page had the right labels for the data connection

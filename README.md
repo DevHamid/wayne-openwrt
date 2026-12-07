@@ -149,6 +149,18 @@ The SIM activates with one command and registers on LTE. The phone itself has lo
 
 Detailed point-in-time records: [LTE r24 startup/recovery contract](docs/lte-r24-startup-recovery.md), [historical crash analysis](docs/crash-analysis-20261126.md).
 
+### LTE boot reliability: open, not fixed
+
+Repeated reboot investigation found the current kernel exposes a real
+`rmnet_ipa` parent and MM already grabs **both** `qrtr0` and `rmnet_ipa0` before
+failure. The observed repeated failure is a broken QMI-proxy connection followed
+by QRTR reprobes, not a demonstrated wrong port pairing. Six boots were captured
+under differing diagnostic setups; three showed real HTTPS traffic, but these
+are not consecutive passes of one permanent fix. The next original-binary
+control reboot lost USB-ECM carrier and did not answer serial probes. Root cause
+and reliable-every-boot acceptance remain open; no speculative modem fix was
+shipped. See [boot evidence, interference caveat and rollback inventory](docs/lte-boot-qmi-transport-investigation.md).
+
 ### Wi-Fi and client-to-LTE routing
 
 #### Boot AP regression: late PHY and exhausted netifd retries
