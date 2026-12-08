@@ -11,9 +11,11 @@ comparison are in [ota-earlyboot-comparison.json](ota-earlyboot-comparison.json)
 kernel+DTB, decompressed kernel, embedded config, DTBs, cmdline, load addresses,
 page size and boot-header version are identical. Only `/init` differs among the
 35 ramdisk entries (content, mode and symlink target comparison). The static
-BusyBox interpreter and gadget helper are identical. Both Android header IDs
-validate. The only differing header bytes are ramdisk size (offsets 16–17) and
-its normal dependent SHA1 ID (576–595).
+BusyBox interpreter and gadget helper are identical. All 35 entries retain
+uid/gid 0:0, mode and link count; inode number, mtime and archive device-major
+metadata differ for all 35 (build-host/archive metadata, not new file payloads).
+Both Android header IDs validate. The only differing header bytes are ramdisk
+size (offsets 16–17) and its normal dependent SHA1 ID (576–595).
 
 The old backup is a full 67,108,864-byte partition read, not a minimal image.
 Both images' page-aligned payload ends are 15,540,224. The old backup has
@@ -118,11 +120,13 @@ have only the last console tail, no panic record. DT `quiet` can suppress
 routine console lines, while panic dmesg dumping can retain more of the ring.
 USB cannot diagnose execution before the UDC driver starts.
 
-For a future minimal control, the existing CI `debug-boot.img` uses the same
-new diagnostic kernel with an independent tiny debug initramfs and no SYSTEM
-handoff; its bootability remains untested. An init-only repack with the exact
-good kernel is a cleaner first bisect than changing kernel and userspace
-together. Neither control was built locally or booted here.
+A future minimal control should combine the same diagnostic kernel with a tiny
+USB-shell initramfs that never mounts SYSTEM. **Do not use the existing
+`debug-boot.img` unchanged as a clean control:** `overlay-debug/init` also has
+an unconditional `exec >/dev/console` before USB, so it shares the suspected
+failure mode. Remove that dependency before using it. An init-only repack
+with the exact good kernel is a cleaner first bisect than changing kernel and
+userspace together. Neither control was built locally or booted here.
 
 ## Reproduction and evidence limits
 
