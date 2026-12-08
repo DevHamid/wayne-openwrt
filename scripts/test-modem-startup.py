@@ -22,7 +22,10 @@ class StartupTests(unittest.TestCase):
             wrapper = root / 'usr/sbin/ModemManager-wrapper'
             monitor = root / 'usr/sbin/ModemManager-monitor'
             wrapper.parent.mkdir(parents=True)
-            original = '#!/bin/sh\nmain() {\n\tmm_report_events_from_cache\n}\n'
+            original = '#!/bin/sh\nmain() {\n\t/usr/sbin/ModemManager "$@" 1>/dev/null 2>/dev/null &\n\tmm_report_events_from_cache\n}\n'
+            proto = root / 'lib/netifd/proto/modemmanager.sh'
+            proto.parent.mkdir(parents=True)
+            proto.write_text('\tmmcli --modem="${device}" --timeout 120 --enable || {\n\t\tproto_notify_error "${interface}" MM_MODEM_DISABLED\n\t\treturn 1\n\t}\n\t# setup connect args; APN mandatory (even if it may be empty)\n')
             wrapper.write_text(original)
             monitor.write_text('unexpected source')
             with self.assertRaises(ValueError):
@@ -51,7 +54,7 @@ case "$1" in
   echo 'ports: rmnet_ipa0 (net)'
  fi
  ;;
---report-kernel-event=*) : > "$FIXTURE/event" ;;
+--report-kernel-event=*) echo event >> "$FIXTURE/event" ;;
 *) exit 9 ;;
 esac
 ''')
@@ -70,6 +73,8 @@ esac
                                    env=env, capture_output=True, timeout=3)
                 self.assertEqual(p.returncode, 1 if mode == 'unavailable' else 0)
                 self.assertEqual(event.exists(), mode != 'paired')
+                if event.exists():
+                    self.assertEqual(event.read_text().splitlines(), ['event'])
             env['NET_SYSFS'] = str(root / 'missing')
             p = subprocess.run(['sh', str(ROOT / 'overlay-openwrt/usr/lib/wayne/mm-netport-replay')], env=env)
             self.assertNotEqual(p.returncode, 0)

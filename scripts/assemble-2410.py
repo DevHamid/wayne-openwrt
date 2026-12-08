@@ -541,7 +541,9 @@ def patch_radio_preconnect(root):
     marker = '# Wayne saved radio policy: after registration, before connect.'
     if marker in text:
         return
-    anchor = '\t# setup connect args; APN mandatory (even if it may be empty)'
+    anchor = '\t# Wayne post-registration readiness: re-enable only if disabled.'
+    if anchor not in text:
+        anchor = '\t# setup connect args; APN mandatory (even if it may be empty)'
     if text.count(anchor) != 1:
         raise ValueError('Unknown modemmanager netifd pre-connect contract')
     hook = (f'\t{marker}\n'
@@ -958,6 +960,8 @@ def main():
         # the qrtr0 + rmnet_ipa0 pairing deterministic. Ordered START=98.
         ('overlay-openwrt/etc/init.d/wayne-mm-netport', 'etc/init.d/wayne-mm-netport'),
         ('overlay-openwrt/usr/lib/wayne/mm-netport-replay', 'usr/lib/wayne/mm-netport-replay'),
+        ('overlay-openwrt/usr/lib/wayne/wayne-modem-ready', 'usr/lib/wayne/wayne-modem-ready'),
+        ('overlay-openwrt/etc/init.d/wayne-modem-boot', 'etc/init.d/wayne-modem-boot'),
         # LuCI "Wayne Modem" status/control app (luci-app-wayne-modem).
         # Backend helpers are STATELESS mmcli --output-json readers/drivers: the
         # modem state already lives in ModemManager, so the page queries it on
@@ -1032,6 +1036,7 @@ def main():
                         # so the modem subsystem is online and qrtr0 exists, and
                         # AFTER DPM-open (98) so the endpoint is open when MM
                         # pairs the ports.
+                        ('wayne-modem-boot', 99),
                         ('wayne-mm-netport', 99)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)

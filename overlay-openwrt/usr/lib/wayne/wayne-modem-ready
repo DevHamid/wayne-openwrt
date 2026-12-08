@@ -1,0 +1,110 @@
+#!/bin/sh
+# No restart/reset or bearer ownership here: netifd alone connects and applies IP.
+# prepare runs BEFORE the MM daemon; enable/preconnect use only MM after export.
+MMCLI=${MMCLI:-/usr/bin/mmcli}
+QMICLI=${QMICLI:-/usr/bin/qmicli}
+NET_SYSFS=${NET_SYSFS:-/sys/class/net/rmnet_ipa0}
+READY_RUN=${READY_RUN:-/var/run/wayne-modem}
+READY_POLLS=${READY_POLLS:-60}
+READY_STABLE=${READY_STABLE:-3}
+READY_SECONDS=${READY_SECONDS:-180}
+
+log() { logger -t wayne-modem "$*"; }
+# Bound each direct QMI child even on images without the timeout applet.
+qmi_read() {
+    "$QMICLI" -d qrtr://0 "$1" >/dev/null 2>&1 &
+    local child=$! watchdog rc
+    ( sleep 5; kill -TERM "$child" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+    watchdog=$!
+    wait "$child"; rc=$?
+    kill "$watchdog" 2>/dev/null
+    wait "$watchdog" 2>/dev/null
+    return "$rc"
+}
+ipa_ready() {
+    local kernel flags
+    [ ! -e "$READY_RUN/ipa-failed" ] || return 2
+    kernel=$(dmesg 2>/dev/null) || { log 'cannot read IPA health; refusing enable/connect'; return 2; }
+    if printf '%s\n' "$kernel" | grep -q 'ipa2_deregister_intf failed'; then
+        : > "$READY_RUN/ipa-failed"
+        log 'IPA deregistration failure this boot; operator clean reboot required, no MM restart'
+        return 2
+    fi
+    [ -d "$NET_SYSFS/device/driver" ] && [ -r "$NET_SYSFS/ifindex" ] || return 1
+    read flags < "$NET_SYSFS/flags" || return 1
+    case "$flags" in ''|*[!0-9a-fA-Fx]*) return 1;; esac
+    [ "$((flags & 1))" -eq 1 ] || return 1
+    read ifindex < "$NET_SYSFS/ifindex" || return 1
+    [ -n "$ifindex" ]
+}
+field() {
+    printf '%s\n' "$status" | awk -F ' *: *' -v key="$1" '$1 ~ ("^" key "[[:space:]]*$") { print $2; exit }'
+}
+phase=${1:-}
+case "$phase" in prepare|enable|preconnect) ;; *) exit 1;; esac
+mkdir -p "$READY_RUN" || exit 1
+# Shared by the supervised boot worker and native netifd. flock is released on
+# exit/signals, unlike a mkdir lock that can strand the next attempt.
+exec 9>"$READY_RUN/ready.lock" || exit 1
+read begin rest < /proc/uptime; begin=${begin%.*}
+i=0 stable=0 enables=0 previous=
+while [ "$i" -lt "$READY_POLLS" ]; do
+    read now rest < /proc/uptime; now=${now%.*}
+    [ "$((now - begin))" -lt "$READY_SECONDS" ] || break
+    i=$((i + 1))
+    if ! flock -n 9; then sleep 2; continue; fi
+    ipa_ready; rc=$?
+    [ "$rc" -ne 2 ] || exit 1
+    if [ "$rc" -ne 0 ]; then stable=0; sleep 2; continue; fi
+    if [ "$phase" = prepare ]; then
+        # DMS alone is not readiness. Require NAS, UIM and WDA too; no QMI
+        # setters and no MM modem object exist during this settling window.
+        if qmi_read --dms-get-operating-mode && qmi_read --nas-get-serving-system &&
+           qmi_read --uim-get-card-status && qmi_read --wda-get-data-format; then
+            if [ "$previous" = "$ifindex" ]; then stable=$((stable + 1)); else stable=1; fi
+            previous=$ifindex
+            ipa_ready; rc=$?
+            [ "$rc" -ne 2 ] || exit 1
+            [ "$rc" -eq 0 ] || stable=0
+            if [ "$stable" -ge "$READY_STABLE" ]; then
+                log 'stable DMS/NAS/UIM/WDA and bound UP IPA; allowing first MM probe'
+                exit 0
+            fi
+        else stable=0; fi
+    else
+        status=$("$MMCLI" -m qcom-soc -K --timeout=5 2>/dev/null) || status=
+        if printf '%s\n' "$status" | grep -q 'qrtr0 (qmi)' &&
+           printf '%s\n' "$status" | grep -q 'rmnet_ipa0 (net)'; then
+            state=$(field 'modem.generic.state')
+            object=$(field 'modem.dbus-path')
+            case "$state" in
+                disabled)
+                    # A successful request is not enabled-state evidence. Read
+                    # it back on a later poll, with at most three enable writes.
+                    [ "$enables" -lt 3 ] || break
+                    enables=$((enables + 1)); stable=0
+                    "$MMCLI" -m qcom-soc --timeout=10 --enable >/dev/null 2>&1 || :
+                    ;;
+                enabled|searching|registered|connected)
+                    if [ "$previous" = "$object:$ifindex" ] && [ -n "$object" ]; then
+                        stable=$((stable + 1))
+                    else stable=1; fi
+                    previous="$object:$ifindex"
+                    if [ "$phase" = preconnect ]; then
+                        case "$state" in registered|connected) ;; *) stable=0;; esac
+                    fi
+                    if [ "$stable" -ge "$READY_STABLE" ]; then
+                        ipa_ready || exit 1
+                        log "$phase: stable paired modem $state and bound UP IPA"
+                        exit 0
+                    fi
+                    ;;
+                failed|locked) log "modem $state; refusing boot enable/connect"; exit 1;;
+                *) stable=0;;
+            esac
+        else stable=0; fi
+    fi
+    sleep 2
+ done
+log "$phase readiness expired; no connect or restart attempted"
+exit 1

@@ -4,6 +4,50 @@
 
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
+## LTE boot readiness gate (8 December 2026)
+
+The ROM now gates **every supervised ModemManager launch**, including respawns,
+not only the S98 DPM one-shot. Before any modem object exists, the worker requires
+three consecutive successful DMS/NAS/UIM/WDA reads and a stable, driver-bound,
+UP `rmnet_ipa0` ifindex. The wrapper reports the IPA net port immediately before
+replaying unrelated cached events; its pairing guard sends only one accepted
+synthetic add, rather than another add every second during initialization.
+
+A non-respawning S99 procd worker encodes the runtime `mmcli --enable` recovery.
+Native netifd uses the same exclusive lock and readiness helper instead of its
+single early enable. A second check **after registration and saved-radio-policy
+restore** re-enables only a disabled modem and requires fresh, stable paired
+ports plus registered/connected state before native simple-connect. Enable writes
+are capped at three per invocation; each MM/QMI request and the polling window
+are bounded. Native netifd remains the sole bearer/IP/DNS owner. Autoconnect-off
+skips the S99 fallback; other modem types retain their native protocol path.
+
+Any `ipa2_deregister_intf failed` in this boot's kernel log latches a RAM-only
+failure and refuses further guarded enable/connect attempts. Missing IPA binding,
+a DOWN parent link, unknown/unpaired modem, or unreadable kernel health also
+refuse readiness. There is no automatic modem restart, IPA reset, network restart,
+or reboot. These checks establish necessary control-plane/binding conditions,
+**not packet-flow proof or a repair of an already-corrupt IPA path**.
+
+Source inspection found no configurable complete-port-set gate in the
+[qcom-soc plugin](https://github.com/linux-mobile-broadband/ModemManager/blob/1.22.0/src/plugins/qcom-soc/mm-plugin-qcom-soc.c).
+`creating modem with '2' ports` is not proof of missing net/QMI port names; this
+gate tests service readiness as well. Do not treat radio-interface `9` alone as
+fatal readiness: it is the DMS TD-SCDMA enum, and the
+[MM mode converter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.22.0/src/mm-modem-helpers-qmi.c)
+can warn for it on an otherwise registered modem. The
+[captured race/recovery](docs/evidence/wayne-lte-portpairing-rootcause-20261208.txt)
+is retained unchanged. The historical supervised-proxy experiment is not shipped
+as a proven fix by this change.
+
+Offline shell/sysfs/QMI fixtures cover delayed and incomplete services, failed
+and acknowledged-but-not-enabled requests, partial ports, poisoned/unbound IPA,
+post-registration recovery, patch drift/idempotence, and fail-closed netifd hooks.
+All image assembly is GitHub Actions-only (`build-2410-split-rom.yml`); the packed
+rootfs gate requires the new worker, helper and rc.d link. **No phone or bridge
+was contacted. Consecutive warm/cold boots and LTE traffic remain unqualified**
+until the operator performs a clean recovery and authorizes a separate window.
+
 ## Live regression qualification (8 December 2026)
 
 The running build marker was `4969544` (ImmortalWrt 24.10.4), but its backend

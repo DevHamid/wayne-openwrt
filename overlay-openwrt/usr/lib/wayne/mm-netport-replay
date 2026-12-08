@@ -12,15 +12,18 @@ modem_paired() {
 }
 [ -d "$NET_SYSFS" ] || exit 1
 waited=0
+reported=0
 read begin rest < /proc/uptime; begin=${begin%.*}
 while [ "$waited" -lt "$MAX_REPORT_S" ]; do
     read now rest < /proc/uptime; now=${now%.*}
     [ "$((now - begin))" -lt "$MAX_REPORT_S" ] || break
     [ -z "$MM_OWNER_PID" ] || kill -0 "$MM_OWNER_PID" 2>/dev/null || exit 1
     modem_paired && exit 0
-    # Do not spend MM's 4-second discovery window on a separate QMI query.
-    # DPM/UIM/radio readiness was established by the S98 gate before MM start.
-    "$MMCLI" --report-kernel-event="action=add,name=rmnet_ipa0,subsystem=net,uid=qcom-soc" --timeout=5 >/dev/null 2>&1 || :
+    # One accepted add per wrapper invocation. Repeating it every second during
+    # initialization feeds the very discovery storm this guard is meant to avoid.
+    if [ "$reported" -eq 0 ]; then
+        "$MMCLI" --report-kernel-event="action=add,name=rmnet_ipa0,subsystem=net,uid=qcom-soc" --timeout=5 >/dev/null 2>&1 && reported=1
+    fi
     sleep 1
     waited=$((waited + 1))
 done

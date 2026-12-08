@@ -4,6 +4,27 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## LTE boot race — guarded ROM fix, device qualification pending
+
+The ROM now waits for stable DMS/NAS/UIM/WDA service responses and a bound,
+UP IPA parent **before each ModemManager launch**, and stops repeatedly injecting
+the same net-port event during discovery. A supervised, non-respawning boot worker
+and native netifd share an enable-retry guard. Native connect must pass another
+paired-port/state/IPA check after registration and saved radio-policy restore.
+Enable is read back, not assumed from a successful command. IPA deregistration
+errors fail closed for the boot; no reset/restart/reboot loop attempts recovery.
+See [implementation and limits](README.md#lte-boot-readiness-gate-8-december-2026).
+
+The offline CI command set passed locally: 125 Python tests passed and 14
+architecture/tool-dependent tests skipped; Node and shell checks passed. The seven
+new readiness tests passed without skips. No local image build ran.
+
+The new regression fixtures are offline; ROM assembly runs only in GitHub Actions.
+**The phone and PC bridge were not contacted, and nothing was flashed.** This is
+not yet an every-boot LTE claim: operator clean reboot/recovery, consecutive warm
+and cold boots, bearer IP and permitted HTTPS traffic still need separate device
+qualification. Card `t_901db358` must retain that outstanding acceptance gate.
+
 ## 25.12.1 assembly diagnosis — 8 December 2026
 
 Run [47990758248](https://github.com/DevHamid/wayne-openwrt/actions/runs/47990758248)

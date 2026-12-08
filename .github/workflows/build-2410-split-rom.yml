@@ -192,6 +192,8 @@ jobs:
         run: |
           python3 scripts/test-2512.py -v
           python3 scripts/test-2410.py -v
+          python3 scripts/test-modem-startup.py -v
+          python3 scripts/test-lte-readiness.py -v
           python3 scripts/test-router.py -v
           python3 scripts/test-router-runtime.py -v
           python3 scripts/test-wifi-dhcp.py -v
@@ -363,6 +365,7 @@ jobs:
           for entry in ./sbin/init ./usr/lib/wayne/usb-gadget.sh ./root/screen.sh ./usr/sbin/wayne-ota \
                        ./usr/lib/wayne/wayne-wlfw ./etc/init.d/wayne-wlfw ./etc/rc.d/S98wayne-wlfw \
                        ./etc/rc.d/S99burnin-guard ./etc/rc.d/S25diag-reader ./etc/rc.d/S60dbus ./etc/rc.d/S98wayne-dpm-open ./etc/init.d/diag-reader ./lib/firmware/wlan/qca_cld/wlanmdsp.mbn ./usr/sbin/ModemManager ./www/luci-static/resources/view/modemmanager/status.js \
+                       ./usr/lib/wayne/wayne-modem-ready ./etc/init.d/wayne-modem-boot ./etc/rc.d/S99wayne-modem-boot \
                        ./usr/lib/wayne/wayne-modem-status.sh ./usr/lib/wayne/wayne-modem-ctl.sh ./usr/share/luci/menu.d/luci-app-wayne-modem.json ./usr/share/rpcd/acl.d/luci-app-wayne-modem.json ./www/luci-static/resources/view/wayne-modem/status.js \
                        ./usr/libexec/rpcd/wayne.dashboard ./usr/lib/wayne/dashboard.uc ./usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json ./www/luci-static/resources/view/status/include/00_wayne.js ./www/luci-static/resources/view/wayne-modem/dashboard.css ./etc/uci-defaults/99-wayne-dashboard \
                        ./usr/libexec/rpcd/wayne.charge ./usr/lib/wayne/charge.uc ./usr/lib/wayne/charge-loop ./usr/lib/wayne/sdcard-mount \
