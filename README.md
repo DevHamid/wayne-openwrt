@@ -90,6 +90,25 @@ another modem page; all original status sections and Wayne Modem/Radio views rem
 The ROM selects the installed **luci-theme-shadcn**, and the component inherits its
 light/dark tokens, typography and corner radii.
 
+The layout is mobile-first: tiles/resources stack below 768px, use two columns
+from 768px and restore the original weighted three-column desktop layout at
+1200px. Below 480px, signal readings become compact label/value rows; CPU cores
+use two columns below 768px, and one at 320px or narrower. Card padding scales
+from 12px to 24px with `clamp()`, alongside smaller mobile values, charts and
+battery graphics. Existing theme tokens and control behavior are unchanged.
+The battery is a fluid CSS graphic (not an SVG); chart SVGs retain their existing
+`viewBox` and fill the available width without fixed pixel widths.
+
+Offline Chromium geometry checks cover 360/390/430px in both themes and loading,
+populated, long-text and error states, plus tablet/desktop and breakpoint edges.
+Generate the no-device fixture with
+`python3 scripts/dashboard-layout-fixture.py > "$TMPDIR/dashboard.html"`, open it
+in a browser, resize the viewport, then call `auditDashboardLayout()` in the
+console. `setFixtureState('long')` exercises long operator/SSID strings;
+`setFixtureState('loading')` and `setFixtureState('error')` exercise missing data.
+The fixture uses production markup and synthetic telemetry, with RPC forbidden.
+See [responsive verification](docs/evidence/wayne-dashboard-responsive.md).
+
 - Battery percentage, charging status and temperature come from the phone's actual
   `/sys/class/power_supply/*` entry whose `type` is `Battery` (on Wayne:
   `/sys/class/power_supply/battery`). Missing/invalid readings are unavailable,

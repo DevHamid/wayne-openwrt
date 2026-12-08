@@ -53,6 +53,24 @@ class DashboardPackaging(unittest.TestCase):
         self.assertNotIn('innerHTML', ui)
         self.assertNotIn('setInterval', ui)
 
+    def test_responsive_graphics_and_offline_fixture(self):
+        ui = (OVERLAY / 'www/luci-static/resources/view/status/include/00_wayne.js').read_text()
+        self.assertIn("viewBox: '0 0 300 80'", ui)
+        self.assertNotIn("width: '300'", ui)
+        css = (OVERLAY / 'www/luci-static/resources/view/wayne-modem/dashboard.css').read_text()
+        self.assertIn('--wayne-padding: clamp(', css)
+        self.assertIn('--wayne-chart-height: clamp(', css)
+        self.assertIn('max-width: 100%', css)
+        self.assertNotIn('overflow: hidden', css, 'reflow content rather than clipping it')
+        fixture_spec = importlib.util.spec_from_file_location('layout_fixture', BASE / 'scripts/dashboard-layout-fixture.py')
+        assert fixture_spec is not None and fixture_spec.loader is not None
+        fixture = importlib.util.module_from_spec(fixture_spec)
+        fixture_spec.loader.exec_module(fixture)
+        html = fixture.fixture_html()
+        self.assertIn(json.dumps(ui), html, 'render production JS, not a duplicate mock layout')
+        self.assertIn(css, html)
+        self.assertIn('Offline fixture forbids RPC', html)
+
     @unittest.skipUnless(os.environ.get('UCODE') or shutil.which('ucode'), 'native ucode not installed; run --emit-ucode fixtures on device')
     def test_real_ucode_backend(self):
         with tempfile.TemporaryDirectory() as temp:

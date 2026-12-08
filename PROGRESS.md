@@ -32,6 +32,25 @@ not yet an every-boot LTE claim: operator clean reboot/recovery, consecutive war
 and cold boots, bearer IP and permitted HTTPS traffic still need separate device
 qualification. Card `t_901db358` must retain that outstanding acceptance gate.
 
+## Adaptive dashboard on small screens
+
+The existing shadcn-style dashboard now uses compact, fluid spacing and type
+instead of desktop-sized cards on a phone. At 390px, the offline fixture's
+battery card measures about 198px high instead of 305px; card padding is 12px
+instead of 20px. CPU cores and signal readings reflow instead of squeezing
+four/two columns into a narrow card. Wide screens retain their three-column
+layout, original theme tokens and 24px card padding.
+
+Chromium checks passed at 360/390/430px in both themes across loading, populated,
+long-text and error states, with no horizontal overflow or undersized controls.
+Tablet/desktop and breakpoint-edge geometry checks also passed. The dashboard
+packaging test passes (native ucode is not installed here, so its backend test
+is explicitly skipped). This is offline layout evidence, not a live-device
+visual sign-off; screenshot analysis was unavailable (provider HTTP 403).
+CI-only ROM validation is tracked in the
+[responsive evidence](docs/evidence/wayne-dashboard-responsive.md).
+No local ROM build, device contact or flash was performed. Card `t_6d9dc2d0`.
+
 ## 25.12.1 assembly diagnosis — 8 December 2026
 
 Run [47990758248](https://github.com/DevHamid/wayne-openwrt/actions/runs/47990758248)
