@@ -11,6 +11,14 @@
 CONFIG_DEVTMPFS=y
 CONFIG_DEVTMPFS_MOUNT=y
 
+# Persistent pre-USB diagnostics. Both shipped Wayne DTBs already reserve
+# 0xa0000000..0xa03fffff for ramoops; do NOT allocate a guessed new region.
+# Built-in (not modules): registration must happen before initramfs /init.
+CONFIG_PSTORE=y
+CONFIG_PSTORE_RAM=y
+CONFIG_PSTORE_CONSOLE=y
+CONFIG_PSTORE_PMSG=y
+
 # tmpfs: used by OpenWrt for /tmp and by the initramfs.
 CONFIG_TMPFS=y
 CONFIG_TMPFS_POSIX_ACL=y

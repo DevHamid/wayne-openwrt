@@ -33,7 +33,7 @@ jobs:
           # "ld.lld: error while loading shared libraries: libxml2.so.2".
           sudo apt-get install -y -qq \
             cpio zip unzip wget python3 libncurses5-dev libssl-dev bc flex bison \
-            libelf-dev lz4 ccache libxml2
+            libelf-dev lz4 ccache libxml2 qemu-user-static
 
       # ---- Toolchain: EXACT same combo as DevHamid/Kernel_Action (proven) ----
       - name: Download ZyCromerZ custom clang 16.0.6 (safe for 4.19)
@@ -439,6 +439,18 @@ jobs:
           (cd "$ROOTFS" && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 > "$GITHUB_WORKSPACE/build/openwrt-initramfs.cpio.gz")
           ls -lh "$GITHUB_WORKSPACE/build/openwrt-initramfs.cpio.gz"
 
+
+      - name: Gate built-in pre-USB persistent diagnostics
+        run: |
+          set -euo pipefail
+          for sym in PSTORE PSTORE_RAM PSTORE_CONSOLE PSTORE_PMSG; do
+            grep -qx "CONFIG_${sym}=y" kernel/out/.config || {
+              echo "::error::CONFIG_${sym} must be built-in for pre-USB diagnostics"
+              exit 1
+            }
+          done
+          sh -n overlay-system/init
+          BB="$PWD/tc/busybox" python3 scripts/test-bootstrap-diagnostics.py -v
 
       - name: Dump resolved kernel config (OTG/F2FS/SQUASHFS ground truth)
         run: |

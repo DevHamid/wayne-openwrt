@@ -16,10 +16,55 @@ def helpers():
     match = re.search(r'^bootstrap_\w+\(\) \{', INIT, re.M)
     assert match is not None
     start = match.start()
-    return INIT[start:INIT.index('echo "bootstrap: M9')]
+    return INIT[start:INIT.index('echo "bootstrap: M9')].replace(
+        '"$RESCUE_DEV/kmsg"', '/dev/null')
 
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_console_redirection_negative_control(self):
+        with tempfile.TemporaryDirectory() as temp:
+            missing = shlex.quote(str(Path(temp) / 'absent/console'))
+            shells = [['sh']]
+            if os.environ.get('BB'):
+                shells.append(['qemu-aarch64-static', os.environ['BB'], 'sh'])
+            for shell in shells:
+                with self.subTest(shell=shell):
+                    old = subprocess.run(shell + ['-c', 'echo old > ' + missing + '; echo survived'],
+                                         capture_output=True, text=True)
+                    broken = subprocess.run(shell + ['-c', 'exec 3<>' + missing + '; echo survived'],
+                                            capture_output=True, text=True)
+                    self.assertEqual(old.returncode, 0)
+                    self.assertIn('survived', old.stdout)
+                    self.assertNotEqual(broken.returncode, 0)
+                    self.assertNotIn('survived', broken.stdout)
+
+    def test_missing_console_does_not_kill_pid1_before_gadget(self):
+        # Execute the real pre-gadget prefix with mounts stubbed and console
+        # deliberately unavailable. No mounts, devices or SYSTEM writes occur.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            prefix = INIT[:INIT.index('# --- 2. Locate')]
+            prefix = prefix.replace('/dev/console', str(root / 'absent/console'))
+            prefix = prefix.replace('/dev/null', str(root / 'null'))
+            prefix = prefix.replace('/dev/kmsg', str(root / 'kmsg'))
+            prefix = prefix.replace('/tmp/wayne-bootstrap.log', str(root / 'boot.log'))
+            prefix = prefix.replace('/usb-gadget.sh', str(root / 'usb-gadget.sh'))
+            prefix = prefix.replace('RESCUE_DEV=/dev', 'RESCUE_DEV=' + shlex.quote(str(root)))
+            (root / 'null').touch()
+            (root / 'usb-gadget.sh').write_text(
+                'usb_gadget_up() { echo gadget-reached > ' +
+                shlex.quote(str(root / 'gadget')) + '; }\n')
+            script = ('mount() { :; }; mknod() { :; }; mkdir() { :; };\n' + prefix + '\n')
+            shells = [['sh']]
+            if os.environ.get('BB'):
+                shells.append(['qemu-aarch64-static', os.environ['BB'], 'sh'])
+            for shell in shells:
+                with self.subTest(shell=shell):
+                    result = subprocess.run(shell + ['-c', script], capture_output=True,
+                                            text=True, timeout=5)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue((root / 'gadget').exists(), 'PID1 died before USB')
+
     def test_fatal_after_dev_move_keeps_console_and_serial_rescue(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

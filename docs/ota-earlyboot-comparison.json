@@ -1,0 +1,72 @@
+{
+  "good": {
+    "file_bytes": 67108864,
+    "sha256": "8cd91bbb0d5879b039bc7cc6eed3ad870bec1266749dc3657b24df30112a4fb9",
+    "kernel_bytes": 14868202,
+    "kernel_sha256": "e59e3f65370c2dd374883f415544b84feb71015db14b1366063b5b46e17c6784",
+    "image_bytes": 34054160,
+    "image_sha256": "303234e58a84925a3a3125aabd4f72b15da65e786d1d83e14a77122d971504b2",
+    "dtb_bytes": 683290,
+    "dtb_sha256": "cd183547ff6be1cdd9d480f560a814903a57db4c090400d875f50fb79e8b5c1c",
+    "config_sha256": "b07585776658406bb380afe97475875bfb4df3b9e0d5de81af5bfb87cfb0df69",
+    "ramdisk_bytes": 664233,
+    "ramdisk_sha256": "2ff731579278f7c1024e69934280d08c946cb920c78a265bfc4f1880824797f1",
+    "ramdisk_uncompressed_bytes": 1133056,
+    "cmdline": "androidboot.hardware=qcom user_debug=31 msm_rtb.filter=0x37 ehci-hcd.park=3 lpm_levels.sleep_disabled=1 service_locator.enable=1 androidboot.configfs=true androidboot.usbcontroller=a800000.dwc3 loop.max_part=7 printk.devkmsg=on usbcore.autosuspend=7 kpti=off buildvariant=userdebug androidboot.selinux=permissive",
+    "header": {
+      "kernel_addr": 32768,
+      "ramdisk_addr": 16777216,
+      "second_addr": 0,
+      "tags_addr": 256,
+      "pagesize": 4096,
+      "header_version": 0,
+      "os_version": 402653539
+    },
+    "payload_end": 15540224,
+    "android_image_id_valid": true
+  },
+  "bad": {
+    "file_bytes": 15540224,
+    "sha256": "f07a8353674870c88e1712c3319b5c7867c792a49836b16a6f03aaeccf1a7b44",
+    "kernel_bytes": 14868202,
+    "kernel_sha256": "e59e3f65370c2dd374883f415544b84feb71015db14b1366063b5b46e17c6784",
+    "image_bytes": 34054160,
+    "image_sha256": "303234e58a84925a3a3125aabd4f72b15da65e786d1d83e14a77122d971504b2",
+    "dtb_bytes": 683290,
+    "dtb_sha256": "cd183547ff6be1cdd9d480f560a814903a57db4c090400d875f50fb79e8b5c1c",
+    "config_sha256": "b07585776658406bb380afe97475875bfb4df3b9e0d5de81af5bfb87cfb0df69",
+    "ramdisk_bytes": 664857,
+    "ramdisk_sha256": "0277d973565015c2281a4bcbc015a7119075713eff71bb6ae074e50d213fd251",
+    "ramdisk_uncompressed_bytes": 1135616,
+    "cmdline": "androidboot.hardware=qcom user_debug=31 msm_rtb.filter=0x37 ehci-hcd.park=3 lpm_levels.sleep_disabled=1 service_locator.enable=1 androidboot.configfs=true androidboot.usbcontroller=a800000.dwc3 loop.max_part=7 printk.devkmsg=on usbcore.autosuspend=7 kpti=off buildvariant=userdebug androidboot.selinux=permissive",
+    "header": {
+      "kernel_addr": 32768,
+      "ramdisk_addr": 16777216,
+      "second_addr": 0,
+      "tags_addr": 256,
+      "pagesize": 4096,
+      "header_version": 0,
+      "os_version": 402653539
+    },
+    "payload_end": 15540224,
+    "android_image_id_valid": true
+  },
+  "changed_ramdisk_entries": {
+    "init": {
+      "good": {
+        "mode": "0o100755",
+        "bytes": 7552,
+        "sha256": "7152f06e85f353191173bc38222c4f03ec1edd67e55de58e0a14d48b55f05316"
+      },
+      "bad": {
+        "mode": "0o100755",
+        "bytes": 10038,
+        "sha256": "0fd73b1454e2c4c6502bc23a04da1d280b97890802f09195a5f6e6c3fe68f655"
+      }
+    }
+  },
+  "ramdisk_entry_counts": [
+    35,
+    35
+  ]
+}
