@@ -79,7 +79,7 @@ raw PMIC write, thermal/JEITA/profile change or input-suspend write was performe
 ## Regression verification
 
 - `python scripts/test-2410.py`: 37 tests, 36 passed, one existing environment
-  skip (the architecture-specific native first-boot test).
+  skip (the ARM64 BusyBox handoff-PID test needs the emulator supplied by CI).
 - `UCODE=<remote-native-wrapper> python scripts/test-power-storage.py -v`:
   three passed, no skips. The native fixture ran on the target ucode interpreter
   against in-memory fake sysfs/UCI only; 73 checks and zero hardware writes.
