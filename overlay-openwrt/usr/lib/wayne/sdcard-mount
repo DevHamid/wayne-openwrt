@@ -6,12 +6,13 @@ DEST=/mnt/sdcard
 STATE=/var/run/wayne-sdcard-owned
 fail() { logger -t wayne-sdcard "$*"; echo "$*" >&2; exit 1; }
 mounted() { awk -v p="$1" '$2 == p { found=1 } END { exit !found }' /proc/mounts; }
+owned_mount() { awk -v d="$1" -v p="$2" '$1==d && $2==p && $3=="ext4" {ok=1} END {exit !ok}' /proc/mounts; }
 case "${1:-start}" in
  stop)
   [ -f "$STATE" ] || exit 0
   # Refuse to unmount unexpected mounts, even when the journal exists.
   dev=$(cat "$STATE")
-  awk -v d="$dev" -v p="$DEST" '$1==d && $2==p && $3=="ext4" {ok=1} END {exit !ok}' /proc/mounts || fail 'sdcard mount changed externally'
+  owned_mount "$dev" "$DEST" && owned_mount "$dev" "$BASE" || fail 'userdata mount changed externally'
   umount "$DEST"
   umount "$BASE"
   rm -f "$STATE"
@@ -20,8 +21,9 @@ case "${1:-start}" in
  *) exit 1 ;;
 esac
 if [ -f "$STATE" ]; then
- mounted "$BASE" && mounted "$DEST" && exit 0
- fail 'stale ownership journal; inspect mounts before retrying'
+  DEV=$(cat "$STATE")
+  owned_mount "$DEV" "$BASE" && owned_mount "$DEV" "$DEST" && exit 0
+  fail 'owned userdata mount missing; inspect mounts before retrying'
 fi
 mounted "$BASE" && fail 'userdata mountpoint already in use'
 mounted "$DEST" && fail 'sdcard mountpoint already in use'
@@ -41,7 +43,7 @@ awk -v mm="$MM" '$3==mm {found=1} END {exit !found}' /proc/self/mountinfo && fai
 mkdir -p "$BASE" "$DEST"
 [ -z "$(ls -A "$BASE")" ] && [ -z "$(ls -A "$DEST")" ] || fail 'refusing to cover existing files'
 mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$DEV" "$BASE"
-cleanup() { umount "$BASE" 2>/dev/null || true; }
+cleanup() { umount "$DEST" 2>/dev/null || true; umount "$BASE" 2>/dev/null || true; }
 trap cleanup EXIT HUP INT TERM
 [ -d "$BASE/media/0" ] && [ ! -L "$BASE/media" ] && [ ! -L "$BASE/media/0" ] || fail 'no safe Android media/0 directory; volume left untouched'
 mount -o bind "$BASE/media/0" "$DEST"

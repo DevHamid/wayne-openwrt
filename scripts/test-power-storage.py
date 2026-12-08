@@ -66,6 +66,11 @@ class PowerStorage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             assembly.install_wayne_power_storage(ROOT, root)
+            checker_spec = importlib.util.spec_from_file_location('router_check', ROOT / 'scripts/check-router-rootfs.py')
+            assert checker_spec is not None and checker_spec.loader is not None
+            checker = importlib.util.module_from_spec(checker_spec)
+            checker_spec.loader.exec_module(checker)
+            checker.check_power_storage(root)
             for path in ('usr/lib/wayne/charge.uc', 'usr/lib/wayne/charge-loop', 'usr/lib/wayne/sdcard-mount',
                          'usr/libexec/rpcd/wayne.charge', 'etc/init.d/wayne-charge', 'etc/init.d/wayne-sdcard',
                          'etc/config/wayne-charge', 'usr/share/rpcd/acl.d/luci-app-wayne-charge.json'):

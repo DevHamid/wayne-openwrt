@@ -42,7 +42,35 @@ def config_sections(path):
     return sections
 
 
+def check_power_storage(root):
+    required = ('etc/config/wayne-charge', 'etc/init.d/wayne-charge',
+                'etc/init.d/wayne-sdcard', 'usr/lib/wayne/charge.uc',
+                'usr/lib/wayne/charge-loop', 'usr/lib/wayne/sdcard-mount',
+                'usr/libexec/rpcd/wayne.charge',
+                'usr/share/rpcd/acl.d/luci-app-wayne-charge.json',
+                'www/luci-static/resources/view/status/include/01_wayne_charge.js')
+    for path in required:
+        assert (root / path).is_file(), f'Missing power/storage file {path}'
+    settings = config_sections(root / 'etc/config/wayne-charge')
+    assert len(settings) == 1 and settings[0]['type'] == 'charge'
+    assert settings[0]['options'] == {'enabled': '0', 'limit': '80', 'hysteresis': '5'}
+    acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-charge.json').read_text())
+    assert acl['luci-app-wayne-charge']['read'] == {'ubus': {'wayne.charge': ['status']}}
+    assert acl['luci-app-wayne-charge']['write'] == {'ubus': {'wayne.charge': ['control']}}
+    for name, target in {'S90wayne-charge':'wayne-charge','K10wayne-charge':'wayne-charge',
+                         'S12wayne-sdcard':'wayne-sdcard','K89wayne-sdcard':'wayne-sdcard'}.items():
+        assert os.readlink(root / 'etc/rc.d' / name) == '../init.d/' + target
+    daemon = (root / 'usr/lib/wayne/charge-loop').read_text()
+    assert 'sleep 30' in daemon and 'charge.uc tick' in daemon
+    mount = (root / 'usr/lib/wayne/sdcard-mount').read_text()
+    assert 'ro,noload,nodev,nosuid,noexec' in mount
+    assert 'e2fsck' not in mount and 'mkfs' not in mount
+    ui = (root / 'www/luci-static/resources/view/status/include/01_wayne_charge.js').read_text()
+    assert 'wayne.charge' in ui and 'confirm-charge-limit' in ui
+
+
 def check(root):
+    check_power_storage(root)
     assembly = load_assembly()
     configs = {name: config_sections(root / 'etc/config' / name)
                for name in ('network', 'dhcp', 'wireless', 'firewall')}
