@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -140,8 +141,8 @@ class ApkPackages:
                     continue
                 files = temp / (name + '-files')
                 files.mkdir()
-                subprocess.run([str(self.apk), '--allow-untrusted', 'extract',
-                                '--destination', str(files), str(package)], check=True)
+                extract = [str(self.apk), '--allow-untrusted', 'extract',
+                           '--destination', str(files), str(package)]
                 output = temp / (name + '-wayne.apk')
                 command = [str(self.apk), 'mkpkg', '--files', str(files), '--output', str(output)]
                 for key in ('name', 'version', 'arch', 'description', 'license', 'origin', 'url'):
@@ -149,7 +150,8 @@ class ApkPackages:
                         command += ['--info', key + ':' + str(info[key])]
                 command += ['--info', 'depends:' + ' '.join(deps)]
                 command += ['--info', 'provides:' + ' '.join(info.get('provides', []))]
-                subprocess.run(command, check=True)
+                shell = shlex.join(extract) + ' && ' + shlex.join(command)
+                subprocess.run(['fakeroot', 'sh', '-ec', shell], check=True)
                 locals_.append(str(output))
                 adaptations[name] = {'upstream_url': urls[0], 'upstream_sha256': a.digest(package.read_bytes()),
                                      'removed_dependencies': dropped}

@@ -35,6 +35,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("community_run: ''", workflow)
         self.assertIn('immortalwrt-sdk-25.12.1-armsr-armv8_gcc-14.3.0_musl', workflow)
         self.assertIn('managed_mm_run: ${{ inputs.managed_mm_run || github.run_id }}', workflow)
+        self.assertIn('fakeroot', workflow)
+        self.assertIn("subprocess.run(['fakeroot', 'sh', '-ec', shell], check=True)",
+                      (BASE / 'scripts/assemble-2512.py').read_text())
 
     def test_accounts_group_only_and_alternatives_are_applied_idempotently(self):
         import tempfile

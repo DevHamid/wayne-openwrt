@@ -46,7 +46,7 @@ jobs:
       - name: Install SDK prerequisites
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y build-essential ccache zstd file gawk wget libncurses-dev libzstd-dev coreutils patch libssl-dev python3-setuptools
+          sudo apt-get install -y build-essential ccache zstd file gawk wget libncurses-dev libzstd-dev coreutils patch libssl-dev python3-setuptools fakeroot
       - name: Prepare checksum-pinned 25 SDK and 1.22 managed recipe
         run: |
           set -euo pipefail
