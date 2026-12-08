@@ -1,0 +1,10 @@
+#!/bin/sh
+# Dockerman needs the packaged engine, not a menu pointing at a stopped socket.
+# No containers are created; the existing legacy firewall remains authoritative.
+[ -x /etc/init.d/dockerd ] || exit 0
+uci -q set dockerd.globals.auto_start=1
+uci -q commit dockerd
+/etc/init.d/dockerd enable
+# UCI defaults run after normal boot service scheduling, so start this first boot.
+/etc/init.d/dockerd start
+exit 0

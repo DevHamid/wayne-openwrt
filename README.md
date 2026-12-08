@@ -421,6 +421,15 @@ Known gaps, because the kernel lacks the option: **btrfs storage driver**,
 **IPv6 NAT**, **physdev match**. The added stack is ~300 MiB; the 6 GB system
 partition absorbs it.
 
+A live OTA of run `48005904979` confirmed all seven available requested apps
+and SMS Manager installed, with eight real navigation links and rendered pages.
+Dockerman additionally exposed a daemon blocker: removing `iptables-mod-extra`
+also removed `libxt_addrtype.so`, despite `addrtype` being registered in the
+vendor kernel. The image now retains that userspace extension package while
+adapting only its foreign kmod dependency, and the overlay enables/starts the
+existing Docker init service. AdGuard remains opt-in to avoid DNS changes.
+[Build/device/browser evidence](docs/evidence/community-luci-navigation-20261208.md).
+
 **lite-watchdog blocker.** Its watchdog scripts drive a USB-serial GSM modem via
 `comgt` and hard-depend on `kmod-usb-serial` + `kmod-usb-serial-option`. The
 vendor kernel has no USB-serial host driver (`CONFIG_USB_G_SERIAL` is unset and

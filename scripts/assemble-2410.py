@@ -100,17 +100,14 @@ KMOD_STRIP_PACKAGES = frozenset({
     'luci-app-dockerman', 'docker', 'dockerd', 'docker-compose',
     # btrfs-progs (docker storage driver) hard-deps kmod-fs-btrfs; the vendor
     # kernel has no btrfs, so strip it — Docker falls back to overlay2 (built in).
-    'btrfs-progs', 'btrfs-progs-extra',
+    'btrfs-progs', 'btrfs-progs-extra', 'iptables-mod-extra',
 })
-# Dependencies dropped ENTIRELY from the docker chain (not installed). These are
-# the userspace iptables/ip6tables frontends dockerd Depends on, each of which
-# either resolves to a virtual not present in any feed (iptables, ip6tables —
-# provided by the already-installed iptables-zz-legacy/ip6tables-zz-legacy) or
-# drags a kmod the armsr target never publishes (iptables-mod-extra ->
-# kmod-ipt-extra). The vendor kernel already builds NF_CONNTRACK/NF_NAT/
-# MASQUERADE in, so Docker's NAT works without these frontends on the ROM.
+# iptables/ip6tables virtual frontends are already supplied by the installed
+# legacy firewall stack. Keep iptables-mod-extra: Docker needs its addrtype
+# userspace extension even when the matching kernel capability is built in.
+# Adapt that package's kmod dependency, never omit the userspace extension.
 DROP_DEPS = frozenset({
-    'iptables', 'iptables-mod-extra', 'iptables-mod-ipopt', 'iptables-mod-nat',
+    'iptables', 'iptables-mod-ipopt', 'iptables-mod-nat',
     'iptables-mod-conntrack', 'iptables-mod-filter',
     'ip6tables', 'ip6tables-extra', 'ip6tables-mod-nat',
 })
@@ -1055,6 +1052,9 @@ def main():
     for link in (root / 'etc/rc.d').glob('S*wayne-uim-activate'):
         link.unlink()
     packages += install_utils(root)
+    if VERSION == '24.10.4':
+        copy(repo, root, 'overlay-openwrt/etc/uci-defaults/98-wayne-dockerd',
+             'etc/uci-defaults/98-wayne-dockerd')
     install_wayne_radio(repo, root)
     install_wayne_dashboard(repo, root)
     copy(repo, root, 'overlay-openwrt/www/luci-static/resources/tools/wayne-wireless.js',

@@ -460,6 +460,15 @@ class LuCIAppTests(unittest.TestCase):
 
 
 class UtilityDependencyTests(unittest.TestCase):
+    def test_docker_retains_userspace_addrtype_extension(self):
+        self.assertIn('iptables-mod-extra', assembly.filter_deps(
+            'dockerd', 'libc, iptables-mod-extra, kmod-veth'))
+        self.assertEqual(assembly.filter_deps('iptables-mod-extra',
+            'libc, libxtables12, kmod-ipt-extra'), 'libc, libxtables12')
+        defaults = (BASE / 'overlay-openwrt/etc/uci-defaults/98-wayne-dockerd').read_text()
+        self.assertIn('/etc/init.d/dockerd enable', defaults)
+        self.assertIn('auto_start=1', defaults)
+
     def test_tailscale_uses_builtin_tun_without_dropping_other_dependencies(self):
         depends = 'libc, ca-bundle, kmod-tun, helper'
         self.assertEqual(assembly.filter_deps('tailscale', depends),

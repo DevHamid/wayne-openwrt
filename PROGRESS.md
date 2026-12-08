@@ -298,6 +298,19 @@ Optical confirmation of the front light is still unavailable; sysfs readback
 is not a light measurement. No new ROM build/clean flash is claimed.
 [Inventory, mappings, test values and limits](docs/evidence/wayne-front-back-flashlight.md).
 
+## Community LuCI live navigation — 8 December 2026
+
+Run `48005904979` passed with automatic community artifact resolution and was
+deployed through WAYNEUP1/sysupgrade OTA. The phone reports its exact build SHA
+and all seven available requested packages plus SMS Manager installed. Browser
+menu-click captures show all eight entries/pages with no JavaScript errors.
+The original lite-watchdog remains unsupported, not silently substituted.
+Dockerman's page revealed a missing `addrtype` userspace iptables extension;
+the kernel's match is present. The assembler now retains `iptables-mod-extra`
+without its foreign kmod, and the overlay starts/enables the existing daemon.
+The final image/device daemon result is recorded in the
+[navigation evidence](docs/evidence/community-luci-navigation-20261208.md).
+
 ## Community package collector fix — 8 December 2026
 
 The upstream advanced-settings source is buildable and produces its intended
