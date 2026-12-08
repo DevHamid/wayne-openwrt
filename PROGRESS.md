@@ -14,7 +14,12 @@ The actual failure was the managed-ModemManager check: APK picked stock
 `1.24.0-r11` rather than the supplied managed `1.22.0-r2512` APK. The 25 adapter
 now pins that exact managed version and still rejects a wrong installed version
 or missing embedded/1 backend. The regression suite also runs on assembly-only
-retries. CI assembly and published release assets still need verification;
+retries. Retry [48004984159](https://github.com/DevHamid/wayne-openwrt/actions/runs/48004984159)
+confirmed the managed package/backend, then found an independent account-parser
+failure: Docker's real APK declares `docker:docker` without fixed IDs. The
+adapter now allocates dynamic IDs like OpenWrt, preserves existing accounts,
+and writes group membership/shadow entries without running target postinsts.
+CI assembly and published release assets still need verification;
 25 remains an unflashed, hardware-unqualified TESTBUILD, not production.
 
 ## Charge limit and Android media (8 December 2026)

@@ -80,6 +80,25 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual((root / 'etc/group').read_text().count('dialout:x:20:'), 1)
             self.assertEqual(str((root / 'usr/bin/tool').readlink()), '/bin/new')
 
+    def test_dynamic_package_accounts_match_openwrt_allocation(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'etc').mkdir()
+            (root / 'etc/passwd').write_text('root:x:0:0:root:/root:/bin/ash\nother:x:32768:1::/:/bin/false\n')
+            (root / 'etc/group').write_text('root:x:0:\nother:x:32768:')
+            (root / 'etc/shadow').write_text('root:*:0:0:99999:7:::\n')
+            metadata = root / 'lib/apk/packages'
+            metadata.mkdir(parents=True)
+            (metadata / 'dockerd.rusers').write_text('docker:docker\n')
+            packages = assembly.ApkPackages(root, Path('/not/executed'), Path('/not/executed'))
+            packages.accounts_and_alternatives()
+            packages.accounts_and_alternatives()
+            self.assertEqual((root / 'etc/passwd').read_text().count(
+                'docker:x:32769:32769:docker:/var/run/docker:/bin/false\n'), 1)
+            self.assertEqual((root / 'etc/group').read_text().count('docker:x:32769:docker\n'), 1)
+            self.assertEqual((root / 'etc/shadow').read_text().count('docker:x:0:0:99999:7:::\n'), 1)
+
     def test_same_kernel_and_same_packers_are_reused(self):
         workflow = (BASE / '.github/workflows/build-2512-split-rom.yml').read_text()
         self.assertIn('uses: ./.github/workflows/build-2410-split-rom.yml', workflow)

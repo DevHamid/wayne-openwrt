@@ -507,6 +507,12 @@ APK selected newer stock `1.24.0-r11` despite the local managed APK argument.
 The adapter now requests exactly `modemmanager=1.22.0-r2512` and keeps the
 installed-version and managed-backend checks fail-closed. Assembly retries run
 the 25 isolation regression tests even when reusing an existing SDK artifact.
+Retry [48004984159](https://github.com/DevHamid/wayne-openwrt/actions/runs/48004984159)
+confirmed managed MM selection and its backend, then exposed the next APK
+adapter bug: `dockerd.rusers` declares `docker:docker`, not fixed numeric IDs.
+The offline account installer now supports OpenWrt's dynamic allocation from
+32768, preserves existing accounts, adds group membership and shadow records,
+and is idempotent. It never executes target postinst scripts on the host.
 A new Actions run and release-asset read-back remain required; no 25 hardware
 qualification is claimed. `vendorUP.zip` remains separate and optional.
 

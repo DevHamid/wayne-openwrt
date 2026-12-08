@@ -213,24 +213,47 @@ class ApkPackages:
     def accounts_and_alternatives(self):
         passwd = self.root / 'etc/passwd'
         group = self.root / 'etc/group'
-        for metadata in (self.root / 'lib/apk/packages').glob('*.rusers'):
+        for database in (passwd, group):
+            database.write_text(database.read_text().rstrip('\n') + '\n')
+
+        def account(spec, database):
+            name, separator, identifier = spec.partition('=')
+            if not re.fullmatch(r'[a-z_][a-z0-9_-]*', name):
+                raise ValueError('Invalid account name: ' + spec)
+            if separator and not identifier.isdigit():
+                raise ValueError('Invalid account ID: ' + spec)
+            rows = [line.split(':') for line in database.read_text().splitlines()]
+            existing = next((row[2] for row in rows if row[0] == name), None)
+            if existing is not None:
+                return name, existing
+            if not separator:
+                # OpenWrt group_add_next/user_add allocate from 32768.
+                used = {row[2] for row in rows}
+                value = 32768
+                while str(value) in used:
+                    value += 1
+                identifier = str(value)
+            return name, identifier
+
+        for metadata in sorted((self.root / 'lib/apk/packages').glob('*.rusers')):
             for declaration in metadata.read_text().split():
                 user, group_spec = declaration.split(':', 1)
-                groupname, gid = group_spec.split('=', 1)
-                if not gid.isdigit():
-                    raise ValueError('Non-fixed group ID in ' + str(metadata))
-                if user:
-                    username, uid = user.split('=', 1)
-                    if not uid.isdigit():
-                        raise ValueError('Non-fixed user ID in ' + str(metadata))
-                else:
-                    username, uid = '', ''
+                groupname, gid = account(group_spec, group)
                 if not any(line.split(':')[0] == groupname for line in group.read_text().splitlines()):
                     with group.open('a') as out:
                         out.write(f'{groupname}:x:{gid}:\n')
-                if username and not any(line.split(':')[0] == username for line in passwd.read_text().splitlines()):
-                    with passwd.open('a') as out:
-                        out.write(f'{username}:x:{uid}:{gid}:{username}:/var/run/{username}:/bin/false\n')
+                if user:
+                    username, uid = account(user, passwd)
+                    if not any(line.split(':')[0] == username for line in passwd.read_text().splitlines()):
+                        with passwd.open('a') as out:
+                            out.write(f'{username}:x:{uid}:{gid}:{username}:/var/run/{username}:/bin/false\n')
+                        with (self.root / 'etc/shadow').open('a') as out:
+                            out.write(f'{username}:x:0:0:99999:7:::\n')
+                    rows = [line.split(':') for line in group.read_text().splitlines()]
+                    for row in rows:
+                        if row[0] == groupname and username not in row[3].split(','):
+                            row[3] = ','.join(filter(None, [row[3], username]))
+                    group.write_text('\n'.join(':'.join(row) for row in rows) + '\n')
         choices = {}
         for metadata in (self.root / 'lib/apk/packages').glob('*.alternatives'):
             for record in metadata.read_text().split():
