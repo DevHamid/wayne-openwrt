@@ -33,8 +33,9 @@ return view.extend({
 		});
 	},
 	load: function() {
-		return Promise.all([this.fetchStatus(), dashboardCanWrite('ubus', 'wayne.dashboard', 'control').catch(function() { return { access: false }; })]).then(function(result) {
-			result[0].dashboard_write_allowed = result[1] && result[1].access === true;
+		return Promise.all([this.fetchStatus(), dashboardCanWrite('ubus', 'wayne.dashboard', 'control').catch(function() { return false; })]).then(function(result) {
+			// rpc.declare() unwraps the access key to a boolean.
+			result[0].dashboard_write_allowed = result[1] === true;
 			return result[0];
 		});
 	},

@@ -160,7 +160,7 @@ export function make_status(info, signal, cell_lines, rf_text, sim) {
 			bands: length(g['supported-bands'] || []) > 0,
 			modes: length(g['supported-modes'] || []) > 0 },
 		sim_switch_reason: sim_can_switch(sim || {})
-			? 'Data-SIM switching is supported by moving the UIM primary-GW provisioning session to the other card. Use the Switch SIM action on the Pocket Modem home dashboard; this page shows the active slot only.'
+			? 'Data-SIM switching is supported by moving the UIM primary-GW provisioning session to the other card. Use Switch to other SIM here or Switch SIM on the Pocket Modem home dashboard; both use the same confirmed action.'
 			: 'Data-SIM switching needs a present USIM with a readable application in both slots. Only one card is currently usable.',
 		channel_lock_reason: 'No qualified stock MM/qmicli EARFCN or PCI setter. Band masks restrict frequency ranges, not individual channels or cells.' };
 	let supported = g['supported-modes'] || [];

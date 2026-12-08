@@ -313,7 +313,8 @@ test('cache freshness uses device uptime, not the skewed device wall clock', () 
   assert.equal(stale.result.cache_stale, true);
   assert.equal(backend(['cached']).result.present, false);
 });
-test('rendered control tree attaches band/mode selects and buttons without stringified elements', () => {
+function radioHarness(access = true, options = {}) {
+  const calls = [];
   // Model LuCI dom.append semantics: arrays are accepted only at the immediate
   // E() child boundary. Nested arrays become text, reproducing the original bug.
   class Element {
@@ -332,12 +333,28 @@ test('rendered control tree attaches band/mode selects and buttons without strin
     return el;
   }
   const uiPath = path.join(__dirname, '../overlay-openwrt/www/luci-static/resources/view/wayne-modem/radio.js');
-  const page = new Function('view', 'rpc', 'E', '_', 'L', 'poll', fs.readFileSync(uiPath, 'utf8'))(
-    {extend: x => x}, {declare: () => () => Promise.resolve({})}, E, x => x,
-    {hasViewPermission: () => true, bind: (f, self) => f.bind(self)}, {add: () => {}});
+  const page = new Function('view', 'rpc', 'E', '_', 'L', 'poll', 'window', 'ui', 'dom', fs.readFileSync(uiPath, 'utf8'))(
+    {extend: x => x}, {declare: spec => (...args) => {
+      calls.push({object:spec.object, method:spec.method, args});
+      if (spec.object === 'session') {
+        assert.deepEqual(spec.expect, {access:false});
+        // LuCI rpc.declare() extracts the expect key: callers receive a boolean,
+        // not the raw session.access response object { access: true }.
+        return access instanceof Error ? Promise.reject(access) : Promise.resolve(access);
+      }
+      return Promise.resolve({ok:true, detail:'SIM request accepted'});
+    }}, E, x => x,
+    {hasViewPermission: () => options.writable !== false, bind: (f, self) => f.bind(self)}, {add: () => {}},
+    {confirm: () => true}, {addNotification: () => {}},
+    {content: (node, child) => { node.children = []; node.appendChild(child); }});
   const data = {present:true, cache_stale:false, age_seconds:1, ts:100, state:'registered', write_enabled:true,
     supported_bands:['eutran-1'], current_bands:['eutran-1'], modes:[{value:'4g;none',label:'LTE'}],
     capabilities:{bands:true,modes:true,sim_switch:true}, dashboard_write_allowed:true, sim:{slots:[]}};
+  page.fetchStatus = () => Promise.resolve(JSON.parse(JSON.stringify(data)));
+  return {page, data, calls};
+}
+test('rendered control tree attaches band/mode selects and buttons without stringified elements', () => {
+  const {page, data} = radioHarness();
   const root = page.render(data);
   for (const node of [page.bandSelect, page.modeSelect, page.bandButton, page.modeButton, page.persistButton, page.simButton]) {
     assert.ok(root.contains(node), 'interactive control must be attached to rendered root');
@@ -348,4 +365,44 @@ test('rendered control tree attaches band/mode selects and buttons without strin
   assert.equal(page.simButton.disabled, true, 'stale SIM state cannot switch');
   assert.equal(page.bandButton.disabled, true);
 });
-console.log('TOTAL ' + tests + ' passed');
+(async function() {
+  const {page, calls} = radioHarness(true);
+  const loaded = await page.load();
+  assert.equal(loaded.dashboard_write_allowed, true, 'boolean session.access grant must enable dashboard writes');
+  page.render(loaded);
+  assert.equal(page.simButton.disabled, false, 'SIM switch is enabled on first render, without waiting for a poll');
+  assert.deepEqual(calls[0], {object:'session', method:'access', args:['ubus','wayne.dashboard','control']});
+  await page.refresh();
+  assert.equal(page.data.dashboard_write_allowed, true, 'polls preserve the session grant');
+  await page.switchSim();
+  assert.deepEqual(calls.filter(c => c.object === 'wayne.dashboard'),
+    [{object:'wayne.dashboard', method:'control', args:['sim',false,'confirm-sim-switch']}]);
+  assert.equal(page.simButton.disabled, false, 'switch completion releases the busy gate');
+  tests++; console.log('PASS boolean dashboard grant reaches first render, poll and confirmed SIM action');
+
+  for (const access of [false, null, 1, {access:true}, new Error('session denied')]) {
+    const {page, calls} = radioHarness(access);
+    page.render(await page.load());
+    assert.equal(page.data.dashboard_write_allowed, false, 'only a strict boolean grant permits writes');
+    assert.equal(page.simButton.disabled, true);
+    await page.switchSim();
+    assert.equal(calls.some(c => c.object === 'wayne.dashboard'), false);
+  }
+  tests++; console.log('PASS denied, malformed and failed access checks never send a SIM action');
+
+  for (const gate of ['stale', 'missing-age', 'absent', 'unsupported', 'read-only', 'busy']) {
+    const {page, calls} = radioHarness(true, {writable:gate !== 'read-only'});
+    const data = await page.load();
+    if (gate === 'stale') data.cache_stale = true;
+    if (gate === 'missing-age') delete data.age_seconds;
+    if (gate === 'absent') data.present = false;
+    if (gate === 'unsupported') data.capabilities.sim_switch = false;
+    page.render(data);
+    if (gate === 'busy') { page.busy = true; page.updateButtons(); }
+    assert.equal(page.simButton.disabled, true, gate + ' must still disable SIM switching');
+    await page.switchSim();
+    assert.equal(calls.some(c => c.object === 'wayne.dashboard'), false, gate + ' cannot send a SIM action');
+  }
+  tests++; console.log('PASS freshness, presence, capability, view permission and busy gates remain enforced');
+  console.log('TOTAL ' + tests + ' passed');
+})().catch(error => { console.error(error); process.exitCode = 1; });
