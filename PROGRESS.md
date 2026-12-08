@@ -283,8 +283,8 @@ mixing 24 packages into 25. Optional community apps, third-party themes and the
 SMS LuCI app are omitted for this first test image; the normal Bootstrap theme
 and Wayne pages remain. `vendorUP.zip` is still separate and optional.
 
-Build/publication is being verified; do not interpret this source change as a
-successful 25 image or an on-phone test. 24.10.4 remains the production choice.
+**24.10.4 artifacts are published** at [testbuild-24.10.4-dual-20261208-1](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-24.10.4-dual-20261208-1): it includes both the recovery ZIP and `wayne-sysupgrade.bin`. The corrected 25 run is [47979341866](https://github.com/DevHamid/wayne-openwrt/actions/runs/47979341866); the initial attempt failed only when APK rejected an invalid version/revision suffix, after the 25 SDK had compiled the package's source. Do not infer 25 artifacts or hardware tests before its CI succeeds and assets are verified. 24.10.4 remains production.
+
 See [the dual-build technical and flashing guide](README.md#dual-build-line-24104-production--25121-testbuild).
 
 ## 8 December 2026 — LuCI Wireless login loop and missing apps

@@ -449,7 +449,13 @@ Its Actions artifact is `wayne-openwrt-25.12.1-testbuild-rom`; 24 keeps
 `wayne-openwrt-2410-rom`. Each contains a matched `wayne-openwrt-rom.zip` and
 `wayne-sysupgrade.bin`, plus boot/rootfs/manifest. Use the release label and
 `/etc/wayne-build.json` to identify the userland; do not mix matching components
-between releases. Published status is recorded in [PROGRESS.md](PROGRESS.md).
+between releases. The 24.10.4 pair has been published at
+[testbuild-24.10.4-dual-20261208-1](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-24.10.4-dual-20261208-1)
+(recovery ZIP and custom sysupgrade bundle). The first 25 workflow attempt failed
+because APK rejected its package revision; corrected Actions run
+[47979341866](https://github.com/DevHamid/wayne-openwrt/actions/runs/47979341866)
+is underway. No 25 assets are claimed until that run is green and release assets
+are read back. `vendorUP.zip` remains separate and optional.
 
 **Flashing either line:** back up boot, SYSTEM/userdata and configuration and
 preserve a recovery route first. Install the chosen line's full
