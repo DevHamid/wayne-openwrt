@@ -85,7 +85,8 @@ mount was already best-effort, and it explicitly creates null/console nodes.
   explicitly creates reserved-memory ramoops devices; `fs/pstore/ram.c`
   matches the compatible. Reuse the existing reservation unchanged.
 - Emit an init-entry `/dev/kmsg` marker before proc/sys and gadget setup;
-  mirror later `bootstrap_log` messages into kmsg. PSTORE_CONSOLE captures
+  mirror later `bootstrap_log` messages into kmsg at priority 3 so the existing
+  DT `quiet` does not suppress these diagnostic markers. PSTORE_CONSOLE captures
   console output without userspace opening `/dev/console`.
 - Keep synchronous ACM+ECM at the first configfs-capable point after proc/sys
   and RAM tmpfs, before devpts, pstore filesystem mounting, partition lookup,

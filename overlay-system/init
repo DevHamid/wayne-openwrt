@@ -29,13 +29,14 @@ exec 1>&3 2>&3
 [ -e /dev/kmsg ] || mknod -m 600 /dev/kmsg c 1 11
 # This checkpoint needs neither /sys, SYSTEM nor a usable TTY. PSTORE_CONSOLE
 # retains it (and the preceding kernel log) once ramoops has registered.
-echo '<6>bootstrap: entered /init before filesystem and USB setup' > /dev/kmsg 2>/dev/null || true
+# Use KERN_ERR for these diagnostic markers: the DT's `quiet` suppresses INFO.
+echo '<3>bootstrap: entered /init before filesystem and USB setup' > /dev/kmsg 2>/dev/null || true
 RESCUE_DEV=/dev
 BOOT_LOG=/tmp/wayne-bootstrap.log
 
 bootstrap_log() {
     echo "bootstrap: $*" >&3
-    echo "<6>bootstrap: $*" > "$RESCUE_DEV/kmsg" 2>/dev/null || true
+    echo "<3>bootstrap: $*" > "$RESCUE_DEV/kmsg" 2>/dev/null || true
     echo "bootstrap: $*" >> "$BOOT_LOG"
     if [ -n "${MNT:-}" ]; then
         cp "$BOOT_LOG" "$MNT/wayne-bootstrap.log" ||
