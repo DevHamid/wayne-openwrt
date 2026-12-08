@@ -4,8 +4,8 @@
 # This replaces the OS-carrying initramfs. The boot partition now holds ONLY
 # the kernel (14.9MB) plus this tiny static bootstrap. It does one job:
 #   mount the system partition (p61), then switch_root into it.
-# OpenWrt's procd (/sbin/init) then owns the real root. Writable config/
-# packages live on /overlay -> userdata (p64) via the rootfs fstab.
+# OpenWrt's procd (/sbin/init) then owns the real root. Config lives on the
+# writable SYSTEM tree; staged OTA explicitly preserves /etc/config in RAM.
 #
 # Why NOT root= on the cmdline: pack-boot-root.py's appended root= made the
 # kernel try to mount the target as root BEFORE /init ran, and it panicked
@@ -104,11 +104,20 @@ if [ -f "$OTA_FLAG" ]; then
     if [ -f "$MNT/wayne-ota/boot.prev" ]; then
         cp "$MNT/wayne-ota/boot.prev" /tmp/boot.prev
     fi
+    # SYSTEM is the writable root, not a userdata-backed overlay. Save config
+    # separately so user settings overwrite shipped defaults after extraction.
+    config_saved=0
+    if [ -d "$MNT/etc/config" ]; then
+        tar -czf /tmp/config.prev.tar.gz -C "$MNT" etc/config 2>/dev/null || \
+            bootstrap_fatal "OTA: config backup failed; old system left intact"
+        config_saved=1
+    fi
 
     echo "bootstrap: OTA replacing system tree" > /dev/console
     rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
-    if ! tar -xzf /tmp/rootfs.tar.gz -C "$MNT"; then
-        echo "bootstrap: OTA extraction failed, rolling back" > /dev/console
+    if ! tar -xzf /tmp/rootfs.tar.gz -C "$MNT" ||
+       ! { [ "$config_saved" = 0 ] || tar -xzpf /tmp/config.prev.tar.gz -C "$MNT"; }; then
+        echo "bootstrap: OTA extraction or config restore failed, rolling back" > /dev/console
         rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
         tar -xzf /tmp/prev-rootfs.tar.gz -C "$MNT" 2>/dev/null
         /bin/busybox-static sync
@@ -133,7 +142,7 @@ if [ -f "$OTA_FLAG" ]; then
         bootstrap_fatal "OTA tree invalid; previous system and boot restored, reboot required"
     fi
 
-    rm -rf "$MNT/wayne-ota" /tmp/rootfs.tar.gz /tmp/prev-rootfs.tar.gz /tmp/ota.list /tmp/boot.prev
+    rm -rf "$MNT/wayne-ota" /tmp/rootfs.tar.gz /tmp/prev-rootfs.tar.gz /tmp/config.prev.tar.gz /tmp/ota.list /tmp/boot.prev
     /bin/busybox-static sync
     echo "bootstrap: OTA $version installed" > /dev/console
 fi
