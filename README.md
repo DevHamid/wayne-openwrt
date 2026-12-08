@@ -362,6 +362,11 @@ downloaded that artifact but failed on Tailscale's `kmod-tun` dependency. The
 record, because the matched phone kernel reports `CONFIG_TUN=y` and provides
 `/dev/net/tun`. Other dependencies remain mandatory; no foreign module is added.
 A rebuilt image and live menu/page checks remain separate acceptance gates.
+The follow-up build also exposed `fdisk -> libncursesw6`, a virtual package
+provided by `libncurses6`. The resolver now installs a unique feed provider
+without inventing an opkg package record, and keeps the consumer's dependency
+intact. Actual community/release index traversal resolves the seven app
+packages without foreign kmods; this does not replace the image/device gates.
 
 
 Eight apps were requested for the ImmortalWrt 24.10 image. Seven are selected by

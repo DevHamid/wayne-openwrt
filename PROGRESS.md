@@ -292,6 +292,12 @@ assembly blocker. The assembler now adapts only that built-in dependency:
 Tailscale userspace package and all other dependencies. A regression verifies
 that other packages and unrelated kmods are not exempted. Installation and
 browser menu/open evidence require the subsequent successful image/OTA.
+Run `48005158161` successfully auto-resolved/downloaded the community artifact,
+then revealed `fdisk`'s virtual `libncursesw6` dependency. `libncurses6` genuinely
+provides it; the resolver now follows a unique feed provider, stores only its
+real opkg record, and preserves the consumer dependency. The full actual feed
+closure resolves 56 added real packages with no foreign kmod reached. The
+35-test assembly suite passes (one optional ARM64 emulator test skipped locally).
 
 
 Added the requested LuCI apps to the ImmortalWrt 24.10 image and assessed VPNHide.

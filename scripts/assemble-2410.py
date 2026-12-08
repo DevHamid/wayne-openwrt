@@ -702,7 +702,17 @@ def install_utils(root):
         if name.startswith('kmod-') or name == 'kernel':
             raise ValueError(f'Refusing foreign kernel dependency {name}')
         if name not in index:
-            raise ValueError(f'Package not found in any feed: {name}')
+            providers = [p['Package'] for p in index.values()
+                         if name in [v.strip() for v in p.get('Provides', '').split(',')]]
+            if len(providers) != 1:
+                raise ValueError(f'Package not found in any feed: {name}'
+                                 + (f' (ambiguous providers: {providers})' if providers else ''))
+            provider = providers[0]
+            install(provider)
+            # Keep only the actual provider in opkg status. The alias is used
+            # for dependency/version resolution, including providers added now.
+            installed[name] = installed.get(provider) or added[provider]
+            return
         visiting.add(name)
         info = index[name]
         base = info['_base']

@@ -468,7 +468,8 @@ class UtilityDependencyTests(unittest.TestCase):
         self.assertIn('kmod-veth', assembly.filter_deps('tailscale',
                                                       'libc, kmod-veth'))
 
-    def install_fixture(self, root, providers, dependency='uci-firewall'):
+    def install_fixture(self, root, providers, dependency='uci-firewall',
+                        available_providers=()):
         import io
         import tarfile
         from unittest.mock import patch
@@ -495,15 +496,19 @@ class UtilityDependencyTests(unittest.TestCase):
             member.size = len(data.getvalue())
             archive.addfile(member, io.BytesIO(data.getvalue()))
         ipk = payload.getvalue()
-        index = gzip.compress((
-            'Package: curl\nVersion: 1\nFilename: curl.ipk\n'
-            f'Depends: {dependency}\nSHA256sum: {assembly.digest(ipk)}\n\n'
-        ).encode())
+        index_records = [dict(Package='curl', Version='1', Filename='curl.ipk',
+                              Depends=dependency, SHA256sum=assembly.digest(ipk))]
+        index_records += [dict(p, Filename=p['Package'] + '.ipk',
+                               SHA256sum=assembly.digest(ipk))
+                          for p in available_providers]
+        index = gzip.compress(('\n\n'.join(
+            '\n'.join(f'{k}: {v}' for k, v in p.items())
+            for p in index_records) + '\n\n').encode())
 
         def fetch(url):
             if url.endswith('Packages.gz'):
                 return index
-            if url.endswith('/curl.ipk'):
+            if any(url.endswith('/' + p['Filename']) for p in index_records):
                 return ipk
             self.fail(f'Unexpected fetch: {url}')
 
@@ -511,6 +516,17 @@ class UtilityDependencyTests(unittest.TestCase):
                 patch.object(assembly, 'COMMUNITY_FEED', ''):
             added = assembly.install_utils(root)
         return added, list(assembly.package_fields(status.read_text()))
+
+    def test_feed_provider_satisfies_virtual_dependency_without_fake_record(self):
+        with tempfile.TemporaryDirectory() as temp:
+            added, records = self.install_fixture(
+                Path(temp), [], 'libncursesw6 (= 1)',
+                available_providers=[dict(Package='libncurses6', Version='1',
+                                          Provides='libncursesw6')])
+            self.assertEqual([p['Package'] for p in added], ['libncurses6', 'curl'])
+            self.assertNotIn('libncursesw6', [p['Package'] for p in records])
+            self.assertEqual(next(p for p in records if p['Package'] == 'curl')['Depends'],
+                             'libncursesw6 (= 1)')
 
     def test_installed_firewall_provider_satisfies_virtual_dependency(self):
         for name in ('firewall', 'firewall4'):
