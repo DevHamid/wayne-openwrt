@@ -778,6 +778,7 @@ def install_wayne_dashboard(repo, root):
         'usr/lib/wayne/dashboard.uc',
         'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json',
         'www/luci-static/resources/view/status/include/00_wayne.js',
+        'www/luci-static/resources/view/status/include/10_system.js',
         'www/luci-static/resources/view/wayne-modem/dashboard.css',
         'etc/uci-defaults/99-wayne-dashboard',
     ]
