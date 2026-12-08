@@ -65,7 +65,7 @@ def dep_name(dep):
 REMOVE_FROM_BASE = frozenset({'libnetfilter-conntrack3'})
 ADAPTED_PACKAGES = ('firewall', 'xtables-legacy', 'ppp', 'libnetfilter-conntrack3',
                     'shellsync', 'dockerd', 'docker', 'docker-compose',
-                    'btrfs-progs')
+                    'btrfs-progs', 'iptables-mod-extra')
 
 
 def strip_vendor_kernel_deps(name, original):

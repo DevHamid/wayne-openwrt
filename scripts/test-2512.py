@@ -45,6 +45,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('libnetfilter-conntrack3', assembly.REMOVE_FROM_BASE)
         self.assertIn('shellsync', assembly.ADAPTED_PACKAGES)
 
+    def test_docker_extra_extension_is_adapted_not_dropped(self):
+        self.assertIn('iptables-mod-extra', assembly.ADAPTED_PACKAGES)
+        kept, dropped = assembly.strip_vendor_kernel_deps(
+            'iptables-mod-extra', ['libc', 'libxtables12', 'kmod-ipt-extra'])
+        self.assertEqual(kept, ['libc', 'libxtables12'])
+        self.assertEqual(dropped, ['kmod-ipt-extra'])
+        unrelated, dropped = assembly.strip_vendor_kernel_deps(
+            'unrelated', ['kmod-ipt-extra'])
+        self.assertEqual(unrelated, ['kmod-ipt-extra'])
+        self.assertEqual(dropped, [])
+
     def test_managed_modemmanager_is_version_pinned_for_apk_solver(self):
         # A local APK plus an unversioned request lets the newer stock feed win.
         requests = [dep for dep in assembly.REQUESTED

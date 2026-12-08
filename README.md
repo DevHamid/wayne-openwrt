@@ -545,7 +545,15 @@ gate. The 25 image also preseeds odhcpd's current `piodir`, `hostsdir` and
 leasefile schema; the 24 overlay is unchanged. Byte-for-byte first-boot
 preservation checks for network/DHCP/wireless/firewall remain enforced.
 Host regression tests verify absolute-library resolution, disposable writes and
-missing-library rejection; a CI assembly/publication retry is pending.
+missing-library rejection. A smoke test using the checksum-pinned upstream
+25.12.1 rootfs binaries also passes with the real BusyBox, jshn, UCI and odhcpd
+script (no local image build). CI retry
+[48012941333](https://github.com/DevHamid/wayne-openwrt/actions/runs/48012941333)
+passed helper tests but stopped earlier in APK dependency resolution: main's
+Docker extension change retained `iptables-mod-extra` without adding it to the
+25 adapter list. It is now adapted like the other vendor-kernel packages: keep
+the userspace extension and remove only its unavailable `kmod-ipt-extra` dependency.
+The next CI assembly/publication retry is pending.
 The failed run produced no 25 recovery ZIP or sysupgrade artifact and did not
 publish `testbuild-25.12.1-20261208-4`.
 No 25 hardware qualification is claimed; `vendorUP.zip` remains separate and optional.

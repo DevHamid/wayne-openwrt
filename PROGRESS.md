@@ -26,8 +26,13 @@ runs the shipped shell, libraries and first-boot scripts in a PRoot + qemu targe
 root, with disposable config and temporary-directory binds. No odhcpd check is
 skipped; missing target libraries still fail. The 25 image preseeds odhcpd's new
 path schema, while 24's overlay remains unchanged and config-preservation checks
-stay byte-for-byte. Host filesystem-isolation regressions pass; the CI build and
-publication retry are pending. The failed run produced no ZIP or sysupgrade asset.
+stay byte-for-byte. Host isolation regressions and a smoke test with the real,
+checksum-pinned upstream 25 shell/jshn/UCI/odhcpd binaries pass (no local ROM
+build). CI retry [48012941333](https://github.com/DevHamid/wayne-openwrt/actions/runs/48012941333)
+passed helper tests but stopped before the native gate: the new Docker
+`iptables-mod-extra` dependency needed the existing vendor-kernel APK adaptation.
+That package is now in the adapter list, preserving its userspace extensions;
+the next CI build/publication retry is pending. Failed runs published no 25 assets.
 25 remains an unflashed, hardware-unqualified TESTBUILD, not production.
 
 ## Charge limit and Android media (8 December 2026)
