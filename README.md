@@ -161,7 +161,12 @@ battery-isolating USB bypass. `wayne.charge` and the Status overview charge form
 provide an opt-in 50–100% ceiling with hysteresis (default disabled, recommended
 80%, resume at 75%). The controller uses a separate Qualcomm restricted-FCC vote;
 it never suspends USB input or disables thermal/JEITA protection. Enable at 100%
-and release were verified through real ubus + independent sysfs readback.
+and release were verified through real ubus + independent sysfs readback. If the
+restriction current is drifted by another client (or a crashed sample) while the
+vote is held, release now restores our own journaled baseline and unwinds the
+vote instead of refusing forever — a stuck-`restrict_chg=1`-while-disabled wedge
+that the 30 s loop could never clear. The recovery is surfaced in the UI and in
+`wayne.charge status` as `recover`.
 
 Existing userdata `media/0` is now available **read-only at `/mnt/sdcard`**,
 without journal replay. LuCI's native mount inventory sees it. Contrary to old

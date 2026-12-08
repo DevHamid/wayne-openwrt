@@ -60,7 +60,8 @@ return baseclass.extend({
 		if (!this.dirty && d.ok) { this.enabled.checked = d.enabled; this.limit.value = d.limit; }
 		this.state.textContent = !d.ok ? _('Controller unavailable: ') + (d.detail || _('No response')) : !d.supported ? _('Audited Qualcomm charge-control nodes are unavailable; no writes are offered.') :
 			(d.enabled ? _('Enabled') + ': ' + d.limit + '% / ' + _('resume at') + ' ' + (d.limit - d.hysteresis) + '%' : _('Disabled')) + ' · ' +
-			(d.inhibited ? _('Charge current inhibited (FCC 0 µA)') : _('No owned inhibition active')) + ' · ' + _('Battery') + ': ' + (d.capacity == null ? _('Unavailable') : d.capacity + '%');
+			(d.inhibited ? _('Charge current inhibited (FCC 0 µA)') : _('No owned inhibition active')) + ' · ' + _('Battery') + ': ' + (d.capacity == null ? _('Unavailable') : d.capacity + '%') +
+		(d.recover ? ' · ' + d.recover : '');
 		return first ? this.root : null;
 	}
 });
