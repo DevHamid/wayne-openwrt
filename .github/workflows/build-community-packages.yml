@@ -84,9 +84,11 @@ jobs:
           ./scripts/feeds install -a
           echo "src-git kenzok8 $KENZOK8" >> feeds.conf
           ./scripts/feeds update kenzok8
-          ./scripts/feeds install -p kenzok8 luci-app-guest-wifi luci-app-store luci-app-advanced luci-lib-taskd taskd script-utils
-          git clone --depth 1 "$TAILSCALE_APP"   package/luci-app-tailscale-community
-          git clone --depth 1 "$DISKMANAGER_APP" package/luci-app-mini-diskmanager
+          ./scripts/feeds install -p kenzok8 luci-app-guest-wifi luci-app-store luci-app-advanced luci-lib-taskd luci-lib-xterm taskd
+          git clone --depth 1 "$TAILSCALE_APP" "$RUNNER_TEMP/tailscale-app"
+          git clone --depth 1 "$DISKMANAGER_APP" "$RUNNER_TEMP/diskmanager-app"
+          cp -a "$RUNNER_TEMP/tailscale-app/luci-app-tailscale-community" package/
+          cp -a "$RUNNER_TEMP/diskmanager-app/luci-app-mini-diskmanager" package/
 
       - name: Select packages
         working-directory: ${{ env.SDKDIR }}
@@ -143,7 +145,7 @@ jobs:
           WANT='luci-app-guest-wifi luci-app-store luci-app-advanced
                 luci-app-tailscale-community luci-app-mini-diskmanager
                 tailscale block-mount parted fdisk lsblk
-                luci-lib-taskd taskd script-utils'
+                luci-lib-taskd luci-lib-xterm taskd script-utils'
           find bin/packages bin/targets -name '*.ipk' -print0 \
             | xargs -0 -I{} bash -c 'f="{}"; b=$(basename "$f" .ipk); p=${b%%_*};
                  case " '"$WANT"' " in *" $p "*) cp -n "$f" "$OUT"/ ;; esac' || true
