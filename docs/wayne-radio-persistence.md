@@ -1,5 +1,22 @@
 # Wayne radio policy persistence
 
+## Latest acceptance: FAIL (8 December 2026)
+
+The combined band/mode case is **not reboot-qualified**. With verified live
+bands `eutran-1|eutran-3`, mode `3g|4g;4g`, and `reapply_boot=1`, exactly one
+controlled reboot preserved UCI but lost both live selections. The native
+pre-connect hook ran and failed closed because initial registration reported
+GSM: `Boot re-apply skipped: saved mode excludes current access technology or access is unknown`.
+At uptime 130 seconds the modem was connected/home on LTE B1, using its full
+default band mask and `allowed: 2g, 3g, 4g; preferred: 4g`. No automatic second
+attempt occurs when LTE becomes ready after the skipped pre-connect hook.
+
+Original live bands/mode were verified restored, the test policy cleared, and
+`reapply_boot=0` / `allow_changes=0` read back. No second reboot, manual hook
+retry, safety-guard bypass, or connected-bearer RF write was attempted.
+The earlier band-only pass below is historical, not proof of this case.
+[Exact before/after, changed boot IDs, saved policy and native logs](evidence/wayne-radio-persistence-20261208-fail.txt).
+
 ## Scope and root cause
 
 The original `wayne-radio.uc` band/mode setter applied one ModemManager request

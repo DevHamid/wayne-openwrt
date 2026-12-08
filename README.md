@@ -212,10 +212,10 @@ Detailed point-in-time records: [LTE r24 startup/recovery contract](docs/lte-r24
 
 ### Radio setting persistence across reboot
 
-The modem forgets band-mask and network-mode locks on a power cycle, so a setting
-applied from the Wayne Radio page would otherwise vanish at the next boot. The
-applied value is now written to UCI (`wayne-radio.policy`) **only after** the
-modem reads it back verified; a value the modem refused is never stored.
+A controlled reboot on 8 December lost the selected live band mask and network
+mode, although their saved UCI values survived. Modem NV persistence is not
+assumed. The applied value is written to UCI (`wayne-radio.policy`) **only after**
+the modem reads it back verified; a value the modem refused is never stored.
 
 Restoring it is opt-in and guarded (`wayne-radio.main.reapply_boot`, default `0`):
 
@@ -309,7 +309,7 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 
-### Radio policy persistence (implementation; reboot acceptance pending)
+### Radio policy persistence (combined band/mode reboot test failed)
 
 Applied band masks and allowed/preferred network modes now save readback-verified
 intent to UCI. **Enable boot re-apply** opts into a guarded restore after native
@@ -318,8 +318,15 @@ boots. Unsupported values, a mask excluding the serving band, or a mode excludin
 the active access technology are skipped. Failed registration attempts the prior
 policy once and disables future restore. Exact EARFCN/PCI locking remains
 unqualified/disabled, not a setting silently claimed to persist. Native ucode
-compilation/parser checks passed on the phone; a coordinated single-reboot RF
-and registration test is still required. [Contract, recovery and evidence](docs/wayne-radio-persistence.md).
+compilation/parser checks passed on the phone. **The combined band/mode reboot
+test failed on 8 December:** verified bands `eutran-1|eutran-3` and mode
+`3g|4g;4g` were saved, but the boot hook rejected the initially reported GSM RAT.
+At uptime 130 seconds the modem was connected on LTE B1 with its full default
+band mask and `2g|3g|4g;4g`, not the saved choices. Exactly one reboot was used;
+the original mask/mode were verified, the test policy cleared, and boot re-apply
+and radio writes disabled. The earlier band-only pass does not qualify this
+case. [Exact before/after and hook logs](docs/evidence/wayne-radio-persistence-20261208-fail.txt);
+[contract and recovery](docs/wayne-radio-persistence.md).
 
 ### Wireless login-loop fix (8 December 2026)
 

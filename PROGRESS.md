@@ -123,7 +123,21 @@ counts that climb while data flows. An IPv6 address row was added; it shows `--`
 when the carrier hands out no IPv6, as it did during this test. The LTE signal
 numbers (RSRP/RSRQ/RSSI/SNR) were already live and are unchanged.
 
-## Radio choices across reboot — verified on device (7 December 2026)
+## Radio choices across reboot — combined band/mode test FAILED (8 December 2026)
+
+One controlled reboot lost **both** distinct live choices: bands
+`eutran-1|eutran-3` and mode `3g|4g;4g`. Both remained saved in UCI, but the
+pre-connect hook ran while registration initially reported GSM and skipped with
+"saved mode excludes current access technology or access is unknown". At uptime
+130 seconds the phone was connected/home on LTE B1, with the full default band
+mask and `2g|3g|4g;4g`. This is a failed restore, not a missing hook or a pass.
+The original mask and mode were verified afterward; the saved test policy was
+cleared and boot re-apply/radio writes returned to off. No second reboot or
+late RF write was attempted. The card remains blocked pending a safe boot-timing
+fix and a newly authorized reboot test.
+[Exact observations and native hook logs](docs/evidence/wayne-radio-persistence-20261208-fail.txt).
+
+### Earlier band-only result (7 December 2026; does not qualify combined persistence)
 
 The old Radio page never saved selected bands or network-mode preference. Native
 network startup also reset modes before connecting. The backend now commits
