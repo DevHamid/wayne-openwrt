@@ -88,7 +88,8 @@ a paired device. The live power control was exercised on and off and left off.
 This is not a measured battery-life claim. The dashboard also distinguishes its
 on/off buttons from saved band and network-mode choices, which have a separate
 optional restore-at-startup setting. Exact cell locking remains unsupported.
-The new image and another controlled reboot still need verification.
+The new image still needs qualification. The separately installed radio
+persistence helpers passed their single-reboot test below.
 
 ## SIM switching — WORKING and on-device verified
 
@@ -141,9 +142,24 @@ counts that climb while data flows. An IPv6 address row was added; it shows `--`
 when the carrier hands out no IPv6, as it did during this test. The LTE signal
 numbers (RSRP/RSRQ/RSSI/SNR) were already live and are unchanged.
 
-## Radio choices across reboot — combined band/mode test FAILED (8 December 2026)
+## Radio choices across reboot — combined band/mode restore VERIFIED (8 December 2026)
 
-One controlled reboot lost **both** distinct live choices: bands
+**Band selection and network-mode preference survived one controlled reboot.**
+A distinct three-band LTE mask and a 2G/4G mode with 4G preferred matched on
+both sides of the reboot. The startup restore reported success after checking
+registration; mobile data connected on LTE and the Wi-Fi access point came up
+without intervention. This verifies the updated helpers installed on the
+working phone, not a new clean-flash image or every possible startup condition.
+
+The phone was then returned to its recorded everyday full-band settings and
+normal 2G/3G/4G mode with 4G preferred. The saved test policy was cleared,
+automatic restore and radio-write permission were turned off, and LTE plus
+Wi-Fi were checked again. No second reboot, flashing, recovery write or userdata
+operation was performed. [Technical evidence](README.md#radio-setting-persistence-across-reboot).
+
+### Earlier combined test — failed before the startup-timing fix
+
+One earlier controlled reboot lost **both** distinct live choices: bands
 `eutran-1|eutran-3` and mode `3g|4g;4g`. Both remained saved in UCI, but the
 pre-connect hook ran while registration initially reported GSM and skipped with
 "saved mode excludes current access technology or access is unknown". At uptime
@@ -151,8 +167,9 @@ pre-connect hook ran while registration initially reported GSM and skipped with
 mask and `2g|3g|4g;4g`. This is a failed restore, not a missing hook or a pass.
 The original mask and mode were verified afterward; the saved test policy was
 cleared and boot re-apply/radio writes returned to off. No second reboot or
-late RF write was attempted. The card remains blocked pending a safe boot-timing
-fix and a newly authorized reboot test.
+late RF write was attempted in that earlier test. Its startup-timing blocker is
+resolved by the deferred readiness fix and the separately authorized successful
+test above; the failure record is retained rather than relabeled as a pass.
 [Exact observations and native hook logs](docs/evidence/wayne-radio-persistence-20261208-fail.txt).
 
 ### Earlier band-only result (7 December 2026; does not qualify combined persistence)
@@ -199,10 +216,10 @@ fake the rest:
   control (see the SIM switching section above). Each disabled control says why, on
   the page.
 
-**Not exercised on the live modem:** an actual band or mode *change*. The full
-control path (arm → validated request → read-back) was confirmed working, and
-the connected-bearer safety guard fired correctly, but no change that could drop
-service was sent. A change was only applied using the currently-active value.
+**Now exercised on the live modem:** distinct band and mode changes, verified
+readback, one controlled reboot with both choices restored, and return to the
+everyday defaults. The connected-bearer safety guard remains: live changes need
+the data connection taken down first. See the combined persistence result above.
 
 ### Should Modem and Radio be one page? (recommendation)
 

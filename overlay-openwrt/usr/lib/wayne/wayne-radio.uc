@@ -122,6 +122,14 @@ function policy_matches(g, policy) {
 	return (!policy.bands || same_bands(policy.bands, g['current-bands']))
 		&& (!policy.mode || (mode && mode.value == policy.mode));
 };
+function defer_boot(outcome, detail) {
+	// No RF request has been sent. The caller may poll again after registration
+	// settles; this is never permission to replay a timed-out setter.
+	outcome.retryable = true;
+	outcome.detail = 'Boot re-apply deferred: ' + detail;
+	publish('boot-apply.json', outcome);
+	return outcome;
+};
 function boot_apply() {
 	let policy = boot_policy();
 	if (!policy) return { ok: true, applied: false, action: 'boot_apply',
@@ -131,10 +139,8 @@ function boot_apply() {
 	try { info = overview(); }
 	catch (e) { outcome.detail = '' + e; return outcome; }
 	let path = info['dbus-path'], g = info.generic;
-	if (!registered(info)) {
-		outcome.detail = 'Skipped: baseline modem has not registered';
-		publish('boot-apply.json', outcome); return outcome;
-	}
+	if (!registered(info))
+		return defer_boot(outcome, 'baseline modem has not registered');
 	if (policy_matches(g, policy)) {
 		outcome.ok = true; outcome.verified = true;
 		outcome.detail = 'Saved policy already active; modem registered; no setter needed';
@@ -148,12 +154,13 @@ function boot_apply() {
 	let requests = [], rollback = [];
 	try {
 		if (policy.mode) {
+			// Validate the stored value before treating readiness as retryable.
+			push(requests, plan_change(g, 'modes', policy.mode));
 			let wanted = parse_mode('allowed: ' + replace(split(policy.mode, ';')[0], /\|/g, ', ') + '; preferred: ' + split(policy.mode, ';')[1]);
 			let access = g['access-technologies'] || [], rat = index(access, 'lte') >= 0 ? '4g'
 				: index(access, 'umts') >= 0 ? '3g' : index(access, 'gsm') >= 0 ? '2g' : null;
 			if (!wanted || !rat || index(split(wanted.allowed, '|'), rat) < 0)
-				die('saved mode excludes current access technology or access is unknown');
-			push(requests, plan_change(g, 'modes', policy.mode));
+				return defer_boot(outcome, 'waiting for access technology consistent with saved mode');
 			let previous = parse_mode(g['current-modes'] || '');
 			if (!previous) die('cannot capture previous mode for recovery');
 			push(rollback, plan_change(g, 'modes', previous.value));

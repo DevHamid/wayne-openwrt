@@ -1,5 +1,5 @@
 #!/bin/sh
-# Restore per native pre-connect; one fallback attempt when auto-connect is off.
+# Wait through early registration; retry only a no-write deferred result.
 # No modem reset, restart, bearer disconnect or reboot.
 umask 022
 mkdir -p /var/run/wayne-radio || exit 1
@@ -12,7 +12,8 @@ if [ "$1" != preconnect ]; then
 fi
 # Readiness polls only; the existing DPM/UIM/MM bring-up remains the owner.
 i=0
-while [ "$i" -lt 60 ]; do
+while [ "$i" -lt 90 ]; do
+	[ "$(uci -q get wayne-radio.main.reapply_boot)" = 1 ] || exit 0
 	status="$(/usr/bin/mmcli --timeout=5 -m any -K 2>/dev/null)"
 	if printf '%s\n' "$status" | grep -Eq '^modem.generic.state[[:space:]]+:[[:space:]]+(registered|connected)$'; then
 		# Same lock as the collector and live control endpoint. BusyBox flock has
@@ -20,18 +21,25 @@ while [ "$i" -lt 60 ]; do
 		k=0
 		while [ "$k" -lt 15 ]; do
 			if exec 9>/var/run/wayne-radio/lock && flock -n 9; then
-				/usr/bin/ucode /usr/lib/wayne/wayne-radio.uc boot_apply
+				outcome="$(/usr/bin/ucode /usr/lib/wayne/wayne-radio.uc boot_apply)"
 				flock -u 9
-				exit 0
+				printf '%s\n' "$outcome"
+				# Release the shared lock before deferring. Failed/uncertain RF
+				# setters and active-bearer skips never request another attempt.
+				[ "$(printf '%s\n' "$outcome" | jsonfilter -e '@.retryable')" = true ] || exit 0
+				logger -t wayne-radio 'Waiting for saved-policy radio readiness; no RF write attempted'
+				break
 			fi
 			sleep 2
 			k=$((k + 1))
 		done
-		logger -t wayne-radio 'Radio lock busy; saved policy not applied this boot'
-		exit 0
+		if [ "$k" -ge 15 ]; then
+			logger -t wayne-radio 'Radio lock busy; saved policy not applied this boot'
+			exit 0
+		fi
 	fi
 	sleep 2
 	i=$((i + 1))
 done
-logger -t wayne-radio 'No registered modem within readiness window; saved policy not applied'
+logger -t wayne-radio 'Saved-policy readiness window expired; no further boot attempt; native connection continues'
 exit 0

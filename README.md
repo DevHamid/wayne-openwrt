@@ -26,8 +26,9 @@ and `pm660l_bob_pin1` change from `0 disabled` to `1 enabled` and back to
 `0 disabled` during the ubus round trip. This verifies removal of these power
 votes; battery-current savings have not been measured.
 
-CI-built full-image deployment and a new controlled reboot proof are still pending;
-source and live-overlay observations above do not certify the new OTA image.
+The radio persistence check on the current installed helpers is recorded below;
+CI-built full-image deployment and that image's controlled reboot proof remain
+pending. Source and live-overlay observations do not certify a new OTA image.
 
 ## Home/status pocket-modem dashboard
 
@@ -212,10 +213,38 @@ Detailed point-in-time records: [LTE r24 startup/recovery contract](docs/lte-r24
 
 ### Radio setting persistence across reboot
 
-A controlled reboot on 8 December lost the selected live band mask and network
-mode, although their saved UCI values survived. Modem NV persistence is not
-assumed. The applied value is written to UCI (`wayne-radio.policy`) **only after**
-the modem reads it back verified; a value the modem refused is never stored.
+**Verified on the live 24.10.4 phone on 8 December 2026 with exactly one
+controlled reboot:** the distinct mask `eutran-1|eutran-3|eutran-8` and mode
+`allowed: 2g, 4g; preferred: 4g` matched before and after reboot. Boot ID changed
+from `996716e9-949c-45b2-aa90-88adc09b8699` to
+`b04459ea-53d1-4f9b-8a15-f3200ee1fc45`. At the post-boot observation the modem
+was `connected`, registered `home` on LTE; WWAN had its native address/default
+route and hostapd reported `ENABLED`, SSID `ImmortalWrt`, channel 36 / 5180 MHz.
+The fresh boot outcome reported `ok=true`, `applied=true`, `verified=true`,
+`Saved policy restored and registration verified`.
+
+The earlier combined test failed because its hook ran during initial GSM
+registration and exited before LTE. The installed fix now defers a validated
+policy whose access technology is not ready, releases the shared lock between
+readiness polls, and retries only an explicit no-write `retryable` result.
+Failed/uncertain RF setters and active-bearer skips are terminal; the readiness
+loop is bounded (90 iterations, with two-second sleeps plus command time).
+This successful boot proves combined restore with the deferred implementation;
+it does not prove that this boot traversed the GSM-defer branch.
+
+After the test, the exact recorded everyday full-band mask and
+`allowed: 2g, 3g, 4g; preferred: 4g` were restored, saved policy cleared, and
+`reapply_boot=0` / `allow_changes=0` read back. LTE reconnected and Wi-Fi remained
+`ENABLED` on the same post-test boot. No flash, recovery write, modem restart,
+userdata operation or second reboot was performed. See the
+[sanitized command evidence](docs/evidence/wayne-radio-single-reboot-20261208.json)
+and [earlier failed test](docs/evidence/wayne-radio-persistence-20261208-fail.txt).
+This qualifies the installed helpers, not a subsequently built clean-flash image
+or modem NV persistence. Offline verification passed: `node scripts/test-wayne-radio.cjs`
+reported **19 passed**; `python3 scripts/test-2410.py` ran **37 tests, one skipped**
+with `OK`; shell syntax and `git diff --check` passed. The applied value is written to UCI
+(`wayne-radio.policy`) **only after** verified modem readback; refused values
+are never stored.
 
 Restoring it is opt-in and guarded (`wayne-radio.main.reapply_boot`, default `0`):
 
@@ -230,10 +259,10 @@ Restoring it is opt-in and guarded (`wayne-radio.main.reapply_boot`, default `0`
   boot latch.
 - If verified registration is lost, it restores the previous policy once, leaves
   boot re-apply disabled, and logs the outcome. No reset, MM restart, bearer
-  disconnect, retry loop or reboot is ever attempted.
-- Exact EARFCN/PCI lock and SIM switching remain unsupported and are therefore
-  not persisted: there is no qualified setter, so there is nothing safe to
-  restore. See the in-page capability reasons on the Radio page.
+  disconnect, RF-setter retry loop or reboot is ever attempted. Readiness-only
+  deferral does not consume the interruption latch or send an RF write.
+- Exact EARFCN/PCI lock remains unqualified and is not persisted. SIM switching
+  is a separate verified dashboard capability, not a saved band/mode policy.
 
 ### LTE boot reliability: open, not fixed
 

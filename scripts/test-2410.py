@@ -672,6 +672,66 @@ if [ "$USE_PROCD" = 1 ]; then start() { start_service; }; fi
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, 'command /usr/lib/wayne/wayne-radio-boot\nstdout 1\nstderr 1\n' if enabled == '1' else '')
 
+    def test_radio_boot_helper_retries_only_deferred_preconnect_results(self):
+        import os
+        import textwrap
+        helper = BASE / 'overlay-openwrt/usr/lib/wayne/wayne-radio-boot'
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bindir = root / 'bin'
+            bindir.mkdir()
+            scripts = {
+                'uci': 'echo 1\n',
+                'mmcli': 'echo "modem.generic.state : registered"\n',
+                'ucode': '''
+                    n=$(cat "$TEST_ROOT/count" 2>/dev/null || echo 0)
+                    n=$((n + 1)); echo "$n" > "$TEST_ROOT/count"
+                    if [ "$n" -lt 3 ]; then echo '{"retryable":true}';
+                    else echo '{"ok":true,"applied":true}'; fi
+                ''',
+                'jsonfilter': '''
+                    case "$*" in *retryable*)
+                        grep -q '"retryable":true' && echo true;;
+                    esac
+                ''',
+                'sleep': '''
+                    flock -n "$TEST_ROOT/state/lock" true || exit 9
+                    echo released >> "$TEST_ROOT/sleeps"
+                ''',
+                'logger': 'exit 0\n',
+            }
+            for name, source in scripts.items():
+                script = bindir / name
+                script.write_text('#!/bin/sh\n' + textwrap.dedent(source))
+                script.chmod(0o755)
+            source = helper.read_text().replace('/var/run/wayne-radio', str(root / 'state'))
+            source = source.replace('/usr/bin/mmcli', str(bindir / 'mmcli'))
+            source = source.replace('/usr/bin/ucode', str(bindir / 'ucode'))
+            script = root / 'helper'
+            script.write_text(source)
+            result = subprocess.run(['sh', str(script), 'preconnect'],
+                env=dict(os.environ, PATH=str(bindir) + ':' + os.environ['PATH'], TEST_ROOT=str(root)),
+                capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / 'count').read_text().strip(), '3')
+            self.assertEqual((root / 'sleeps').read_text().splitlines(), ['released', 'released'])
+            # A failed or uncertain setter is terminal: it must never be replayed.
+            (root / 'count').unlink()
+            (bindir / 'ucode').write_text('#!/bin/sh\necho called >> "$TEST_ROOT/count"\necho \'{"ok":false,"may_have_changed":true}\'\n')
+            result = subprocess.run(['sh', str(script), 'preconnect'],
+                env=dict(os.environ, PATH=str(bindir) + ':' + os.environ['PATH'], TEST_ROOT=str(root)),
+                capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / 'count').read_text().splitlines(), ['called'])
+            # A RAT which never settles cannot block the native connect forever.
+            (root / 'count').unlink()
+            (bindir / 'ucode').write_text('#!/bin/sh\necho called >> "$TEST_ROOT/count"\necho \'{"retryable":true}\'\n')
+            result = subprocess.run(['sh', str(script), 'preconnect'],
+                env=dict(os.environ, PATH=str(bindir) + ':' + os.environ['PATH'], TEST_ROOT=str(root)),
+                capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len((root / 'count').read_text().splitlines()), 90)
+
     def test_radio_boot_helper_uses_busybox_compatible_flock(self):
         """BusyBox flock has no -w; the restore must not die on a usage error."""
         import re

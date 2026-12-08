@@ -1,15 +1,38 @@
 # Wayne radio policy persistence
 
-## Latest acceptance: FAIL (8 December 2026)
+## Latest acceptance: PASS (8 December 2026)
 
-The combined band/mode case is **not reboot-qualified**. With verified live
+Exactly one newly authorized controlled reboot verified the installed deferred
+restore implementation with **both** distinct settings: bands
+`eutran-1|eutran-3|eutran-8` and
+`allowed: 2g, 4g; preferred: 4g`. Live MM readback matched before and after;
+the boot ID changed, native WWAN connected on home LTE, and the Wi-Fi AP was
+`ENABLED`. The boot outcome was `ok=true`, `applied=true`, `verified=true`:
+`Saved policy restored and registration verified`.
+
+The helper now retries only explicit no-RF-write readiness deferrals, releasing
+its shared lock between polls. It does not retry failed/uncertain setters or
+active-bearer skips. The bound is 90 iterations with two-second sleeps plus
+command time, not a strict 120-second wall-clock deadline. The GSM-defer branch
+is covered by offline tests; the successful live boot did not log that branch.
+
+Everyday full-band/default-mode settings were restored and verified connected
+on LTE afterward; saved policy was cleared, automatic restore and live radio
+writes were disarmed. No second reboot, flash, recovery or userdata write was
+performed. [Sanitized before/after, policy, boot outcome and cleanup evidence](evidence/wayne-radio-single-reboot-20261208.json).
+This is installed-helper qualification, not clean-flash or modem NV proof.
+
+## Earlier acceptance: FAIL before the deferred readiness fix (8 December 2026)
+
+The earlier combined band/mode case was **not reboot-qualified**. With verified live
 bands `eutran-1|eutran-3`, mode `3g|4g;4g`, and `reapply_boot=1`, exactly one
 controlled reboot preserved UCI but lost both live selections. The native
 pre-connect hook ran and failed closed because initial registration reported
 GSM: `Boot re-apply skipped: saved mode excludes current access technology or access is unknown`.
 At uptime 130 seconds the modem was connected/home on LTE B1, using its full
-default band mask and `allowed: 2g, 3g, 4g; preferred: 4g`. No automatic second
-attempt occurs when LTE becomes ready after the skipped pre-connect hook.
+default band mask and `allowed: 2g, 3g, 4g; preferred: 4g`. The earlier helper
+did not make a second attempt when LTE became ready after the skipped
+pre-connect hook.
 
 Original live bands/mode were verified restored, the test policy cleared, and
 `reapply_boot=0` / `allow_changes=0` read back. No second reboot, manual hook

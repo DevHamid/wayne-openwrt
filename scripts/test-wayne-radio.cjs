@@ -122,7 +122,8 @@ function backend(args, options = {}) {
   let commits = 0;
   if (options.state) generic.state = options.state;
   if (options.absent) generic.plugin = 'generic';
-  generic['access-technologies'] = ['lte'];
+  Object.assign(generic, options.generic || {});
+  generic['access-technologies'] = options.access || ['lte'];
   info['3gpp'] = {'registration-state': 'home'};
   const cursor = {
     get: (a, b, k) => store[b + '.' + k] ?? null,
@@ -143,7 +144,9 @@ function backend(args, options = {}) {
         if (!options.mismatch) generic['current-bands'] = ['eutran-1'];
         if (options.writeFailure) rc = 1;
       } else if (command.includes('--set-allowed-modes=') || command.includes('--set-preferred-mode=')) {
-        if (command.includes('--set-allowed-modes=2g|3g|4g')) generic['current-modes'] = 'allowed: 2g, 3g, 4g; preferred: 4g';
+        const allowed = command.match(/--set-allowed-modes=([234]g(?:\|[234]g)*)/);
+        const preferred = command.match(/--set-preferred-mode=(none|[234]g)/);
+        if (allowed && preferred) generic['current-modes'] = `allowed: ${allowed[1].split('|').join(', ')}; preferred: ${preferred[1]}`;
         if (options.writeFailure) rc = 1;
       } else if (command.includes('--signal-get')) text = JSON.stringify({modem:{signal:{lte:{rsrp:'-104'}}}});
       else if (command.includes('--get-cell-info')) text = JSON.stringify({modem:{generic:{'cell-info':['cell type: lte, serving: yes, ci: 459D721, physical ci: 2C, earfcn: 500']}}});
@@ -210,6 +213,26 @@ test('a verified band or mode change is stored for boot re-apply; an unverified 
   assert.equal(cleared.result.ok, true);
   assert.equal(cleared.store['policy.bands'], undefined);
   assert.equal(cleared.store['policy.mode'], undefined);
+});
+
+test('early GSM or unknown access defers the combined policy without RF writes or consuming the latch', () => {
+  for (const access of [['gsm'], []]) {
+    const b = backend(['boot_apply'], {access,
+      generic: {'supported-modes': ['allowed: 3g, 4g; preferred: 4g']},
+      store: {'main.reapply_boot':'1', 'policy.bands':'eutran-1', 'policy.mode':'3g|4g;4g'}});
+    assert.equal(b.result.retryable, true);
+    assert.equal(b.result.applied, false);
+    assert.ok(!b.calls.some(x => x.includes('--set-')));
+    assert.equal(b.store['main.reapply_boot'], '1');
+    assert.equal(b.commits, 0);
+  }
+  const lte = backend(['boot_apply'], {access:['lte'],
+    generic: {'supported-modes': ['allowed: 3g, 4g; preferred: 4g', 'allowed: 2g, 3g, 4g; preferred: 4g']},
+    store: {'main.reapply_boot':'1', 'policy.bands':'eutran-1', 'policy.mode':'3g|4g;4g'}});
+  assert.equal(lte.result.ok, true);
+  assert.equal(lte.result.verified, true);
+  assert.equal(lte.calls.filter(x => x.includes('--set-current-bands=')).length, 1);
+  assert.equal(lte.calls.filter(x => x.includes('--set-allowed-modes=3g|4g')).length, 1);
 });
 
 test('boot refuses a supported mask excluding the registered serving band', () => {
