@@ -204,6 +204,7 @@ jobs:
           node scripts/test-wayne-radio.cjs
           node scripts/test-wayne-wireless.cjs
           python3 scripts/test-luci-wireless.py -v
+          python3 scripts/test-luci-apps.py -v
           python3 scripts/test-dashboard.py -v
           python3 scripts/test-power-storage.py -v
           node scripts/test-charge-ui.cjs
