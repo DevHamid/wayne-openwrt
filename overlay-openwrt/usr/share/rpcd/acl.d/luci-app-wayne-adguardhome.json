@@ -1,0 +1,6 @@
+{
+  "luci-app-wayne-adguardhome": {
+    "description": "Read AdGuard Home package configuration (service remains opt-in)",
+    "read": { "uci": [ "adguardhome" ] }
+  }
+}

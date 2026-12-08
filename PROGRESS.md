@@ -235,7 +235,7 @@ is not a light measurement. No new ROM build/clean flash is claimed.
 
 Added the requested LuCI apps to the ImmortalWrt 24.10 image and assessed VPNHide.
 
-**Shipped (7 of 8).** `adguardhome` and `luci-app-dockerman` come from the official
+**Assembly selection (7 of 8; not proof of device installation).** `adguardhome` and `luci-app-dockerman` come from the official
 24.10 feeds. `luci-app-guest-wifi`, `luci-app-store`, `luci-app-advanced` (kenzok8),
 `luci-app-tailscale-community` (Tokisaki-Galaxy) and `luci-app-mini-diskmanager`
 (4IceG) are not in any official feed, so a new
@@ -286,6 +286,31 @@ and Wayne pages remain. `vendorUP.zip` is still separate and optional.
 Build/publication is being verified; do not interpret this source change as a
 successful 25 image or an on-phone test. 24.10.4 remains the production choice.
 See [the dual-build technical and flashing guide](README.md#dual-build-line-24104-production--25121-testbuild).
+
+## 8 December 2026 — LuCI Wireless login loop and missing apps
+
+- Reproduced Wireless Edit in the browser. `iwinfo.txpowerlist(radio0)` restarts
+  rpcd; subsequent authenticated RPCs return JSON-RPC -32002 and LuCI displays
+  Session expired. A session access check had already granted wireless write.
+  Direct radio0/wlan0/phy0 calls each reproduced the restart; freqlist and
+  countrylist completed. This is session loss caused by an unsafe native query,
+  not an ACL denial fixed by granting root more permission.
+- Deployed the overlay ICNSS-only guard into the native Wireless page. Edit now
+  renders the real SSID/security/channel form, preserves RF settings, and makes
+  only TX-power read-only. Browser session/write-access check passes. The native
+  library fault remains un-symbolized; the unsafe optional UI query is avoided.
+- The phone was running base image commit 4969544590b49f2996c19cb4e4a4d00e95e2a47c
+  and had none of the requested seven packages, menu files, or ACL files. The
+  claim that installed apps were merely hidden was disproved for this device.
+- The first real community CI attempt failed before producing any package: SDK
+  feeds were not initialized. Source inspection also found nested standalone
+  package roots, missing iStore dependency collection, an unexported OUT path,
+  no per-package artifact gate, and a missing slash in the local-feed URL.
+  Fixes are in the workflow/assembler; 24.10 now resolves a successful community
+  artifact or fails instead of silently shipping without it. AdGuard Home is a
+  daemon-only package upstream, so a narrow overlay landing page explains its
+  own UI and opt-in DNS setup. iStore gets a Services alias to its real legacy
+  controller; other overrides retain their existing package ACL groups.
 
 ## Where things stand
 

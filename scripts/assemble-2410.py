@@ -59,7 +59,7 @@ if COMMUNITY_FEED:
     # Local directory feed (file:// URL). Inserted FIRST so the community apps
     # shadow any same-named package in a later feed (dict.setdefault wins on
     # first insertion in the install_* index merge).
-    PKG_REPOS = {'community': 'file://' + str(Path(COMMUNITY_FEED).resolve()),
+    PKG_REPOS = {'community': Path(COMMUNITY_FEED).resolve().as_uri().rstrip('/') + '/',
                  **PKG_REPOS}
 
 # The armsr/armv8 target publishes NO kmod packages, and this image refuses
@@ -1016,6 +1016,14 @@ def main():
     packages += install_utils(root)
     install_wayne_radio(repo, root)
     install_wayne_dashboard(repo, root)
+    copy(repo, root, 'overlay-openwrt/www/luci-static/resources/tools/wayne-wireless.js',
+         'www/luci-static/resources/tools/wayne-wireless.js', executable=False)
+    subprocess.run([sys.executable, str(repo / 'scripts/patch-luci-wireless.py'),
+                    str(root)], check=True)
+    for path in ('usr/share/luci/menu.d/zz-wayne-community.json',
+                 'usr/share/rpcd/acl.d/luci-app-wayne-adguardhome.json',
+                 'www/luci-static/resources/view/wayne-modem/adguardhome.js'):
+        copy(repo, root, 'overlay-openwrt/' + path, path, executable=False)
     for svc in ('wpad',):
         link = root / f'etc/rc.d/S19{svc}'
         if not link.exists() and not link.is_symlink():

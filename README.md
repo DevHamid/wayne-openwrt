@@ -301,11 +301,33 @@ unqualified/disabled, not a setting silently claimed to persist. Native ucode
 compilation/parser checks passed on the phone; a coordinated single-reboot RF
 and registration test is still required. [Contract, recovery and evidence](docs/wayne-radio-persistence.md).
 
+### Wireless login-loop fix (8 December 2026)
+
+The loop was **not a missing Wireless ACL**. Browser capture showed the editor
+calling `iwinfo.txpowerlist` for `radio0`; this terminates `rpcd`, whose respawn
+loses all in-memory login sessions. The next RPC returns JSON-RPC `-32002`
+Access denied and LuCI asks to log in again. Direct calls reproduced the PID
+change for `radio0`, `phy0`, and `wlan0`; frequency/country queries were controls
+that completed without a restart. The exact underlying native-library fault
+inside TX-power enumeration has not been symbolized.
+
+The overlay `tools/wayne-wireless.js` guards only the known ICNSS UCI path. The
+assembler patches the installed native Wireless view to bypass that unsafe
+optional query, preserve the configured power, and mark its selector read-only.
+It does not broaden ACLs, fabricate power choices, change RF defaults, or
+replace netifd. **Live browser verified:** Wireless Overview and Edit render;
+SSID is editable, TX-power is read-only, the session stays valid, and a fresh
+wireless-write permission RPC returns HTTP 200 / access=true. No RF change was
+applied during this UI verification.
+
 ### Requested app packages (added 2026-12-07)
 
-Eight apps were requested for the ImmortalWrt 24.10 image. Seven ship; one is a
-documented blocker. They are installed by `scripts/assemble-2410.py` into the
-opkg database (not a bare tar overwrite), so each is a real, listable package.
+Eight apps were requested for the ImmortalWrt 24.10 image. Seven are selected by
+the assembler; one is a documented blocker. **Selection is not installation:**
+the 8 December live audit found none of these seven on the phone, whose base
+image records commit `4969544590b49f2996c19cb4e4a4d00e95e2a47c`. The five source-only
+apps require a successful community SDK artifact. See the verification section
+below; package installation and navigation are checked independently.
 
 | Package | Source | Status |
 |---|---|---|
@@ -326,8 +348,9 @@ against the **ImmortalWrt 24.10 SDK** (armsr/armv8) so the resulting `.ipk` matc
 the rootfs ABI and package format exactly, and uploads a
 `community-packages-2410` artifact. `build-2410-split-rom.yml` takes a
 `community_run` input; when set it downloads that artifact and points
-`assemble-2410.py` at it via `WAYNE_COMMUNITY_FEED` as a local feed. Leaving
-`community_run` empty builds the historical image with no community apps.
+`assemble-2410.py` at it via `WAYNE_COMMUNITY_FEED` as a local feed. On the 24.10
+line, an empty input now resolves a successful community run or fails closed
+instead of silently omitting the apps. The isolated 25 test line is unchanged.
 
 **Docker host note.** `luci-app-dockerman` pulls `dockerd`, which hard-depends on
 `kmod-veth`, `kmod-ipt-nat`, `kmod-ipt-nat6`, `kmod-ipt-physdev`, `kmod-nf-ipvs`,
