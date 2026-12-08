@@ -142,13 +142,21 @@ jobs:
           # block-mount, parted, fdisk, lsblk) that the rootfs can't get from
           # the official release feeds. Everything else resolves from the
           # official 24.10.4 feeds at assemble time.
-          WANT='luci-app-guest-wifi luci-app-store luci-app-advanced
-                luci-app-tailscale-community luci-app-mini-diskmanager
-                tailscale block-mount parted fdisk lsblk
-                luci-lib-taskd luci-lib-xterm taskd script-utils'
-          find bin/packages bin/targets -name '*.ipk' -print0 \
-            | xargs -0 -I{} bash -c 'f="{}"; b=$(basename "$f" .ipk); p=${b%%_*};
-                 case " '"$WANT"' " in *" $p "*) cp -n "$f" "$OUT"/ ;; esac'
+          # Keep this as an array. A space-delimited matcher silently misses
+          # package names at line boundaries (notably luci-app-advanced).
+          WANT=(
+            luci-app-guest-wifi luci-app-store luci-app-advanced
+            luci-app-tailscale-community luci-app-mini-diskmanager
+            tailscale block-mount parted fdisk lsblk
+            luci-lib-taskd luci-lib-xterm taskd script-utils
+          )
+          while IFS= read -r -d '' f; do
+            b=$(basename "$f" .ipk); p=${b%%_*}; wanted=false
+            for want in "${WANT[@]}"; do
+              if [[ "$p" == "$want" ]]; then wanted=true; break; fi
+            done
+            if [[ "$wanted" == true ]]; then cp --no-clobber "$f" "$OUT"/; fi
+          done < <(find bin/packages bin/targets -name '*.ipk' -print0)
           echo "=== collected ==="; ls -lh "$OUT"
           for p in luci-app-guest-wifi luci-app-store luci-app-advanced luci-app-tailscale-community luci-app-mini-diskmanager luci-lib-taskd luci-lib-xterm taskd; do
             compgen -G "$OUT/${p}_*.ipk" >/dev/null || { echo "::error::missing package $p"; exit 1; }

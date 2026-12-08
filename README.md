@@ -340,7 +340,20 @@ SSID is editable, TX-power is read-only, the session stays valid, and a fresh
 wireless-write permission RPC returns HTTP 200 / access=true. No RF change was
 applied during this UI verification.
 
-### Requested app packages (added 2026-12-07)
+### Community package collector fix (8 December 2026)
+
+The kenzok8 `luci-app-advanced` source is a normal LuCI package, not an
+unbuildable meta-package. Its checked-out Makefile declares `PKG_NAME:=luci-app-advanced`,
+installs the advanced settings/file-manager payload, and the SDK build produced
+`luci-app-advanced_1.20-r1_all.ipk`. The failed community run dropped that file
+only during collection: its multiline space-delimited allowlist did not match
+names at line boundaries, including `luci-app-advanced`.
+
+`.github/workflows/build-community-packages.yml` now collects exact package names
+from a Bash array while preserving NUL-safe file traversal. The required package
+gates remain unchanged, so a missing app still fails the job rather than being
+silently omitted. The next dispatch is the verification gate for this fix.
+
 
 Eight apps were requested for the ImmortalWrt 24.10 image. Seven are selected by
 the assembler; one is a documented blocker. **Selection is not installation:**

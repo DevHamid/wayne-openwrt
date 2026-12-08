@@ -258,7 +258,15 @@ Optical confirmation of the front light is still unavailable; sysfs readback
 is not a light measurement. No new ROM build/clean flash is claimed.
 [Inventory, mappings, test values and limits](docs/evidence/wayne-front-back-flashlight.md).
 
-## Requested app packages + VPNHide assessment — 7 December 2026
+## Community package collector fix — 8 December 2026
+
+The upstream advanced-settings source is buildable and produces its intended
+LuCI package. The earlier SDK run created the package, but the collection script
+missed it because a multiline allowlist was matched as though every name had a
+space on both sides. The workflow now matches exact package names from an array,
+so all requested community packages are either collected or the build fails
+closed. The next Actions run will verify the corrected artifact.
+
 
 Added the requested LuCI apps to the ImmortalWrt 24.10 image and assessed VPNHide.
 
