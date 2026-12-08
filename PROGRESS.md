@@ -31,9 +31,22 @@ checksum-pinned upstream 25 shell/jshn/UCI/odhcpd binaries pass (no local ROM
 build). CI retry [48012941333](https://github.com/DevHamid/wayne-openwrt/actions/runs/48012941333)
 passed helper tests but stopped before the native gate: the new Docker
 `iptables-mod-extra` dependency needed the existing vendor-kernel APK adaptation.
-That package is now in the adapter list, preserving its userspace extensions;
-the next CI build/publication retry is pending. Failed runs published no 25 assets.
+That package is now in the adapter list, preserving its userspace extensions.
+
+**25.12.1 is now CI-green and published:**
+[run 48013796572](https://github.com/DevHamid/wayne-openwrt/actions/runs/48013796572)
+at `26aaa5207b6d310140a7cc2bc968786e8e84138d` passed the real native first-boot
+fixture, boot packing, recovery ZIP checks and publication. All ROM assembly
+ran in Actions, reusing the pinned kernel and successful 25 SDK managed-MM build.
+The [testbuild-25.12.1-20261208-6 prerelease](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-25.12.1-20261208-6)
+contains the [flashable ROM ZIP](https://github.com/DevHamid/wayne-openwrt/releases/download/testbuild-25.12.1-20261208-6/wayne-openwrt-rom.zip)
+and [custom sysupgrade bundle](https://github.com/DevHamid/wayne-openwrt/releases/download/testbuild-25.12.1-20261208-6/wayne-sysupgrade.bin),
+plus boot/rootfs/MANIFEST and separate optional vendor firmware. Public downloads
+matched their published SHA256 digests; archive/container integrity, matching
+payloads, APK provenance and shipped odhcpd/jshn were verified. Hashes and
+technical details are in [README.md](README.md#dual-build-line-24104-production--25121-testbuild).
 25 remains an unflashed, hardware-unqualified TESTBUILD, not production.
+Do not give WAYNEUP1 to native OpenWrt `sysupgrade` or LuCI upload.
 
 ## Charge limit and Android media (8 December 2026)
 

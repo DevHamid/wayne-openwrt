@@ -553,10 +553,27 @@ passed helper tests but stopped earlier in APK dependency resolution: main's
 Docker extension change retained `iptables-mod-extra` without adding it to the
 25 adapter list. It is now adapted like the other vendor-kernel packages: keep
 the userspace extension and remove only its unavailable `kmod-ipt-extra` dependency.
-The next CI assembly/publication retry is pending.
-The failed run produced no 25 recovery ZIP or sysupgrade artifact and did not
-publish `testbuild-25.12.1-20261208-4`.
-No 25 hardware qualification is claimed; `vendorUP.zip` remains separate and optional.
+**CI is now green:** [48013796572](https://github.com/DevHamid/wayne-openwrt/actions/runs/48013796572),
+commit `26aaa5207b6d310140a7cc2bc968786e8e84138d`, passed the structural router
+checks, the real first-boot preservation fixture, legacy iptables execution,
+boot-image packing, recovery ZIP validation and release publication. It reused
+kernel run `47922560756` / `af0766e672178c6c867908f9965b2d9f6b898edb`
+and the 25 SDK managed-MM artifact from `47979341866`; no local ROM build ran.
+
+Published prerelease: [testbuild-25.12.1-20261208-6](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-25.12.1-20261208-6).
+
+- [Flashable recovery ROM ZIP](https://github.com/DevHamid/wayne-openwrt/releases/download/testbuild-25.12.1-20261208-6/wayne-openwrt-rom.zip)
+  — SHA256 `a3a4df6ceff1935aa0e0109c93609ad5e87ee0cc8ca04c97b856a191d5a09238`.
+- [Custom WAYNEUP1 sysupgrade bundle](https://github.com/DevHamid/wayne-openwrt/releases/download/testbuild-25.12.1-20261208-6/wayne-sysupgrade.bin)
+  — SHA256 `99cbcc860c750bbefc02be3514a51edf1495f5701cd7ecb331701d9d77b9e6ed`.
+
+Both canonical public downloads were fetched without authentication and matched
+GitHub's asset digests; the ZIP also matches the CI packaging hash. ZIP CRC,
+Android boot header, WAYNEUP1 lengths/checksums/EOF, matching boot/rootfs payloads,
+25 APK provenance, managed-MM version, odhcpd/jshn files and addrtype extension
+presence were verified from the published bytes. Boot/rootfs/MANIFEST are also
+release assets. No 25 hardware qualification or flash is claimed;
+`vendorUP.zip` remains separate and optional.
 
 **Flashing either line:** back up boot, SYSTEM/userdata and configuration and
 preserve a recovery route first. Install the chosen line's full
