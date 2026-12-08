@@ -4,7 +4,14 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
-## LTE boot race — guarded ROM fix, device qualification pending
+## LTE boot race — CI-green guarded ROM fix, device qualification pending
+
+**GitHub Actions passed first attempt:**
+[run 48038248296](https://github.com/DevHamid/wayne-openwrt/actions/runs/48038248296)
+assembled fix `772414c` into the 24.10.4 rootfs, packed/checked the boot image and
+ROM ZIP, and uploaded `wayne-openwrt-2410-rom`. The existing verified kernel was
+reused; no local image build ran. This is an Actions artifact, not a published
+Release or an installation.
 
 The ROM now waits for stable DMS/NAS/UIM/WDA service responses and a bound,
 UP IPA parent **before each ModemManager launch**, and stops repeatedly injecting

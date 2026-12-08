@@ -6,6 +6,14 @@ This is the maintained engineering reference for bringing up ImmortalWrt on the 
 
 ## LTE boot readiness gate (8 December 2026)
 
+**CI assembly passed on the first attempt:**
+[split-ROM run 48038248296](https://github.com/DevHamid/wayne-openwrt/actions/runs/48038248296)
+built fix commit `772414c50ca30c838d4cbe510be79b556398e0f4`, reusing kernel run
+`44445539855` (`7b24eac854ce3d8d48ab76cc3b8ac0316ad27643`). Rootfs assembly,
+boot packing, flashable ZIP checks and upload all passed. Actions artifact
+`wayne-openwrt-2410-rom` is available under that run; no Release was published
+and no image was installed. The artifact is CI evidence, not device qualification.
+
 The ROM now gates **every supervised ModemManager launch**, including respawns,
 not only the S98 DPM one-shot. Before any modem object exists, the worker requires
 three consecutive successful DMS/NAS/UIM/WDA reads and a stable, driver-bound,
