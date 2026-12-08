@@ -1,0 +1,26 @@
+# Wayne dashboard modernization — 8 December 2026
+
+## Implemented surface
+
+The existing Status → Overview now uses responsive, theme-token-based cards for battery, LTE signal and Wi-Fi, followed by CPU, memory and storage, live mobile/Wi-Fi/signal/storage histories, then the existing confirmed quick actions. The battery charge is a real physical-supply reading with charging status, temperature, and green/amber/red levels (>35%, 16–35%, <=15%). Histories use local SVG and actual readings/counters only; no CDN, chart dependency, seeded samples or synthetic deltas. Only 60 points in a five-minute device-uptime window are retained. Counter resets and long sample gaps break throughput series; unknown counters remain unavailable.
+
+A read-only `wayne.dashboard.metrics` method reads `/proc/cpuinfo`, `/proc/stat`, `/proc/meminfo`, `/proc/net/dev`, `/sys/devices/system/cpu`, thermal zones and `df /`. `wayne.dashboard.signal` reuses the existing LTE signal collector. Both are separately granted in the dashboard ACL; the modem page's ACL grants only the read-only shared signal method, and the radio page receives the existing confirmed dashboard control method specifically for SIM switching. No generic exec, arbitrary sysfs write, or UCI access was added.
+
+System Overview now displays **MI 6X / wayne**, **Qualcomm Snapdragon 660**, observed online/total cores, cluster role/topology and measured sysfs maxima; temperature is the hottest live CPU/CPUSS sensor. Cluster labels derive from discovered physical cluster maximum frequencies (the top-frequency cluster is performance) rather than an advertised/spec maximum. On this installed phone at observation time, sysfs reported 4 cores at 1843.2 MHz max and 4 at 2208.0 MHz max. Those differ from the requested approximate 1747 MHz and are displayed as observed; no fake spec value is substituted.
+
+The modem status helper at the deployed path matched the current repository helper SHA-256 before changes. Direct `mmcli -m any -b 2 --output-json` confirmed MM 1.22 fields: interface under `bearer.status`, IP config under `ipv4-config`, counters/duration under `stats`. The page retains those schema mappings, normalizes `--`/empty values, combines signal from the established dashboard NAS+serving-cell collector, and marks IPv6 as **Not assigned (IPv4-only PDN)** from UCI. On the live run the page showed `rmnet_data0`, `10.128.68.150/30`, gateway `10.128.68.149`, DNS `192.168.145.30`, MTU 1500, sent 7.3 KiB, duration 00:06:30, and real LTE RSRP/RSRQ/RSSI/SNR. MM returned RX as `--`; it remains unavailable, not zero.
+
+The Radio page's section helper now flattens child arrays, restoring attached band/mode selects, persistence controls, and action buttons. A rendered-DOM fixture detects detached controls and `[object HTMLElement]` regressions. QMI `--nas-get-lte-cphy-ca-info` adds current/secondary-cell info as read-only; exact EARFCN/PCI remains disabled. The SIM action calls `wayne.dashboard control` with its SIM-specific confirmation, is freshness/write/capability-gated, refreshes the radio cache after verified provisioning changes, and has no arbitrary target-slot selector.
+
+## Observed verification
+
+- On-device native ucode fixture: **46 checks passed**, including actual topology inference, CPU tick math, CPU-only thermal selection, memory/disk units, telemetry-source allowlisting and missing-data behavior.
+- Local Node tests: **18 radio tests passed**, including an attached-element rendered tree, no stringified elements and stale-state switch rejection; dashboard chart/counter regression tests passed.
+- Local packaging tests: **4 passed, 1 skipped** because the host has no native ucode (the fixture was executed on the phone).
+- Live browser: dashboard was captured after deploy with CPU/RAM/storage, cards and graphs present; a prior DOM pass found all four graph SVGs, no dashboard horizontal overflow at 1440px, and no dashboard JavaScript errors. The live Radio page rendered attached band/mode selects, both apply buttons, the CA readout and SIM action; no `[object ...]` text remained. Radio controls were disabled when policy required it.
+- Live reversible SIM UI trial: slot 1 → slot 2 → slot 1 through the Radio page. Each response reported provisioning readback, the page displayed the refreshed slot and modem returned connected. The original slot 1 was restored.
+- The actual `wayne.dashboard status`, `metrics`, `signal`, modem JSON and radio cache were read back on the phone. No full ROM/OTA was built or flashed; changes were copied to the running overlay for live testing.
+
+## Limits
+
+A later browser run kept Status Overview at “Loading view…” while new sibling-installed status modules were present, despite status/metrics endpoint timings under 0.12 s over the direct device shell. The earlier dashboard capture and rendered DOM checks succeeded, but the final 1440/768/375 sweep could not be completed consistently. The screenshot-analysis endpoint rejected requests with HTTP 403; therefore no image-model visual verdict is claimed. LuCI's existing shadcn startup `String.format` error and the device's no-root-password warning remain separate pre-existing/security observations. The device's absent root password should be set before relying on network-exposed LuCI.

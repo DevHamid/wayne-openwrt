@@ -23,7 +23,11 @@ function writefile(path, data) { files[path] = data; return length(data); };
 function unlink(path) { delete files[path]; return true; };
 function stat(path) { return { mode: 0755 }; };
 function glob(path) {
-	return path == '/sys/class/power_supply/*' ? ['/sys/class/power_supply/battery'] : ['/sys/class/rfkill/rfkill0'];
+	if (path == '/sys/class/power_supply/*') return ['/sys/class/power_supply/battery'];
+	if (path == '/sys/class/rfkill/rfkill*') return ['/sys/class/rfkill/rfkill0'];
+	if (path == '/sys/devices/system/cpu/cpu[0-9]*') return ['/sys/devices/system/cpu/cpu0', '/sys/devices/system/cpu/cpu1'];
+	if (path == '/sys/class/thermal/thermal_zone*') return ['/sys/class/thermal/thermal_zone0', '/sys/class/thermal/thermal_zone1'];
+	return [];
 };
 function cursor() { return {}; };
 function connect(path, timeout) {
@@ -46,6 +50,7 @@ function popen(cmd, mode) {
 	if (index(cmd, '--output-json') >= 0) {
 		output = absent ? '{}' : sprintf('%J', { modem: { generic: { plugin: 'qcom-soc', state: state, 'primary-port': 'qrtr0' }, '3gpp': { 'operator-name': 'Fixture operator' } } });
 	} else if (index(cmd, '--nas-get-signal-info') >= 0) output = "GSM:\n\tRSSI: '-80 dBm'\nLTE:\n\tRSSI: '-72 dBm'\n\tRSRP: '-104 dBm'\n\tRSRQ: '-12 dB'\n\tSNR: '8.5 dB'\n";
+	else if (index(cmd, "'/bin/df'") >= 0) output = 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/root 10000 2000 7500 20% /\n';
 	else if (index(cmd, '--disable') >= 0) state = 'disabled';
 	else if (index(cmd, '--enable') >= 0) state = 'registered';
 	else if (index(cmd, 'wayne-modem-ctl.sh') >= 0) {

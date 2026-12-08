@@ -4,6 +4,9 @@
 'require ui';
 'require dom';
 'require poll';
+'require rpc';
+var dashboardControl = rpc.declare({ object: 'wayne.dashboard', method: 'control', params: ['action', 'enabled', 'confirmation'], expect: {} });
+var dashboardCanWrite = rpc.declare({ object: 'session', method: 'access', params: ['scope', 'object', 'function'], expect: { access: false } });
 
 var STATUS = '/usr/lib/wayne/wayne-radio-status';
 var CONTROL = '/usr/lib/wayne/wayne-radio-ctl';
@@ -18,7 +21,7 @@ function row(label, value) {
 	]);
 }
 function table(rows) { return E('table', { 'class': 'table' }, rows); }
-function section(title, content) { return E('div', { 'class': 'cbi-section' }, [E('h3', {}, title), content]); }
+function section(title, content) { return E('div', { 'class': 'cbi-section' }, [E('h3', {}, title)].concat(content)); }
 function bandsLabel(list) { return (list || []).join(', ') || '--'; }
 function withUnit(value, unit) { return shown(value) === '--' ? '--' : shown(value) + ' ' + unit; }
 
@@ -29,7 +32,12 @@ return view.extend({
 			return JSON.parse(r.stdout);
 		});
 	},
-	load: function() { return this.fetchStatus(); },
+	load: function() {
+		return Promise.all([this.fetchStatus(), dashboardCanWrite('ubus', 'wayne.dashboard', 'control').catch(function() { return { access: false }; })]).then(function(result) {
+			result[0].dashboard_write_allowed = result[1] && result[1].access === true;
+			return result[0];
+		});
+	},
 	isFresh: function(data) { return data.cache_stale === false && data.age_seconds != null && data.age_seconds >= 0 && data.age_seconds < 180; },
 	readout: function(d) {
 		if (!d.present) return E('div', { 'class': 'alert-message warning' },
@@ -51,7 +59,8 @@ return view.extend({
 			row(_('Signal quality (MM cached)'), withUnit(sq.value, '%') + (sq.recent === 'yes' ? ' (recent)' : ' (stale)')),
 			row(_('LTE RSRP / RSRQ'), withUnit(lte.rsrp, 'dBm') + ' / ' + withUnit(lte.rsrq, 'dB')),
 			row(_('LTE RSSI / SNR'), withUnit(lte.rssi, 'dBm') + ' / ' + withUnit(lte.snr, 'dB')),
-			row(_('Primary GW provisioning slot (not proof of data switching)'), shown(sim.primary_gw_slot))
+			row(_('Data SIM provisioning slot'), shown(sim.primary_gw_slot)),
+			row(_('Carrier aggregation (read-only)'), E('pre', {style: 'white-space:pre-wrap;overflow-wrap:anywhere'}, (d.ca || {}).detail || _('CA status unavailable')))
 		];
 		for (var i = 0; i < slots.length; i++) {
 			var s = slots[i];
@@ -70,6 +79,15 @@ return view.extend({
 		output.push(section(_('Serving and neighboring LTE measurements'), table(neighbors)));
 		if (d.last_change) output.push(E('p', {}, _('Last setting request: ') + shown(d.last_change.detail)));
 		return E('div', {}, output);
+	},
+	switchSim: function() {
+		var self = this;
+		if (!this.simButton || this.simButton.disabled || !window.confirm(_('Switch to the other SIM? Mobile data disconnects and reconnects; the modem may change network.'))) return Promise.resolve();
+		this.busy = true; this.simSwitchPending = true; this.updateButtons();
+		return dashboardControl('sim', false, 'confirm-sim-switch').then(function(result) {
+			ui.addNotification(null, E('p', {}, result.detail || _('No result')), result.ok ? 'info' : 'error');
+			return self.refresh();
+		}).catch(function(error) { ui.addNotification(null, E('p', {}, String(error)), 'error'); }).then(function() { self.busy = false; self.simSwitchPending = false; self.updateButtons(); });
 	},
 	runAction: function(action, value) {
 		var self = this;
@@ -108,6 +126,7 @@ return view.extend({
 			this.armButton.disabled = !permitted;
 			this.armButton.textContent = d.write_enabled ? _('Disarm radio writes') : _('Arm radio writes');
 		}
+		if (this.simButton) this.simButton.disabled = !permitted || !caps.sim_switch || d.dashboard_write_allowed !== true;
 		if (this.bandButton) this.bandButton.disabled = !safe || !caps.bands;
 		if (this.modeButton) this.modeButton.disabled = !safe || !caps.modes;
 		if (this.persistButton) {
@@ -149,9 +168,7 @@ return view.extend({
 			var mode = (d.modes || []).filter(function(m) { return m.label === old.modes; })[0];
 			if (mode) self.modeSelect.value = mode.value;
 		}}, _('Select previous policy (then apply each control)'));
-		var simOptions = ((d.sim || {}).slots || []).map(function(s) {
-			return E('option', {value: s.slot, selected: s.slot === (d.sim || {}).primary_gw_slot ? '' : null}, _('SIM slot') + ' ' + s.slot);
-		});
+		this.simButton = E('button', { 'class': 'cbi-button cbi-button-action', click: function() { return self.switchSim(); } }, _('Switch to other SIM'));
 		this.persistButton = E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() {
 			return self.runAction(self.data.reapply_boot ? 'persist_off' : 'persist_on', '');
 		}}, self.data.reapply_boot ? _('Disable boot re-apply') : _('Enable boot re-apply'));
@@ -159,19 +176,19 @@ return view.extend({
 			return self.runAction('clear', '');
 		}}, _('Clear saved policy'));
 		return E('div', {}, [
-			E('p', { 'class': 'alert-message warning' }, _('Write tests have NOT been performed on this modem. Changes are disarmed by default. Disconnect the data bearer explicitly before applying.')),
+			E('p', { 'class': 'alert-message warning' }, _('Band and mode changes are disarmed by default. Disconnect the data bearer explicitly before applying. SIM switching has its own confirmation and reconnects mobile data.')),
 			this.armButton,
 			section(_('Persistence across reboot'), [
 				E('p', {}, this.savedPolicyText(d)),
 				E('p', {}, _('Applied band/mode choices are saved to UCI. Enable boot re-apply to restore modem-volatile choices after registration. Restore is skipped if it excludes the serving band/access technology, cannot be validated, or a data bearer is already active. If registration is lost, the previous policy is restored once and boot re-apply is disabled. No modem reset or reboot is attempted.')),
 				this.persistButton, ' ', this.clearButton,
-				d.boot_apply && d.boot_apply.ts ? E('p', {}, _('Last boot re-apply: ') + shown(d.boot_apply.detail)) : null
+				d.boot_apply && d.boot_apply.ts ? E('p', {}, _('Last boot re-apply: ') + shown(d.boot_apply.detail)) : ''
 			]),
 			section(_('Band / frequency-range selection'), [ this.bandSelect, E('p', {}, [all, ' ', restore]), this.bandButton,
 				E('p', {}, _('A single LTE band restricts the frequency range; it does not lock an EARFCN, tower or PCI. Preserve non-LTE bands if you want fallback.')) ]),
 			section(_('Network-mode lock / preference'), [ this.modeSelect, ' ', this.modeButton,
 				E('p', {}, (d.capabilities || {}).lte_only ? _('LTE-only is advertised.') : _('LTE-only is not advertised by this modem. Only the exact supported mode/preference combinations are offered.')) ]),
-			section(_('Dual-SIM selection'), [ E('select', { disabled: '', 'aria-label': _('SIM selection unavailable') }, simOptions), E('p', {}, d.sim_switch_reason || _('SIM switching is not qualified.')) ]),
+			section(_('Dual-SIM selection'), [ E('p', {}, _('Current data SIM: ') + shown((d.sim || {}).primary_gw_slot)), this.simButton, E('p', {}, (d.capabilities || {}).sim_switch ? _('Switches to the alternate usable USIM. No arbitrary target slot is selected.') : d.sim_switch_reason || _('Two usable USIMs are required.')) ]),
 			section(_('Exact frequency / cell lock'), [E('input', { disabled: '', placeholder: 'EARFCN / PCI', 'aria-label': _('Exact channel lock unavailable') }), E('p', {}, d.channel_lock_reason || _('Exact channel locking is not qualified.')) ])
 		]);
 	},
@@ -180,11 +197,12 @@ return view.extend({
 		return this.fetchStatus().then(function(data) {
 			var before = JSON.stringify([self.data.supported_bands, self.data.modes, self.data.sim, self.data.previous, self.data.saved_policy, self.data.reapply_boot, self.data.boot_apply]);
 			var after = JSON.stringify([data.supported_bands, data.modes, data.sim, data.previous, data.saved_policy, data.reapply_boot, data.boot_apply]);
+			data.dashboard_write_allowed = self.data.dashboard_write_allowed === true;
 			self.data = data; dom.content(self.statusNode, self.readout(data));
-			if (!self.busy && before !== after) dom.content(self.controlNode, self.controls(data));
+			if (before !== after && (!self.busy || self.simSwitchPending)) dom.content(self.controlNode, self.controls(data));
 			self.updateButtons();
 		}, function(error) {
-			self.data.ts = 0; self.updateButtons();
+			self.data.cache_stale = true; self.updateButtons();
 			dom.content(self.statusNode, E('p', { 'class': 'alert-message warning' }, _('Status unavailable: ') + String(error)));
 		});
 	},

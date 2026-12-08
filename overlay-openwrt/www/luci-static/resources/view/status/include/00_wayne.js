@@ -3,6 +3,7 @@
 'require rpc';
 'require ui';
 
+var getMetrics = rpc.declare({ object: 'wayne.dashboard', method: 'metrics', expect: {} });
 var getStatus = rpc.declare({ object: 'wayne.dashboard', method: 'status', expect: {} });
 var control = rpc.declare({ object: 'wayne.dashboard', method: 'control', params: ['action', 'enabled', 'confirmation'], expect: {} });
 var canControl = rpc.declare({ object: 'session', method: 'access', params: ['scope', 'object', 'function'], expect: { access: false } });
@@ -16,18 +17,85 @@ function tile(title, content) {
 	return E('section', { 'class': 'wayne-tile', 'aria-label': title }, [E('h4', {}, title)].concat(content));
 }
 
+function bytes(value) {
+	if (value == null || !isFinite(value)) return _('Unavailable');
+	var units = ['B', 'KiB', 'MiB', 'GiB'], i = 0;
+	while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
+	return value.toFixed(i ? 1 : 0) + ' ' + units[i];
+}
+function percent(used, total) { return used == null || !total ? null : Math.max(0, Math.min(100, 100 * used / total)); }
+function usage(now, before) {
+	if (!now || !before || now.total <= before.total || now.idle < before.idle) return null;
+	return Math.max(0, Math.min(100, 100 * (1 - (now.idle - before.idle) / (now.total - before.total))));
+}
+function rate(current, previous, dt) {
+	return current == null || previous == null || dt <= 0 || dt > 30 || current < previous ? null : (current - previous) * 8 / dt / 1000000;
+}
+function svgNode(name, attrs) {
+	var n = document.createElementNS('http://www.w3.org/2000/svg', name);
+	Object.keys(attrs || {}).forEach(function(k) { n.setAttribute(k, attrs[k]); });
+	return n;
+}
+function chart(title, dual, min, max) {
+	var svg = svgNode('svg', { viewBox: '0 0 300 80', preserveAspectRatio: 'none', role: 'img', 'aria-label': title });
+	var label = svgNode('title'); label.textContent = title; svg.appendChild(label);
+	[16, 64].forEach(function(y) { svg.appendChild(svgNode('line', { x1: 0, x2: 300, y1: y, y2: y, 'class': 'wayne-chart-grid' })); });
+	var area = svgNode('path', { 'class': 'wayne-chart-area' }), lines = [];
+	svg.appendChild(area);
+	for (var i = 0; i < (dual ? 2 : 1); i++) { var line = svgNode('path', { 'class': 'wayne-chart-line wayne-series-' + i }); lines.push(line); svg.appendChild(line); }
+	var empty = E('span', { 'class': 'wayne-chart-empty' }, _('Collecting live samples…'));
+	var caption = E('div', { 'class': 'wayne-chart-caption' }, [E('span', {}, _('Last 5 min')), E('span', {}, dual ? _('RX solid · TX dashed · Mbps') : title)]);
+	return { node: E('figure', { 'class': 'wayne-chart', 'aria-label': title }, [E('div', { 'class': 'wayne-chart-plot' }, [svg, empty]), caption]), svg: svg, label: label, area: area, lines: lines, empty: empty, caption: caption, samples: [], min: min, max: max, dual: dual };
+}
+function plot(c, time, values) {
+	if (c.samples.length && time <= c.samples[c.samples.length - 1].t) return;
+	c.samples.push({ t: time, values: values });
+	c.samples = c.samples.filter(function(s) { return s.t >= time - 300; }).slice(-60);
+	var valid = c.samples.reduce(function(a, s) { return a.concat(s.values.filter(function(v) { return v != null && isFinite(v); })); }, []);
+	var low = c.min == null ? 0 : c.min, high = c.max == null ? Math.max(0.1, Math.max.apply(null, valid) * 1.15) : c.max;
+	var count = 0;
+	c.lines.forEach(function(line, series) {
+		var path = '', area = '', open = false, firstX = 0, lastX = 0, previousTime = null;
+		function closeArea() { if (open && series === 0) area += ' L' + lastX + ',78 L' + firstX + ',78 Z '; }
+		c.samples.forEach(function(s) {
+			var v = s.values[series];
+			if (v == null || !isFinite(v) || (previousTime != null && s.t - previousTime > 30)) { closeArea(); open = false; }
+			previousTime = s.t;
+			if (v == null || !isFinite(v)) return;
+			var x = (300 - (time - s.t)).toFixed(2), y = (78 - 74 * Math.max(0, Math.min(1, (v - low) / (high - low)))).toFixed(2);
+			path += (open ? ' L' : ' M') + x + ',' + y;
+			if (series === 0) { area += (open ? ' L' : ' M') + x + ',' + y; if (!open) firstX = x; lastX = x; }
+			open = true; count++;
+		});
+		closeArea(); line.setAttribute('d', path); if (series === 0) c.area.setAttribute('d', area);
+	});
+	c.empty.hidden = c.samples.filter(function(s) { return s.values.some(function(v) { return v != null && isFinite(v); }); }).length >= 2;
+	c.empty.textContent = valid.length ? _('Collecting live samples…') : _('No reading · waiting for device');
+	c.svg.setAttribute('data-samples', c.samples.length);
+	c.label.textContent = c.svg.getAttribute('aria-label') + ': ' + (valid.length ? values.map(function(v) { return v == null ? _('Unavailable') : v.toFixed(2); }).join(' / ') : _('Unavailable'));
+}
+function resource(title) {
+	var value = E('strong', { 'class': 'wayne-value' }, _('Reading…')), detail = E('p', { 'class': 'wayne-detail' });
+	var meter = E('progress', { max: 100, value: 0, 'aria-label': title, hidden: true });
+	return { node: tile(title, [value, detail, meter]), value: value, detail: detail, meter: meter };
+}
+function setResource(r, value, detail, p) {
+	r.value.textContent = value; r.detail.textContent = detail; r.meter.hidden = p == null;
+	if (p != null) { r.meter.value = p; r.meter.setAttribute('aria-valuetext', p.toFixed(1) + '%'); }
+}
+
 return baseclass.extend({
 	title: _('Pocket modem'),
 	load: function() {
 		var self = this;
 		if (!this.permission) this.permission = canControl('ubus', 'wayne.dashboard', 'control').catch(function() { return false; });
 		// The home page owns polling. Do not create another timer or overlap reads.
-		if (this.lastRead && Date.now() - this.lastRead < 10000 && this.data) return Promise.resolve(this.data);
-		return Promise.all([getStatus(), this.permission]).then(function(result) {
+		var statusRead = this.lastRead && Date.now() - this.lastRead < 10000 && this.data && this.data.ok ? Promise.resolve(this.data) : getStatus();
+		return Promise.all([statusRead, getMetrics(), this.permission]).then(function(result) {
 			if (!result[0].ok) throw new Error(result[0].detail || _('Dashboard endpoint failed'));
-			self.allowed = result[1]; self.lastRead = Date.now();
-			return result[0];
-		}).catch(function(error) { return { ok: false, detail: String(error) }; });
+			self.allowed = result[2]; if (result[0] !== self.data) self.lastRead = Date.now();
+			return { status: result[0], metrics: result[1] && result[1].ok ? result[1] : { ok: false, detail: _('Resource telemetry unavailable') } };
+		}).catch(function(error) { return { status: { ok: false, detail: String(error) }, metrics: { ok: false, detail: String(error) } }; });
 	},
 	makeButton: function(action, label, toggle) {
 		var self = this;
@@ -86,7 +154,7 @@ return baseclass.extend({
 			// Enabled when the modem reports a usable USIM in both slots.
 			sim: !!lte.sim_switch_supported, restart: d.power && d.power.restart, poweroff: d.power && d.power.poweroff
 		};
-		var captions = { sim: lte.sim_slot != null ? _('Data SIM slot ') + lte.sim_slot : _('Switch data SIM'), bluetooth: bt.blocked ? _('Hardware blocked') : bt.enabled ? _('Power on · no pairing') : _('Powered off'), restart: _('Reboot phone'), poweroff: _('Physical button to turn on') };
+		var captions = { sim: lte.sim_slot != null ? _('Data SIM slot ') + lte.sim_slot : _('Switch data SIM'), restart: _('Reboot phone'), poweroff: _('Physical button to turn on') };
 		Object.keys(this.buttons).forEach(L.bind(function(action) {
 			var b = this.buttons[action], state = states[action];
 			b.disabled = !valid || !available[action];
@@ -100,9 +168,10 @@ return baseclass.extend({
 	},
 	build: function() {
 		this.buttons = {};
-		this.batteryValue = E('strong', { 'class': 'wayne-value' }, _('Reading…'));
-		this.batteryState = E('p');
-		this.batteryMeter = E('meter', { 'min': 0, 'max': 100, 'value': 0, 'aria-label': _('Battery charge'), 'hidden': true });
+		this.batteryValue = E('strong', { 'class': 'wayne-value wayne-charge' }, _('Reading…'));
+		this.batteryState = E('p', { 'class': 'wayne-battery-state' });
+		this.batteryMeter = E('div', { 'class': 'wayne-battery-fill' });
+		this.batteryGraphic = E('div', { 'class': 'wayne-battery-body', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': _('Battery charge') }, [this.batteryMeter]);
 		this.batteryDetail = E('p', { 'class': 'wayne-detail' });
 		this.operator = E('strong', { 'class': 'wayne-value wayne-operator' }, _('Reading…'));
 		this.lteState = E('p');
@@ -112,31 +181,83 @@ return baseclass.extend({
 		this.wifiContent = E('div', {}, _('Reading access points…'));
 		this.freshness = E('p', { 'class': 'wayne-detail', 'role': 'status' }, _('Reading phone telemetry…'));
 		this.notice = E('p', { 'class': 'wayne-notice', 'role': 'status', 'aria-live': 'polite' });
+		this.charts = { signal: chart(_('RSRP · −140 to −40 dBm'), false, -140, -40), network: chart(_('Mobile network throughput'), true), wifi: chart(_('Wi-Fi throughput'), true), storage: chart(_('Storage used · 0–100%'), false, 0, 100) };
+		this.networkRate = E('p', { 'class': 'wayne-transfer' }, _('Measuring mobile throughput…'));
+		this.wifiRate = E('p', { 'class': 'wayne-transfer' }, _('Measuring Wi-Fi throughput…'));
+		this.cpu = resource(_('CPU & temperature')); this.ram = resource(_('Memory')); this.disk = resource(_('System storage'));
+		this.cpuCores = E('div', { 'class': 'wayne-cores' }); this.cpu.node.appendChild(this.cpuCores);
+		this.cpuTopology = E('p', { 'class': 'wayne-detail' }); this.cpu.node.appendChild(this.cpuTopology);
+		this.disk.node.appendChild(this.charts.storage.node);
+		this.resourceNotice = E('p', { 'class': 'wayne-detail', role: 'status' });
+		this.identity = E('p', { 'class': 'wayne-identity' });
 		this.root = E('div', { 'class': 'wayne-dashboard' }, [
 			E('link', { 'rel': 'stylesheet', 'href': L.resource('view/wayne-modem/dashboard.css') }),
+			this.identity,
 			E('div', { 'class': 'wayne-tiles' }, [
-				tile(_('Battery'), [this.batteryValue, this.batteryState, this.batteryMeter, this.batteryDetail]),
-				tile(_('LTE signal'), [this.operator, this.lteState, E('dl', { 'class': 'wayne-signal' }, metrics), this.signalSource]),
-				tile(_('Wi-Fi'), [this.wifiContent])
+				tile(_('Battery'), [E('div', { 'class': 'wayne-battery-summary' }, [this.batteryValue, this.batteryState]), this.batteryGraphic, this.batteryDetail]),
+				tile(_('LTE signal'), [this.operator, this.lteState, E('dl', { 'class': 'wayne-signal' }, metrics), this.charts.signal.node, this.signalSource]),
+				tile(_('Wi-Fi'), [this.wifiContent, this.wifiRate, this.charts.wifi.node])
 			]),
+			E('div', { 'class': 'wayne-resources' }, [this.cpu.node, this.ram.node, this.disk.node]),
+			E('section', { 'class': 'wayne-tile wayne-network', 'aria-label': _('Mobile data traffic') }, [E('h4', {}, _('Mobile data traffic')), this.networkRate, this.charts.network.node]), this.resourceNotice,
 			E('section', { 'class': 'wayne-quick', 'aria-label': _('Quick actions') }, [
 				E('h4', {}, _('Quick actions')),
 				E('div', { 'class': 'wayne-actions' }, [
 					this.makeButton('airplane', _('Airplane mode'), true), this.makeButton('data', _('Mobile data'), true),
-					this.makeButton('wifi', _('Wi-Fi'), true), this.makeButton('bluetooth', _('Bluetooth power'), true),
+					this.makeButton('wifi', _('Wi-Fi'), true), this.makeButton('bluetooth', _('Bluetooth'), true),
 					this.makeButton('flashlight', _('Back flashlight'), true),
 					this.makeButton('flashlight_front', _('Front flashlight'), true),
 					this.makeButton('sim', _('Switch SIM'), false), this.makeButton('restart', _('Restart'), false),
 					this.makeButton('poweroff', _('Power off'), false)
 				]),
-				E('p', { 'class': 'wayne-detail' }, _('Switch SIM moves the data subscription to the other card and briefly interrupts mobile data. Bluetooth power is not pairing or tethering; turn it off when unused. Front and back flashlights stay on until turned off. Quick-action power states last until reboot. Saved band/mode policies on Wayne Radio can be restored at boot when boot re-apply is enabled; exact cell lock is not supported.')),
+				E('p', { 'class': 'wayne-detail' }, _('Switch SIM moves the data subscription to the other card: mobile data drops and reconnects on the new SIM. Bluetooth controls radio power, not pairing. Front and back flashlights are separate LEDs. Each stays on until turned off and uses extra power. Radio toggles are temporary until reboot.')),
 				this.notice
 			]), this.freshness
 		]);
 	},
-	render: function(d) {
-		var first = !this.root;
+	updateMetrics: function(m, d) {
+		if (!m || !m.ok) { this.resourceNotice.textContent = _('Resource telemetry failed; displayed values are stale. Retrying automatically.'); return; }
+		this.resourceNotice.textContent = '';
+		var previous = this.previousMetrics;
+		if (!previous || m.boot_id !== previous.boot_id || m.uptime < previous.uptime) {
+			Object.keys(this.charts).forEach(L.bind(function(k) { this.charts[k].samples = []; }, this)); previous = null;
+		}
+		if (previous && m.uptime <= previous.uptime) return;
+		var cpu = m.cpu, mem = m.memory, disk = m.storage, p = previous && previous.cpu;
+		var used = usage(cpu.ticks, p && p.ticks), ramPercent = percent(mem.used_bytes, mem.total_bytes), diskPercent = percent(disk.used_bytes, disk.total_bytes);
+		this.identity.textContent = shown(m.identity.model) + ' · ' + shown(m.identity.soc);
+		setResource(this.cpu, used == null ? _('Measuring…') : used.toFixed(1) + '%', shown(cpu.temperature_c == null ? null : cpu.temperature_c.toFixed(1), ' °C') + ' · ' + cpu.online + '/' + cpu.count + ' ' + _('cores online'), used);
+		this.cpuTopology.textContent = cpu.clusters.map(function(c) { return c.cores + '× ' + c.role.toLowerCase() + (c.max_mhz == null ? '' : ' · ' + Math.round(c.max_mhz) + ' MHz max'); }).join(' / ');
+		this.cpuTopology.title = _('Maximum frequencies from cpuinfo_max_freq; temperature is the hottest CPU/CPUSS sensor.');
+		while (this.cpuCores.firstChild) this.cpuCores.removeChild(this.cpuCores.firstChild);
+		cpu.cores.forEach(L.bind(function(core) {
+			var old = p && p.cores.filter(function(x) { return x.id === core.id; })[0], u = usage(core.ticks, old && old.ticks);
+			var bar = E('progress', { max: 100, value: u || 0, 'aria-label': 'CPU ' + core.id, 'aria-valuetext': core.online ? (u == null ? _('Measuring') : u.toFixed(1) + '%') : _('Offline') });
+			this.cpuCores.appendChild(E('div', { 'class': 'wayne-core', title: core.role + ' · ' + shown(core.current_mhz == null ? null : Math.round(core.current_mhz), ' MHz') }, [E('span', {}, String(core.id)), bar]));
+		}, this));
+		setResource(this.ram, ramPercent == null ? _('Unavailable') : ramPercent.toFixed(1) + '%', bytes(mem.used_bytes) + ' / ' + bytes(mem.total_bytes) + ' · ' + _('used'), ramPercent);
+		setResource(this.disk, diskPercent == null ? _('Unavailable') : diskPercent.toFixed(1) + '%', bytes(disk.used_bytes) + ' / ' + bytes(disk.total_bytes) + ' · ' + bytes(disk.available_bytes) + ' ' + _('free'), diskPercent);
+		plot(this.charts.storage, m.uptime, [diskPercent]);
+		if (d.ok && (!this.lastSignalUptime || d.uptime > this.lastSignalUptime || !previous)) { plot(this.charts.signal, m.uptime, [d.lte && d.lte.signal.rsrp]); this.lastSignalUptime = d.uptime; }
+		['network', 'wifi'].forEach(L.bind(function(kind) {
+			var list = m.interfaces.filter(function(i) { return i.kind === kind; }), before = previous && previous.interfaces;
+			var rx = 0, tx = 0, complete = !!(list.length && before), dt = previous ? m.uptime - previous.uptime : 0;
+			list.forEach(function(i) {
+				var old = before && before.filter(function(x) { return x.name === i.name; })[0];
+				var r = old && rate(i.rx_bytes, old.rx_bytes, dt), t = old && rate(i.tx_bytes, old.tx_bytes, dt);
+				if (r == null || t == null) complete = false; else { rx += r; tx += t; }
+			});
+			var output = kind === 'network' ? this.networkRate : this.wifiRate;
+			output.textContent = !list.length ? _('Interface unavailable') : !complete ? _('Measuring… next sample needed') : 'RX ' + rx.toFixed(2) + ' · TX ' + tx.toFixed(2) + ' Mbps';
+			output.title = list.map(function(i) { return i.name; }).join(', ') + ' · ' + _('RX/TX from the router interface perspective');
+			plot(this.charts[kind], m.uptime, [complete ? rx : null, complete ? tx : null]);
+		}, this));
+		this.previousMetrics = m;
+	},
+	render: function(sample) {
+		var first = !this.root, d = sample && sample.status || sample;
 		if (first) this.build();
+		this.updateMetrics(sample && sample.metrics, d || {});
 		this.data = d;
 		if (!d || !d.ok) {
 			this.freshness.textContent = _('Live telemetry failed. Displayed readings may be stale; retrying automatically. ') + (d && d.detail || '');
@@ -146,10 +267,15 @@ return baseclass.extend({
 		this.root.removeAttribute('data-stale');
 		var battery = d.battery, lte = d.lte, wifi = d.wifi;
 		this.batteryValue.textContent = shown(battery.percent, '%');
-		this.batteryState.textContent = battery.present ? battery.status + (battery.plugged ? ' · ' + _('USB connected') : '') : _('Battery sysfs unavailable');
-		this.batteryMeter.hidden = battery.percent == null;
-		if (battery.percent != null) this.batteryMeter.value = battery.percent;
-		this.batteryDetail.textContent = battery.present ? shown(battery.temperature_c, ' °C') + ' · ' + battery.source : _('No physical Battery power supply was found.');
+		this.batteryState.textContent = battery.present ? (battery.charging ? '↯ ' : '') + battery.status + (battery.plugged ? ' · ' + _('USB connected') : '') : _('Battery sysfs unavailable');
+		var tone = battery.percent == null ? 'unknown' : battery.percent <= 15 ? 'danger' : battery.percent <= 35 ? 'warning' : 'success';
+		this.batteryGraphic.setAttribute('data-tone', tone);
+		this.batteryState.setAttribute('data-tone', tone);
+		this.batteryGraphic.setAttribute('aria-valuetext', battery.percent == null ? _('Unavailable') : battery.percent + '% · ' + battery.status);
+		if (battery.percent != null) this.batteryGraphic.setAttribute('aria-valuenow', battery.percent); else this.batteryGraphic.removeAttribute('aria-valuenow');
+		this.batteryMeter.style.width = (battery.percent == null ? 0 : battery.percent) + '%';
+		this.batteryDetail.textContent = battery.present ? shown(battery.temperature_c, ' °C') + ' · ' + _('Battery temperature') : _('No physical Battery power supply was found.');
+		this.batteryDetail.title = battery.source || '';
 		this.operator.textContent = lte.operator || (lte.present ? _('No operator') : _('Modem unavailable'));
 		this.lteState.textContent = shown(lte.state) + ' · ' + (lte.band ? lte.band.replace('eutran-', _('Band ')) : _('Band unavailable')) + (lte.sim_slot ? ' · SIM ' + lte.sim_slot : '');
 		['RSRP', 'RSRQ', 'RSSI', 'SNR'].forEach(L.bind(function(k) { setField(this.metrics[k], shown(lte.signal[k.toLowerCase()], k === 'RSRP' || k === 'RSSI' ? ' dBm' : ' dB')); }, this));

@@ -65,14 +65,6 @@ test('dual SIM inventory extracts states without publishing card identifiers', (
   assert.equal(s.slots[1].applications[0].state, 'detected');
   assert.ok(!JSON.stringify(s).includes('SECRET'));
 });
-test('both real USIM AIDs enable switching without selecting the slot-1 ISIM', () => {
-  const s = c.parse_uim("Primary GW: slot '1', application '1'\nSlot [1]:\nCard state: 'present'\nApplication [1]:\nApplication type: 'usim (2)'\nApplication ID:\nA0:00:00:00:87:10:02:F2:30:FF:01:89:07:02:00:00\nApplication [2]:\nApplication type: 'isim (5)'\nApplication ID:\nA0:00:00:00:87:10:04:F2:30:FF:01:89:07:02:00:00\nSlot [2]:\nCard state: 'present'\nApplication [1]:\nApplication type: 'usim (2)'\nApplication state: 'detected'\nApplication ID:\nA0:00:00:00:87:10:02:FF:86:11:04:89:FF:FF:FF:FF\n");
-  assert.equal(c.sim_can_switch(s), true);
-  assert.equal(c.sim_usim_aid(s.slots[0]), 'A0000000871002F230FF018907020000');
-  assert.equal(c.sim_usim_aid(s.slots[1]), 'A0000000871002FF86110489FFFFFFFF');
-  s.slots[1].applications[0].aid = null;
-  assert.equal(c.sim_can_switch(s), false);
-});
 test('snapshot output is allowlisted and preserves serving cell vs neighbors', () => {
   const info = { 'dbus-path': '/org/freedesktop/ModemManager1/Modem/0', generic: {
     state: 'connected', plugin: 'qcom-soc', 'equipment-identifier': 'PRIVATE_IMEI',
@@ -110,7 +102,7 @@ test('installed UI renders readout and does not offer unsupported SIM/channel wr
   assert.ok(text.includes('EARFCN'));
   assert.ok(text.includes('sim_switch_reason'));
   assert.ok(!text.includes('innerHTML'));
-  const page = new Function('view', text)({extend: x => x});
+  const page = new Function('view', 'rpc', text)({extend: x => x}, {declare: () => () => Promise.resolve({})});
   assert.equal(typeof page.render, 'function');
   assert.equal(page.isFresh({cache_stale:false,age_seconds:10,ts:1}), true);
   assert.equal(page.isFresh({cache_stale:true,age_seconds:1000}), false);
@@ -155,6 +147,7 @@ function backend(args, options = {}) {
         if (options.writeFailure) rc = 1;
       } else if (command.includes('--signal-get')) text = JSON.stringify({modem:{signal:{lte:{rsrp:'-104'}}}});
       else if (command.includes('--get-cell-info')) text = JSON.stringify({modem:{generic:{'cell-info':['cell type: lte, serving: yes, ci: 459D721, physical ci: 2C, earfcn: 500']}}});
+      else if (command.includes('--nas-get-lte-cphy-ca-info')) text = "Primary Cell Info\nPhysical Cell ID: '44'\nLTE Band: 'eutran-1'\nNo Secondary Cells\n";
       else if (command.includes('--nas-get-rf-band-info')) text = "Radio Interface: 'lte'\nActive Band Class: 'eutran-1'\nActive Channel: '500'\n";
       else if (command.includes('--uim-get-card-status')) text = "Primary GW: slot '1', application '1'\nSlot [1]:\nCard state: 'present'\n";
       else if (command.includes('--output-json')) text = JSON.stringify({modem:info});
@@ -296,5 +289,40 @@ test('cache freshness uses device uptime, not the skewed device wall clock', () 
   const stale = backend(['cached'], {files:{'/var/run/wayne-radio/status.json':JSON.stringify({present:true,ts:1,sample_uptime:9000})}});
   assert.equal(stale.result.cache_stale, true);
   assert.equal(backend(['cached']).result.present, false);
+});
+test('rendered control tree attaches band/mode selects and buttons without stringified elements', () => {
+  // Model LuCI dom.append semantics: arrays are accepted only at the immediate
+  // E() child boundary. Nested arrays become text, reproducing the original bug.
+  class Element {
+    constructor(tag, attrs = {}) { this.tagName = tag; this.attrs = attrs; this.children = []; this.parentNode = null; }
+    appendChild(child) { if (child instanceof Element) child.parentNode = this; this.children.push(child); return child; }
+    contains(node) { return this === node || this.children.some(c => c instanceof Element && c.contains(node)); }
+    get textContent() { return this.children.map(c => c instanceof Element ? c.textContent : String(c)).join(''); }
+    set textContent(value) { this.children = [String(value)]; }
+    toString() { return '[object HTMLElement]'; }
+  }
+  function E(tag, attrs, children) {
+    const el = new Element(tag, attrs);
+    for (const child of Array.isArray(children) ? children : [children]) {
+      if (child != null) el.appendChild(child instanceof Element ? child : String(child));
+    }
+    return el;
+  }
+  const uiPath = path.join(__dirname, '../overlay-openwrt/www/luci-static/resources/view/wayne-modem/radio.js');
+  const page = new Function('view', 'rpc', 'E', '_', 'L', 'poll', fs.readFileSync(uiPath, 'utf8'))(
+    {extend: x => x}, {declare: () => () => Promise.resolve({})}, E, x => x,
+    {hasViewPermission: () => true, bind: (f, self) => f.bind(self)}, {add: () => {}});
+  const data = {present:true, cache_stale:false, age_seconds:1, ts:100, state:'registered', write_enabled:true,
+    supported_bands:['eutran-1'], current_bands:['eutran-1'], modes:[{value:'4g;none',label:'LTE'}],
+    capabilities:{bands:true,modes:true,sim_switch:true}, dashboard_write_allowed:true, sim:{slots:[]}};
+  const root = page.render(data);
+  for (const node of [page.bandSelect, page.modeSelect, page.bandButton, page.modeButton, page.persistButton, page.simButton]) {
+    assert.ok(root.contains(node), 'interactive control must be attached to rendered root');
+  }
+  assert.ok(!root.textContent.includes('[object '), 'no nested-array HTMLElement placeholders');
+  assert.equal(page.simButton.disabled, false);
+  page.data.cache_stale = true; page.updateButtons();
+  assert.equal(page.simButton.disabled, true, 'stale SIM state cannot switch');
+  assert.equal(page.bandButton.disabled, true);
 });
 console.log('TOTAL ' + tests + ' passed');

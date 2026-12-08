@@ -65,12 +65,14 @@ function collect() {
 	let cr = mm(['--get-cell-info', '--output-json'], path);
 	let lines = ((((decoded(cr.text) || {}).modem || {}).generic || {})['cell-info']) || [];
 	if (cr.rc != 0) push(errors, 'ModemManager cell-info query failed');
-	let port = match(g['primary-port'] || '', /^qrtr([0-9]+)$/), rf = '', sim = { slots: [] };
+	let port = match(g['primary-port'] || '', /^qrtr([0-9]+)$/), rf = '', sim = { slots: [] }, ca = { available: false, detail: 'CA status unavailable' };
 	if (port && readfile('/sys/class/modem-boot/modem0/state') == 'online\n') {
 		let device = 'qrtr://' + port[1];
 		let rr = run(['/usr/bin/qmicli', '-d', device, '--nas-get-rf-band-info']);
 		if (rr.rc == 0) rf = rr.text;
 		else push(errors, 'QMI active RF band query failed');
+		let ar = run(['/usr/bin/qmicli', '-d', device, '--nas-get-lte-cphy-ca-info']);
+		ca = { available: ar.rc == 0, detail: ar.rc == 0 ? trim(ar.text) : 'Modem did not return CA information; no forcing control is available' };
 		// UIM card inventory is read at most once per five minutes. Never GET_SLOT
 		// again: this firmware already returned NotSupported; no switch fallback.
 		let saved = decoded(readfile(DIR + 'sim.json') || '') || {};
@@ -84,6 +86,7 @@ function collect() {
 		}
 	} else push(errors, 'No online Wayne QRTR port; QMI reads skipped');
 	let out = make_status(info, signal, lines, rf, sim);
+	out.ca = ca;
 	out.ts = time(); out.sample_uptime = monotonic(); out.errors = errors;
 	out.write_enabled = cfg.get('wayne-radio', 'main', 'allow_changes') == '1';
 	out.previous = decoded(readfile(DIR + 'previous.json') || '');

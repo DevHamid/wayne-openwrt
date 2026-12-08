@@ -25,11 +25,10 @@
 # fragile column parsing the human tables would need on a busybox-only rootfs
 # (no jq/python on device). We stitch the per-call JSON docs into one object
 # with plain sed (strip each doc's outer braces, comma-join the "key":{...}
-# forms). Signal detail needs polling enabled; --signal-setup is idempotent so
-# we (re)apply the UCI-configured rate on every call — a no-op once set.
+# forms). Passive MM signal data is optional; the page shares the dashboard NAS
+# collector for live readings. A status read never changes signal polling.
 
 MMCLI=/usr/bin/mmcli
-POLL_RATE_DEFAULT=30
 
 emit_not_present() {
 	err="$1"
@@ -55,12 +54,7 @@ printf '%s' "$MODEM_JSON" | grep -q '"modem":' || emit_not_present "no-modem"
 # CONNECTED one so the page shows live data, falling back to the first).
 BEARER_NUMS="$(printf '%s' "$MODEM_JSON" | tr ',' '\n' | sed -n 's/.*Bearer\/\([0-9][0-9]*\).*/\1/p')"
 
-# ---- signal detail (needs polling on) --------------------------------------
-POLL_RATE="$(uci -q get wayne-modem.main.poll_rate 2>/dev/null)"
-case "$POLL_RATE" in
-	''|*[!0-9]*) POLL_RATE="$POLL_RATE_DEFAULT" ;;
-esac
-"$MMCLI" -m any --signal-setup="$POLL_RATE" >/dev/null 2>&1
+# ---- passive signal detail ------------------------------------------------
 SIGNAL_JSON="$("$MMCLI" -m any --signal-get --output-json 2>/dev/null)"
 # {"modem":{"signal":S}} -> "signal":S   (stay balanced at every step)
 #   unwrap outer {}        -> "modem":{"signal":S}
@@ -70,6 +64,8 @@ SIGNAL_KEY="$(printf '%s' "$SIGNAL_JSON" \
 	| sed -e 's/^{//' -e 's/}$//' \
 	| sed -e 's/^"modem"://' \
 	| sed -e 's/^{//' -e 's/}$//')"
+
+[ -n "$SIGNAL_KEY" ] || SIGNAL_KEY='"signal":{}'
 
 # ---- bearer detail --------------------------------------------------------
 # The modem ALWAYS holds a "default-attach" EPS bearer (usually Bearer/0) that
@@ -110,7 +106,9 @@ done
 [ -n "$BEARER_KEY" ] || BEARER_KEY="$BEARER_FALLBACK"
 
 # ---- assemble -------------------------------------------------------------
-OUT="$(printf '{"present":true,"ts":%s,%s,%s' "$(date +%s)" "$(unwrap "$MODEM_JSON")" "$SIGNAL_KEY")"
+IPTYPE="$(uci -q get network.wwan.iptype)"
+case "$IPTYPE" in ipv4|ipv6|ipv4v6) : ;; *) IPTYPE=unknown ;; esac
+OUT="$(printf '{"present":true,"iptype":"%s","ts":%s,%s,%s' "$IPTYPE" "$(date +%s)" "$(unwrap "$MODEM_JSON")" "$SIGNAL_KEY")"
 if [ -n "$BEARER_KEY" ]; then
 	OUT="${OUT},${BEARER_KEY}"
 fi

@@ -26,6 +26,7 @@ class DashboardPackaging(unittest.TestCase):
                 'usr/libexec/rpcd/wayne.dashboard', 'usr/lib/wayne/dashboard.uc',
                 'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json',
                 'www/luci-static/resources/view/status/include/00_wayne.js',
+                'www/luci-static/resources/view/status/include/10_system.js',
                 'www/luci-static/resources/view/wayne-modem/dashboard.css',
                 'etc/uci-defaults/99-wayne-dashboard',
             ]
@@ -39,10 +40,10 @@ class DashboardPackaging(unittest.TestCase):
     def test_acl_is_method_scoped_without_generic_exec_or_uci(self):
         acl = json.loads((OVERLAY / 'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json').read_text())
         grant = acl['luci-app-wayne-dashboard']
-        self.assertEqual(grant['read'], {'ubus': {'wayne.dashboard': ['status']}})
+        self.assertEqual(grant['read'], {'ubus': {'wayne.dashboard': ['status', 'metrics', 'signal']}})
         self.assertEqual(grant['write'], {'ubus': {'wayne.dashboard': ['control']}})
         advertised = subprocess.check_output(['sh', str(OVERLAY / 'usr/libexec/rpcd/wayne.dashboard'), 'list'], text=True)
-        self.assertEqual(set(json.loads(advertised)), {'status', 'control'})
+        self.assertEqual(set(json.loads(advertised)), {'status', 'metrics', 'signal', 'control'})
 
     def test_runtime_and_theme_are_wired_into_rom(self):
         source = (BASE / 'scripts/assemble-2410.py').read_text()
@@ -63,9 +64,9 @@ class DashboardPackaging(unittest.TestCase):
 def backend_fixture():
     source = (OVERLAY / 'usr/lib/wayne/dashboard.uc').read_text()
     definitions = '\n'.join(line for line in source.split('let output;')[0].splitlines() if not line.startswith('import ') and not line.startswith('#!'))
-    library = (OVERLAY / 'usr/lib/wayne/radio-lib.uc').read_text().replace('export function ', 'function ')
     # Substitute only imports and entry point. All production functions execute
     # unchanged on the native ucode runtime, against isolated fake hardware.
+    library = (OVERLAY / 'usr/lib/wayne/radio-lib.uc').read_text().replace('export ', '')
     return (BASE / 'scripts/fixtures/dashboard-prelude.uc').read_text() + '\n' + library + '\n' + definitions + '\n' + (BASE / 'scripts/fixtures/dashboard-assertions.uc').read_text()
 
 

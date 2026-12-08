@@ -163,15 +163,96 @@ function status() {
 		airplane: { enabled: !!saved, verified: saved ? r.enabled === false && w.enabled === false && (!b.supported || b.enabled === false) : null },
 		power: { restart: stat('/sbin/reboot') != null, poweroff: stat('/sbin/poweroff') != null } };
 };
+// Cheap read-only samples are separate from modem queries and never touch radios.
+function metrics() {
+	let info = text('/proc/cpuinfo') || '', board = call('system', 'board') || {};
+	let machine = text('/sys/devices/soc0/machine') || '';
+	let model = replace(readfile('/sys/firmware/devicetree/base/model') || '', /\x00/g, '');
+	let wayne = match(lc(model + ' ' + (board.board_name || '')), /wayne/);
+	let sdm660 = match(info + ' ' + machine + ' ' + model, /SDM[ _-]?660/i);
+	let sensors = [], peak = null;
+	for (let path in glob('/sys/class/thermal/thermal_zone*') || []) {
+		let name = text(path + '/type'), raw = number(text(path + '/temp'));
+		// Vendor zones are millidegrees. Only CPU/CPUSS user sensors, not battery/GPU.
+		if (!name || !match(name, /^(cpu[0-9-]*|cpuss[0-9-]*)(-usr)?$/) || raw == null || raw < -20000 || raw > 150000) continue;
+		let c = raw / 1000.0;
+		push(sensors, { name: name, temperature_c: c });
+		if (peak == null || c > peak) peak = c;
+	}
+	let ticks = {};
+	for (let row in split(text('/proc/stat') || '', '\n')) {
+		let m = match(row, /^(cpu[0-9]*)([ \t]+[0-9]+.*)$/);
+		if (!m) continue;
+		let values = split(trim(m[2]), /[ \t]+/), total = 0;
+		// guest and guest_nice are already included in user/nice.
+		for (let i = 0; i < length(values) && i < 8; i++) total += +values[i];
+		ticks[m[1]] = { total: total, idle: (+values[3] || 0) + (+values[4] || 0) };
+	}
+	let parts = {}, current = null;
+	for (let row in split(info, '\n')) {
+		let m = match(row, /^processor[ \t]*:[ \t]*([0-9]+)/);
+		if (m) current = m[1];
+		m = match(row, /^CPU part[ \t]*:[ \t]*(0x[0-9a-f]+)/i);
+		if (m && current != null) parts[current] = lc(m[1]);
+	}
+	let cores = [], groups = {}, online = 0, max = null;
+	for (let path in glob('/sys/devices/system/cpu/cpu[0-9]*') || []) {
+		let id = match(path, /\/cpu([0-9]+)$/);
+		if (!id) continue;
+		let n = +id[1], on = text(path + '/online') != '0';
+		let top = number(text(path + '/cpufreq/cpuinfo_max_freq'));
+		let freq = number(text(path + '/cpufreq/scaling_cur_freq'));
+		let limit = number(text(path + '/cpufreq/scaling_max_freq'));
+		let key = (cluster || '') + ':' + (top || '');
+		if (!groups[key]) groups[key] = { role: 'CPU', cores: 0, max_mhz: top == null ? null : top / 1000.0 };
+		groups[key].cores++;
+		if (on) online++;
+		if (top != null && (max == null || top > max)) max = top;
+		push(cores, { id: n, online: on, role: 'CPU', cluster_key: key, current_mhz: freq == null ? null : freq / 1000.0,
+			max_mhz: top == null ? null : top / 1000.0, limit_mhz: limit == null ? null : limit / 1000.0, ticks: ticks['cpu' + n] });
+	}
+	let clusters = []; for (let key, group in groups) push(clusters, group);
+	for (let core in cores) {
+		let group = groups[core.cluster_key];
+		if (!group || !sdm660 || max == null) continue;
+		group.role = group.max_mhz * 1000 == max ? 'Performance' : 'Efficiency';
+		core.role = group.role;
+		delete core.cluster_key;
+	}
+	let mem = {};
+	for (let row in split(text('/proc/meminfo') || '', '\n')) {
+		let m = match(row, /^([A-Za-z_()]+):[ \t]+([0-9]+) kB/);
+		if (m) mem[m[1]] = +m[2] * 1024;
+	}
+	let total = mem.MemTotal, available = mem.MemAvailable;
+	if (available == null && mem.MemFree != null) available = mem.MemFree + (mem.Buffers || 0) + (mem.Cached || 0) + (mem.SReclaimable || 0) - (mem.Shmem || 0);
+	let storage = { mount: '/', total_bytes: null, used_bytes: null, available_bytes: null };
+	let disk = run(['/bin/df', '-Pk', '/']);
+	if (disk.rc == 0) for (let row in split(disk.text, '\n')) {
+		let m = match(row, /^\S+[ \t]+([0-9]+)[ \t]+([0-9]+)[ \t]+([0-9]+)[ \t]+[0-9]+%[ \t]+\/$/);
+		if (m) { storage.total_bytes = +m[1] * 1024; storage.used_bytes = +m[2] * 1024; storage.available_bytes = +m[3] * 1024; }
+	}
+	let interfaces = [];
+	for (let row in split(text('/proc/net/dev') || '', '\n')) {
+		let m = match(row, /^[ \t]*(rmnet_data[0-9]+|wlan[0-9]+):[ \t]*(.*)$/);
+		if (!m) continue;
+		let v = split(trim(m[2]), /[ \t]+/);
+		if (length(v) < 16) continue;
+		push(interfaces, { name: m[1], kind: index(m[1], 'wlan') == 0 ? 'wifi' : 'network', rx_bytes: number(v[0]), tx_bytes: number(v[8]) });
+	}
+	return { ok: true, uptime: uptime(), boot_id: text('/proc/sys/kernel/random/boot_id'),
+		identity: { model: wayne ? 'MI 6X / wayne' : (board.model || model || null), soc: sdm660 ? 'Qualcomm Snapdragon 660' : (machine || board.system || null) },
+		cpu: { cores: cores, online: online, count: length(cores), clusters: clusters, max_mhz: max == null ? null : max / 1000.0, ticks: ticks.cpu, temperature_c: peak, sensors: sensors },
+		memory: { total_bytes: total, available_bytes: available, used_bytes: total == null || available == null ? null : total - available },
+		storage: storage, interfaces: interfaces };
+};
 function checked(result, message) { if (result.rc != 0) die(message + ': ' + result.text); };
 function set_modem(enabled) { checked(mm([enabled ? '--enable' : '--disable']), 'Modem request failed'); };
 function set_bluetooth(enabled) {
 	let b = bluetooth();
-	if (!b.supported || (enabled && b.blocked)) die(b.reason);
+	if (!b.supported || b.blocked) die(b.reason);
 	if (writefile(b.path + '/soft', enabled ? '0\n' : '1\n') == null) die('Cannot write Bluetooth rfkill');
-	let actual = bluetooth();
-	if (actual.enabled !== enabled || text(b.path + '/soft') != (enabled ? '0' : '1'))
-		die('Bluetooth power readback mismatch');
+	if (bluetooth().enabled !== enabled) die('Bluetooth power readback mismatch');
 };
 function set_flashlight(enabled) {
 	let f = flashlight();
@@ -266,6 +347,8 @@ function switch_sim() {
 		die('Modem refused the SIM switch: ' + detail);
 	}
 	// Read back the provisioning mapping; only a confirmed move counts as success.
+	unlink('/var/run/wayne-radio/sim.json');
+	unlink('/var/run/wayne-radio/status.json');
 	let v = run(['/usr/bin/qmicli', '-d', dev, '--uim-get-card-status']);
 	let now = v.rc == 0 ? parse_uim(v.text) : {};
 	let active = primary_gw_slot(now);
@@ -278,6 +361,8 @@ function switch_sim() {
 		let c = run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'connect']);
 		reconnected = c.rc == 0;
 	}
+	// Refresh the radio page cache after the confirmed move, not five minutes later.
+	run(['/usr/bin/flock', '-n', '/var/run/wayne-radio/lock', '/usr/bin/ucode', '/usr/lib/wayne/wayne-radio.uc', 'collect']);
 	return { ok: true, verified: true, pending: true,
 		detail: 'Data SIM switched to slot ' + to.slot + ' (was slot ' + (from == null ? '?' : from) + '). Provisioning read back. ' +
 			(reconnected ? 'Mobile data is reconnecting on the new SIM.' : 'Reconnect mobile data to use the new SIM.') };
@@ -330,6 +415,8 @@ function control(p) {
 let output;
 try {
 	if (ARGV[0] == 'status') output = status();
+	else if (ARGV[0] == 'metrics') output = metrics();
+	else if (ARGV[0] == 'signal') output = radio(modem());
 	else if (ARGV[0] == 'control') output = control(decode(readfile('/dev/stdin')));
 	else die('Invalid invocation');
 } catch (e) { output = { ok: false, detail: '' + e }; }

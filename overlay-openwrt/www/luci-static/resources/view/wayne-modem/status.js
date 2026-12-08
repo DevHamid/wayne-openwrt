@@ -5,6 +5,11 @@
 'require uci';
 'require poll';
 'require view';
+'require rpc';
+var dashboardSignal = rpc.declare({ object: 'wayne.dashboard', method: 'signal', expect: {} });
+function available(v) { return v != null && v !== '' && v !== '--'; }
+function shown(v) { return available(v) ? String(v) : '--'; }
+function withUnit(v, unit) { return available(v) && isFinite(Number(v)) ? String(v) + unit : '--'; }
 
 /*
  * LuCI status + control page for the wayne (sdm660) built-in modem.
@@ -19,7 +24,7 @@
 
 var STATUS_BIN = '/usr/lib/wayne/wayne-modem-status.sh';
 var CTL_BIN = '/usr/lib/wayne/wayne-modem-ctl.sh';
-var POLL_SECS = 5;
+var POLL_SECS = 10;
 
 function fmtBytes(n) {
 	var v = parseFloat(n);
@@ -115,23 +120,23 @@ function renderStatus(data) {
 	regRows.push(row(_('Packet service'), g3['packet-service-state'] || '--'));
 
 	var sigRows = [];
-	sigRows.push(row(_('RSRP'), lte.rsrp ? lte.rsrp + ' dBm' : '--'));
-	sigRows.push(row(_('RSRQ'), lte.rsrq ? lte.rsrq + ' dB' : '--'));
-	sigRows.push(row(_('RSSI'), lte.rssi ? lte.rssi + ' dBm' : '--'));
-	sigRows.push(row(_('SNR'), lte.snr ? lte.snr + ' dB' : '--'));
-	sigRows.push(row(_('Sample rate'), (sig.refresh || {}).rate ? (sig.refresh.rate + ' s') : '--'));
+	sigRows.push(row(_('RSRP'), withUnit(lte.rsrp, ' dBm')));
+	sigRows.push(row(_('RSRQ'), withUnit(lte.rsrq, ' dB')));
+	sigRows.push(row(_('RSSI'), withUnit(lte.rssi, ' dBm')));
+	sigRows.push(row(_('SNR'), withUnit(lte.snr, ' dB')));
+	sigRows.push(row(_('Signal source'), sig.source || _('ModemManager')));
 
 	var bearerRows = [];
 	bearerRows.push(row(_('Connected'),
 		badge((bs.connected === 'yes' ? _('YES') : _('NO')), bs.connected === 'yes' ? 'ok' : 'warn')));
-	bearerRows.push(row(_('Interface'), bs.interface || '--'));
+	bearerRows.push(row(_('Interface'), shown(bs.interface)));
 	bearerRows.push(row(_('APN'), bprop.apn || '--'));
 	bearerRows.push(row(_('Multiplexed'), bs.multiplexed || '--'));
-	bearerRows.push(row(_('IPv4 address'), ip4.address ? (ip4.address + '/' + (ip4.prefix || '')) : '--'));
-	bearerRows.push(row(_('Gateway'), ip4.gateway || '--'));
+	bearerRows.push(row(_('IPv4 address'), available(ip4.address) ? ip4.address + '/' + shown(ip4.prefix) : '--'));
+	bearerRows.push(row(_('Gateway'), shown(ip4.gateway)));
 	bearerRows.push(row(_('DNS'), (ip4.dns || []).join(', ') || '--'));
-	bearerRows.push(row(_('MTU'), ip4.mtu || '--'));
-	bearerRows.push(row(_('IPv6 address'), ip6.address ? (ip6.address + '/' + (ip6.prefix || '')) : '--'));
+	bearerRows.push(row(_('MTU'), shown(ip4.mtu)));
+	bearerRows.push(row(_('IPv6 address'), available(ip6.address) ? ip6.address + '/' + shown(ip6.prefix) : data.iptype === 'ipv4' ? _('Not assigned (IPv4-only PDN)') : _('Not assigned')));
 	bearerRows.push(row(_('Received'), fmtBytes(stats['bytes-rx'])));
 	bearerRows.push(row(_('Sent'), fmtBytes(stats['bytes-tx'])));
 	bearerRows.push(row(_('Session duration'), fmtDuration(stats.duration)));
@@ -160,9 +165,12 @@ return view.extend({
 	},
 
 	fetchStatus: function() {
-		return fs.exec(STATUS_BIN).then(function(res) {
+		return Promise.all([fs.exec(STATUS_BIN), dashboardSignal().catch(function() { return {}; })]).then(function(result) {
+			var res = result[0], signal = result[1];
 			try {
-				return JSON.parse(res.stdout);
+				var data = JSON.parse(res.stdout);
+				if (signal.signal) data.signal = { lte: signal.signal, source: signal.source };
+				return data;
 			}
 			catch (e) {
 				return { present: false, error: 'bad-json', detail: String(e) };
