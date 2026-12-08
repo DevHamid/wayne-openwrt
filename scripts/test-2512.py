@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Offline release isolation and APK metadata regressions; no image build."""
+import importlib.util
+from pathlib import Path
+import unittest
+
+BASE = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('assembly25', BASE / 'scripts/assemble-2512.py')
+assert spec is not None and spec.loader is not None
+assembly = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(assembly)
+
+
+class ReleaseTests(unittest.TestCase):
+    def test_import_keeps_24_defaults_untouched(self):
+        self.assertEqual(assembly.a.VERSION, '24.10.4')
+        self.assertEqual(assembly.VERSION, '25.12.1')
+        self.assertTrue(all('/25.12.1/' in feed for feed in assembly.FEEDS))
+        self.assertFalse(any('wayne-opkg-feed' in feed for feed in assembly.FEEDS))
+
+    def test_apk_records_ignore_repeated_file_fields(self):
+        records = assembly.apk_records('P:libc\nV:1.2.5-r5\np:libc-any\nF:lib\nR:libc.so\nF:usr\nR:ldd\n\nP:firewall\nV:1\nD:libc\n')
+        self.assertEqual(set(records), {'libc', 'firewall'})
+        self.assertEqual(records['libc'][0]['V'], '1.2.5-r5')
+        self.assertIn('R:ldd', records['libc'][1])
+
+    def test_dependency_names_keep_literal_package_identity(self):
+        for dep, name in [('libc=1.2.5-r5', 'libc'), ('ucode>=2022.03.22', 'ucode'),
+                          ('!firewall4', 'firewall4'), ('kmod-ipt-core', 'kmod-ipt-core')]:
+            self.assertEqual(assembly.dep_name(dep), name)
+
+    def test_community_ipks_are_not_requested(self):
+        self.assertFalse(set(assembly.REQUESTED) & set(assembly.OMITTED))
+        workflow = (BASE / '.github/workflows/build-2512-split-rom.yml').read_text()
+        self.assertIn("community_run: ''", workflow)
+        self.assertIn('immortalwrt-sdk-25.12.1-armsr-armv8_gcc-14.3.0_musl', workflow)
+        self.assertIn('managed_mm_run: ${{ inputs.managed_mm_run || github.run_id }}', workflow)
+
+    def test_same_kernel_and_same_packers_are_reused(self):
+        workflow = (BASE / '.github/workflows/build-2512-split-rom.yml').read_text()
+        self.assertIn('uses: ./.github/workflows/build-2410-split-rom.yml', workflow)
+        self.assertIn('source_run: ${{ inputs.source_run }}', workflow)
+        self.assertNotIn('kernel_ref:', workflow)
+
+
+if __name__ == '__main__':
+    unittest.main()

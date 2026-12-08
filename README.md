@@ -84,7 +84,7 @@ power-cycle test. See [dashboard evidence and source references](docs/evidence/w
 
 ## 1. Project overview and current status
 
-The project runs an OpenWrt userspace on the phone's vendor Android Linux **4.19** kernel. It targets ImmortalWrt **24.10.4** for the recovery-installable product path; a newer mainline kernel or OpenWrt release is a separate future effort.
+The project runs an OpenWrt userspace on the phone's vendor Android Linux **4.19** kernel. ImmortalWrt **24.10.4** remains the production baseline. The parallel **25.12.1 TESTBUILD** reuses the same kernel/modules and split-ROM packaging; it is not a new kernel port and is not hardware-qualified.
 
 | Area | Current result | Boundary |
 |---|---|---|
@@ -373,18 +373,73 @@ VPN transport — `openvpn-openssl` + `luci-app-openvpn` (needs TUN, which the
 kernel builds in as `CONFIG_TUN=y`). Per-client policy routing (`pbr`) and
 `sing-box` both declare kmod deps and are not automatically safe here.
 
-### Dual build line: 24 stable + 25 test
+### Dual build line: 24.10.4 production + 25.12.1 TESTBUILD
 
-The 24 line (`build-2410-split-rom.yml`) remains the stable, device-tested
-baseline and now optionally carries the community apps. A true ImmortalWrt **25**
-test build is **blocked**, not merely unstarted: 25.12.2 switched the package
-manager from opkg/`.ipk` to **APK**, and ships only disk/rootfs images (no
-`Image.gz-dtb` + cpio initramfs the wayne split-ROM assembly consumes), and there
-is no 25-branch vendor 4.19 kernel artifact matching the phone's modem/WLAN
-bring-up. Porting would mean a new kernel line plus an APK-format rewrite of the
-assembler and sysupgrade path — a separate, risky effort, tracked on its own card
-rather than risked against a just-stabilized 24 baseline. `vendorUP.zip` continues
-to ship as a separate release asset, never bundled.
+`build-2410-split-rom.yml` retains its dispatch/tag behavior and 24.10.4 default.
+`build-2512-split-rom.yml` is a separate dispatch-only entrypoint; it calls the
+same ROM job with `userland_release=25.12.1`. Both reuse a successful
+`build.yml` kernel artifact (`Image.gz-dtb`, matching 4.19 modules, static
+BusyBox/rmtfs); neither split-ROM build recompiles the kernel. The overlay,
+bootstrap, Android boot packing, recovery ZIP and WAYNEUP1 container are shared.
+
+25.12.1 **does** publish the required armsr/armv8 `rootfs.tar.gz` (pinned
+SHA256 `55945c8ef456e1b1dfc0d9d3f5456e5ba65d653c47a1fcc24a8c028c81626f9c`).
+Its package manager is **APK v3**, not opkg: use the release's
+`packages/aarch64_generic/{base,packages,luci}/packages.adb` and target
+`targets/armsr/armv8/packages/packages.adb`, not 24's `Packages.gz`/`.ipk`.
+The new `scripts/assemble-2512.py` adapts APK installation while reusing the
+unchanged 24 overlay assembler. Generic 6.12 kernel/kmods and nftables are
+removed; the documented legacy-firewall/Docker built-in dependency adaptations
+are recorded in `/etc/wayne-apk-adaptations.json`. The real APK installed
+database remains authoritative; no opkg database is fabricated or shipped.
+
+The managed IPA ModemManager source (1.22.0 plus the proven embedded/1,mux1
+backend) is compiled **in Actions using the 25.12.1 GCC 14.3 SDK**, not copied
+from a 24 SDK IPK. The SDK archive is checksum-pinned. A missing managed backend
+is a build failure rather than silently shipping stock MM without Wayne LTE
+support. All other userspace resolves from the 25 feeds. Vendor 4.19 modules
+must still come from the exact reused kernel artifact.
+
+**Deliberate 25 omissions:** no `community-packages-2410` injection. The five
+optional community apps (guest-wifi, store, advanced, tailscale-community,
+mini-diskmanager), Aurora/shadcn themes and the SMS LuCI app have no matching
+25 build wired here and are omitted. LuCI keeps its stock Bootstrap theme;
+Wayne Modem, Radio and dashboard overlays remain. `sms-tool`, official
+AdGuard Home and Dockerman are requested from 25 feeds. This is not an ABI
+compatibility claim for any 24 IPK. `vendorUP.zip` remains a separate optional
+release asset, never bundled into either ROM.
+
+Dispatch examples (builds run **only in GitHub Actions**):
+
+```sh
+# Reuse a verified successful kernel run, optionally pin its head SHA.
+gh workflow run build-2410-split-rom.yml --ref main \
+  -f source_run=47922560756 -f source_sha=af0766e672178c6c867908f9965b2d9f6b898edb \
+  -f release_tag=testbuild-24.10.4-dual-20261208-1
+gh workflow run build-2512-split-rom.yml --ref main \
+  -f source_run=47922560756 -f source_sha=af0766e672178c6c867908f9965b2d9f6b898edb \
+  -f release_tag=testbuild-25.12.1-20261208-1
+```
+
+25 permits only a `testbuild-25.12.1-*` release tag (or empty for artifact-only).
+Its Actions artifact is `wayne-openwrt-25.12.1-testbuild-rom`; 24 keeps
+`wayne-openwrt-2410-rom`. Each contains a matched `wayne-openwrt-rom.zip` and
+`wayne-sysupgrade.bin`, plus boot/rootfs/manifest. Use the release label and
+`/etc/wayne-build.json` to identify the userland; do not mix matching components
+between releases. Published status is recorded in [PROGRESS.md](PROGRESS.md).
+
+**Flashing either line:** back up boot, SYSTEM/userdata and configuration and
+preserve a recovery route first. Install the chosen line's full
+`wayne-openwrt-rom.zip` through TWRP/OrangeFox (or `adb sideload` while recovery
+is explicitly waiting); the recovery installer wipes system + userdata.
+25 is an opt-in test, not an automatic OTA upgrade from 24. For an existing
+Wayne install, copy that release's `wayne-sysupgrade.bin` to the phone and run
+`/usr/lib/wayne/wayne-sysupgrade /path/to/wayne-sysupgrade.bin`; do **not** pass
+it to native `sysupgrade` or LuCI upload. Cross-major configuration migration,
+power-loss rollback, and 25 cold-boot/radio behavior are unqualified: prefer
+the full recovery ZIP for switching lines, with independent backups and a
+known-working 24 ZIP for returning. A green CI result is packaging evidence,
+not a claim that 25 was flashed or its modem/Wi-Fi tested.
 
 ## 7. Troubleshooting by layer
 

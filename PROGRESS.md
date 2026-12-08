@@ -274,13 +274,18 @@ repository-wide LICENSE; some GPL-2.0 kernel files). Closest alternative: termin
 the VPN on the router (`openvpn-openssl` + `luci-app-openvpn`; `CONFIG_TUN=y` is
 built in).
 
-**25 test line — blocked.** ImmortalWrt 25.12.2 switched packaging from opkg/`.ipk`
-to **APK** and ships only disk/rootfs images (no `Image.gz-dtb` + cpio initramfs
-the split-ROM assembly consumes), and there is no 25-branch vendor 4.19 kernel
-artifact matching the phone's modem/WLAN bring-up. A real 25 build means a new
-kernel line plus an APK-format rewrite of the assembler and sysupgrade path —
-tracked separately rather than risked against the just-stabilized 24 baseline.
-`vendorUP.zip` still ships as a separate release asset, never bundled.
+**25 test line — parallel build in Actions.** The new
+`build-2512-split-rom.yml` targets **25.12.1**, which does provide the required
+root filesystem. It reuses the same phone kernel and matching modules as 24;
+a separate 25 kernel is not required. Its APK packages are handled separately,
+and the Wayne-specific ModemManager is rebuilt with the 25 SDK rather than
+mixing 24 packages into 25. Optional community apps, third-party themes and the
+SMS LuCI app are omitted for this first test image; the normal Bootstrap theme
+and Wayne pages remain. `vendorUP.zip` is still separate and optional.
+
+Build/publication is being verified; do not interpret this source change as a
+successful 25 image or an on-phone test. 24.10.4 remains the production choice.
+See [the dual-build technical and flashing guide](README.md#dual-build-line-24104-production--25121-testbuild).
 
 ## Where things stand
 

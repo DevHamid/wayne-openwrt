@@ -11,6 +11,10 @@ on:
         description: Optional exact source kernel repository commit
         required: false
         default: 'af0766e672178c6c867908f9965b2d9f6b898edb'
+      managed_mm_run:
+        description: Optional successful 25 SDK job run to reuse on assembly retries (never a 24 IPK)
+        required: false
+        default: ''
       release_tag:
         description: 'Optional prerelease tag: testbuild-25.12.1-* (empty = artifact only)'
         required: false
@@ -22,6 +26,7 @@ permissions:
 
 jobs:
   managed-mm:
+    if: inputs.managed_mm_run == ''
     name: Build managed IPA ModemManager with 25.12.1 SDK
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -31,6 +36,8 @@ jobs:
       SDK_SHA256: 1ac4a0940328ebbb71c5e2e44bd798d9acc06b99dc417178fe9868e5e91a0ef5
     steps:
       - uses: actions/checkout@v4
+      - name: Test release isolation
+        run: python3 scripts/test-2512.py -v
       # Reuse the proven managed r24 source patch + C glue, not its 24 SDK binary.
       - uses: actions/checkout@v4
         with:
@@ -102,11 +109,12 @@ jobs:
 
   rom:
     needs: managed-mm
+    if: always() && (needs.managed-mm.result == 'success' || needs.managed-mm.result == 'skipped')
     uses: ./.github/workflows/build-2410-split-rom.yml
     with:
       source_run: ${{ inputs.source_run }}
       source_sha: ${{ inputs.source_sha }}
       release_tag: ${{ inputs.release_tag }}
       userland_release: '25.12.1'
-      managed_mm_run: ${{ github.run_id }}
+      managed_mm_run: ${{ inputs.managed_mm_run || github.run_id }}
       community_run: ''

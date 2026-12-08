@@ -99,15 +99,25 @@ class ApkPackages:
             # Adapt only the documented kernel-dependency exceptions, using real
             # APK payloads and native mkpkg/add, not a fabricated installed DB.
             adapted = ['firewall', 'xtables-legacy', 'ppp', 'dockerd', 'docker',
-                       'docker-compose', 'btrfs-progs', 'btrfs-progs-extra']
+                       'docker-compose', 'btrfs-progs']
             locals_ = []
             adaptations = {}
+            checksums = {}
+            for prefix in (RELEASE + 'packages/aarch64_generic/',
+                           RELEASE + 'targets/armsr/armv8/'):
+                for line in a.fetch(prefix + 'sha256sums').decode().splitlines():
+                    checksum, filename = line.split(maxsplit=1)
+                    checksums[prefix + filename.lstrip('*')] = checksum
             for name in adapted:
-                urls = self.command('fetch', '--url', name, capture=True).strip().splitlines()
+                urls = self.command('fetch', '--url', '--simulate', name, capture=True).strip().splitlines()
                 if len(urls) != 1 or not urls[0].startswith('https://'):
                     raise ValueError('Unexpected APK URL for ' + name)
                 package = temp / (name + '.apk')
                 package.write_bytes(a.fetch(urls[0]))
+                # Verify against upstream release checksums before adapting;
+                # APK keys in the pinned rootfs may predate current feed signing.
+                if a.digest(package.read_bytes()) != checksums[urls[0]]:
+                    raise ValueError('Upstream APK checksum failed: ' + name)
                 metadata = json.loads(subprocess.check_output(
                     [str(self.apk), 'adbdump', '--format', 'json', str(package)], text=True))
                 info = metadata['info']
@@ -143,6 +153,7 @@ class ApkPackages:
                 locals_.append(str(output))
                 adaptations[name] = {'upstream_url': urls[0], 'upstream_sha256': a.digest(package.read_bytes()),
                                      'removed_dependencies': dropped}
+            self.command('add', '--simulate', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *REQUESTED)
             self.command('add', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *REQUESTED)
             (self.root / 'etc/wayne-apk-adaptations.json').write_text(json.dumps(adaptations, indent=2) + '\n')
         current = apk_records((self.root / 'lib/apk/db/installed').read_text())
