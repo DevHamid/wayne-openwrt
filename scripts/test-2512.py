@@ -36,6 +36,25 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('immortalwrt-sdk-25.12.1-armsr-armv8_gcc-14.3.0_musl', workflow)
         self.assertIn('managed_mm_run: ${{ inputs.managed_mm_run || github.run_id }}', workflow)
 
+    def test_accounts_group_only_and_alternatives_are_applied_idempotently(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'etc').mkdir()
+            (root / 'etc/passwd').write_text('root:x:0:0:root:/root:/bin/ash\n')
+            (root / 'etc/group').write_text('root:x:0:\n')
+            metadata = root / 'lib/apk/packages'
+            metadata.mkdir(parents=True)
+            (metadata / 'dbus.rusers').write_text('dbus=91:dbus=91\n:dialout=20\n')
+            (metadata / 'a.alternatives').write_text('100:/usr/bin/tool:/bin/old\n')
+            (metadata / 'b.alternatives').write_text('200:/usr/bin/tool:/bin/new\n')
+            packages = assembly.ApkPackages(root, Path('/not/executed'), Path('/not/executed'))
+            packages.accounts_and_alternatives()
+            packages.accounts_and_alternatives()
+            self.assertEqual((root / 'etc/passwd').read_text().count('dbus:x:91:91:'), 1)
+            self.assertEqual((root / 'etc/group').read_text().count('dialout:x:20:'), 1)
+            self.assertEqual(str((root / 'usr/bin/tool').readlink()), '/bin/new')
+
     def test_same_kernel_and_same_packers_are_reused(self):
         workflow = (BASE / '.github/workflows/build-2512-split-rom.yml').read_text()
         self.assertIn('uses: ./.github/workflows/build-2410-split-rom.yml', workflow)

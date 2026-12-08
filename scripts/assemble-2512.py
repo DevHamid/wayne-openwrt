@@ -166,8 +166,53 @@ class ApkPackages:
             link = self.root / ('usr/sbin/iptables' + suffix)
             link.unlink(missing_ok=True)
             link.symlink_to('xtables-legacy-multi')
-        a.disable_wifi_autostart(self.root)
+        # 25's detector disables the iface (${si}), rather than 24's device
+        # (${s}). Keep newly detected radios disabled without changing user UCI.
+        detector = self.root / 'lib/wifi/mac80211.uc'
+        text = detector.read_text()
+        anchor = "set ${si}.disabled='0'"
+        if text.count(anchor) != 1:
+            raise ValueError('Unknown 25 Wi-Fi default layout')
+        detector.write_text(text.replace(anchor, "set ${si}.disabled='1'"))
+        # --no-scripts is intentional: never execute target postinsts on the
+        # host. Apply declarative OpenWrt account/alternatives metadata offline.
+        self.accounts_and_alternatives()
         return []
+
+    def accounts_and_alternatives(self):
+        passwd = self.root / 'etc/passwd'
+        group = self.root / 'etc/group'
+        for metadata in (self.root / 'lib/apk/packages').glob('*.rusers'):
+            for declaration in metadata.read_text().split():
+                user, group_spec = declaration.split(':', 1)
+                groupname, gid = group_spec.split('=', 1)
+                if not gid.isdigit():
+                    raise ValueError('Non-fixed group ID in ' + str(metadata))
+                if user:
+                    username, uid = user.split('=', 1)
+                    if not uid.isdigit():
+                        raise ValueError('Non-fixed user ID in ' + str(metadata))
+                else:
+                    username, uid = '', ''
+                if not any(line.split(':')[0] == groupname for line in group.read_text().splitlines()):
+                    with group.open('a') as out:
+                        out.write(f'{groupname}:x:{gid}:\n')
+                if username and not any(line.split(':')[0] == username for line in passwd.read_text().splitlines()):
+                    with passwd.open('a') as out:
+                        out.write(f'{username}:x:{uid}:{gid}:{username}:/var/run/{username}:/bin/false\n')
+        choices = {}
+        for metadata in (self.root / 'lib/apk/packages').glob('*.alternatives'):
+            for record in metadata.read_text().split():
+                priority, link, target = record.split(':', 2)
+                if not priority.isdigit() or not link.startswith('/') or '..' in Path(link).parts:
+                    raise ValueError('Invalid alternatives record: ' + record)
+                if link not in choices or int(priority) > choices[link][0]:
+                    choices[link] = (int(priority), target)
+        for link, (_, target) in choices.items():
+            path = self.root / link.lstrip('/')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.unlink(missing_ok=True)
+            path.symlink_to(target)
 
 
 def main():
