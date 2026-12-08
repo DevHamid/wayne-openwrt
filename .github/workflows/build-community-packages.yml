@@ -78,10 +78,13 @@ jobs:
         working-directory: ${{ env.SDKDIR }}
         run: |
           set -euo pipefail
+          # The SDK has no checked-out LuCI/packages feed until explicitly updated.
+          # The community Makefiles include feeds/luci/luci.mk and need its host tools.
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
           echo "src-git kenzok8 $KENZOK8" >> feeds.conf
           ./scripts/feeds update kenzok8
-          ./scripts/feeds install -a -p kenzok8 || true
-          ./scripts/feeds install luci-app-guest-wifi luci-app-store luci-app-advanced || true
+          ./scripts/feeds install -p kenzok8 luci-app-guest-wifi luci-app-store luci-app-advanced luci-lib-taskd taskd script-utils
           git clone --depth 1 "$TAILSCALE_APP"   package/luci-app-tailscale-community
           git clone --depth 1 "$DISKMANAGER_APP" package/luci-app-mini-diskmanager
 
@@ -123,7 +126,7 @@ jobs:
           for p in luci-app-guest-wifi luci-app-store luci-app-advanced \
                    luci-app-tailscale-community luci-app-mini-diskmanager; do
             echo "::group::build $p"
-            make -j"$(nproc)" "package/$p/compile"
+            make -j"$(nproc)" "package/$p/compile" V=s
             echo "::endgroup::"
           done
 
@@ -139,7 +142,8 @@ jobs:
           # official 24.10.4 feeds at assemble time.
           WANT='luci-app-guest-wifi luci-app-store luci-app-advanced
                 luci-app-tailscale-community luci-app-mini-diskmanager
-                tailscale block-mount parted fdisk lsblk'
+                tailscale block-mount parted fdisk lsblk
+                luci-lib-taskd taskd script-utils'
           find bin/packages bin/targets -name '*.ipk' -print0 \
             | xargs -0 -I{} bash -c 'f="{}"; b=$(basename "$f" .ipk); p=${b%%_*};
                  case " '"$WANT"' " in *" $p "*) cp -n "$f" "$OUT"/ ;; esac' || true
