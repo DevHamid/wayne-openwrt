@@ -41,6 +41,26 @@ active. Backend calls in this offline test are fixtures, not live SIM changes.
 passed; one native-ucode backend fixture was skipped because the host has no
 ucode executable. No local ROM or kernel build was run.
 
-Browser and exact-head split-ROM CI evidence are reported separately in the task
-handoff. The Home dashboard renderer, control backend and ACL are unchanged;
-its previously verified two-direction switching is not repeated by this fix.
+## Observed browser and CI evidence
+
+- The live LuCI login page was reachable through the bridge HTTP tunnel, but the
+  browser vault had no saved login. Authenticated live-page execution therefore
+  remains unverified; no password was guessed and no device file was replaced.
+- An offline real-browser fixture combined the unmodified `rpc.js` fetched from
+  that device with the committed Radio view. It reproduced the previous
+  disabled button (`legacyDisabled=true`) and passed the fixed first-render,
+  polling, permission extraction and confirmed-action paths. Backend replies were
+  fixtures; no live modem request was sent. Screenshot and fixture were retained
+  under the active profile's scratch/browser workspace, not shipped in the ROM.
+- Split-ROM workflow [48047132422](https://github.com/DevHamid/wayne-openwrt/actions/runs/48047132422)
+  completed successfully for code commit
+  `4fc87554177ae7f644639713ccc86f03aa45178d`. It reused kernel run `47671462352`
+  (`4969544590b49f2996c19cb4e4a4d00e95e2a47c`) and community run `47987897198`.
+- Actions artifact `wayne-openwrt-2410-rom`, ID `16160024516`, digest
+  `sha256:d617b77d710d96eec3e33e2af4631e2a7e60d769c757be7c8520f629b55bde82`.
+  This is a CI artifact, not a published release or an installed firmware image.
+
+The Home dashboard renderer, control backend and ACL are unchanged; its
+previously verified two-direction switching was not repeated. No reboot, flash,
+live SIM change or rpcd restart was performed. The documentation-only evidence
+update does not change the inputs verified by the code-commit CI run.
