@@ -31,8 +31,10 @@ OMITTED = ['luci-theme-aurora', 'luci-app-aurora-config', 'luci-theme-shadcn',
            'luci-app-sms-manager', 'luci-app-guest-wifi', 'luci-app-store',
            'luci-app-advanced', 'luci-app-tailscale-community',
            'luci-app-mini-diskmanager']
+# The feed's newer stock MM must not supersede the local managed 25 SDK APK.
+MANAGED_MM_VERSION = '1.22.0-r2512'
 REQUESTED = ['iw', 'iwinfo', 'wpad-basic-mbedtls', 'wifi-scripts', 'wireless-regdb',
-             'firewall', 'iptables-zz-legacy', 'dnsmasq', 'modemmanager',
+             'firewall', 'iptables-zz-legacy', 'dnsmasq', 'modemmanager=' + MANAGED_MM_VERSION,
              'luci-proto-modemmanager', 'qmi-utils', 'openssh-sftp-server', 'curl',
              'tcpdump', 'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
              'ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'flock', 'rpcd-mod-file',
@@ -185,6 +187,9 @@ class ApkPackages:
         current = apk_records((self.root / 'lib/apk/db/installed').read_text())
         if any(name == 'kernel' or name.startswith('kmod-') for name in current):
             raise ValueError('Foreign kernel package installed in APK image')
+        version = current.get('modemmanager', ({}, ''))[0].get('V')
+        if version != MANAGED_MM_VERSION:
+            raise ValueError(f'25 SDK managed ModemManager version {version!r} != {MANAGED_MM_VERSION}')
         mm = (self.root / 'usr/sbin/ModemManager').read_bytes()
         if b'Wayne managed bearer endpoint=embedded/1' not in mm:
             raise ValueError('25 SDK managed ModemManager backend absent; refusing broken LTE image')

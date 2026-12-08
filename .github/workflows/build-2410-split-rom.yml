@@ -190,6 +190,7 @@ jobs:
 
       - name: Test assembly helpers
         run: |
+          python3 scripts/test-2512.py -v
           python3 scripts/test-2410.py -v
           python3 scripts/test-router.py -v
           python3 scripts/test-wifi-dhcp.py -v

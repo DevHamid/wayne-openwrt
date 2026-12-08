@@ -488,11 +488,18 @@ Its Actions artifact is `wayne-openwrt-25.12.1-testbuild-rom`; 24 keeps
 `/etc/wayne-build.json` to identify the userland; do not mix matching components
 between releases. The 24.10.4 pair has been published at
 [testbuild-24.10.4-dual-20261208-1](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-24.10.4-dual-20261208-1)
-(recovery ZIP and custom sysupgrade bundle). The first 25 workflow attempt failed
-because APK rejected its package revision; corrected Actions run
-[47979341866](https://github.com/DevHamid/wayne-openwrt/actions/runs/47979341866)
-is underway. No 25 assets are claimed until that run is green and release assets
-are read back. `vendorUP.zip` remains separate and optional.
+(recovery ZIP and custom sysupgrade bundle). In 25 run
+[47990758248](https://github.com/DevHamid/wayne-openwrt/actions/runs/47990758248),
+**the QRTR step passed**: `qrtr_registry=absent` is a shared 24/25 warning for
+`adios-wayne`, whose service discovery uses the shipped userspace `qrtr-ns`.
+There is no 25-specific in-kernel-registry assertion in either assembler.
+The actual assembly failure was `25 SDK managed ModemManager backend absent`:
+APK selected newer stock `1.24.0-r11` despite the local managed APK argument.
+The adapter now requests exactly `modemmanager=1.22.0-r2512` and keeps the
+installed-version and managed-backend checks fail-closed. Assembly retries run
+the 25 isolation regression tests even when reusing an existing SDK artifact.
+A new Actions run and release-asset read-back remain required; no 25 hardware
+qualification is claimed. `vendorUP.zip` remains separate and optional.
 
 **Flashing either line:** back up boot, SYSTEM/userdata and configuration and
 preserve a recovery route first. Install the chosen line's full

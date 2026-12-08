@@ -45,6 +45,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('libnetfilter-conntrack3', assembly.REMOVE_FROM_BASE)
         self.assertIn('shellsync', assembly.ADAPTED_PACKAGES)
 
+    def test_managed_modemmanager_is_version_pinned_for_apk_solver(self):
+        # A local APK plus an unversioned request lets the newer stock feed win.
+        requests = [dep for dep in assembly.REQUESTED
+                    if assembly.dep_name(dep) == 'modemmanager']
+        self.assertEqual(requests, ['modemmanager=1.22.0-r2512'])
+
     def test_community_ipks_are_not_requested(self):
         self.assertFalse(set(assembly.REQUESTED) & set(assembly.OMITTED))
         workflow = (BASE / '.github/workflows/build-2512-split-rom.yml').read_text()

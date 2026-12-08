@@ -4,6 +4,19 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## 25.12.1 assembly diagnosis — 8 December 2026
+
+Run [47990758248](https://github.com/DevHamid/wayne-openwrt/actions/runs/47990758248)
+did **not** fail its QRTR check: that shared 24/25 step succeeded with a warning.
+The reused `adios-wayne` kernel records `qrtr_registry=absent`; the shipped
+userspace `qrtr-ns` supplies discovery. No QRTR safety check was disabled.
+The actual failure was the managed-ModemManager check: APK picked stock
+`1.24.0-r11` rather than the supplied managed `1.22.0-r2512` APK. The 25 adapter
+now pins that exact managed version and still rejects a wrong installed version
+or missing embedded/1 backend. The regression suite also runs on assembly-only
+retries. CI assembly and published release assets still need verification;
+25 remains an unflashed, hardware-unqualified TESTBUILD, not production.
+
 ## Charge limit and Android media (8 December 2026)
 
 **Live verified:** the PM660 charger can inhibit battery charge current while
