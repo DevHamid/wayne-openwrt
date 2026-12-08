@@ -29,6 +29,22 @@ class ReleaseTests(unittest.TestCase):
                           ('!firewall4', 'firewall4'), ('kmod-ipt-core', 'kmod-ipt-core')]:
             self.assertEqual(assembly.dep_name(dep), name)
 
+    def test_kernel_dependency_stripping_is_package_scoped(self):
+        conntrack_kept, conntrack_dropped = assembly.strip_vendor_kernel_deps(
+            'libnetfilter-conntrack3', ['kmod-nf-conntrack-netlink', 'libmnl0'])
+        self.assertEqual(conntrack_kept, ['libmnl0'])
+        self.assertEqual(conntrack_dropped, ['kmod-nf-conntrack-netlink'])
+        shellsync_kept, shellsync_dropped = assembly.strip_vendor_kernel_deps(
+            'shellsync', ['kmod-macvlan', 'libc', 'libpthread'])
+        self.assertEqual(shellsync_kept, ['libc', 'libpthread'])
+        self.assertEqual(shellsync_dropped, ['kmod-macvlan'])
+        unrelated_kept, unrelated_dropped = assembly.strip_vendor_kernel_deps(
+            'unrelated', ['kmod-macvlan', 'libc'])
+        self.assertEqual(unrelated_kept, ['kmod-macvlan', 'libc'])
+        self.assertEqual(unrelated_dropped, [])
+        self.assertIn('libnetfilter-conntrack3', assembly.REMOVE_FROM_BASE)
+        self.assertIn('shellsync', assembly.ADAPTED_PACKAGES)
+
     def test_community_ipks_are_not_requested(self):
         self.assertFalse(set(assembly.REQUESTED) & set(assembly.OMITTED))
         workflow = (BASE / '.github/workflows/build-2512-split-rom.yml').read_text()

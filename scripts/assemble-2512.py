@@ -56,6 +56,43 @@ def dep_name(dep):
     return re.split(r'[<>=~]', dep.lstrip('!'), 1)[0]
 
 
+# These are package-manager metadata exceptions for the reused vendor 4.19
+# kernel. Packages already present in the 25 rootfs are removed from the base
+# state before their real payload is re-added with only the unsatisfiable kmod
+# dependency stripped; no foreign module is installed.
+REMOVE_FROM_BASE = frozenset({'libnetfilter-conntrack3'})
+ADAPTED_PACKAGES = ('firewall', 'xtables-legacy', 'ppp', 'libnetfilter-conntrack3',
+                    'shellsync', 'dockerd', 'docker', 'docker-compose',
+                    'btrfs-progs')
+
+
+def strip_vendor_kernel_deps(name, original):
+    """Return (kept, dropped) APK deps for one adapted package."""
+    dropped = []
+    kept = []
+    for dep in original:
+        dn = dep_name(dep)
+        builtin = dn in a.LEGACY_BUILTIN_DEPS
+        unused = name == 'firewall' and dn in a.LEGACY_UNUSED_DEPS
+        # PPP's kernel components are supplied by the reused vendor artifact,
+        # never by the 6.12 release feed.
+        ppp = name == 'ppp' and dn in {'kmod-ppp', 'kmod-pppoe', 'kmod-pppox', 'kmod-mppe'}
+        # The 25 rootfs carries this userspace library from nftables' default
+        # stack. Keep the library for legacy conntrack consumers but remove its
+        # unavailable 6.12 netlink kmod dependency.
+        conntrack_netlink = (name == 'libnetfilter-conntrack3' and
+                             dn == 'kmod-nf-conntrack-netlink')
+        # 25's shellsync package declares macvlan, but the 4.19 image does
+        # not ship the 6.12 kmod package. shellsync itself remains usable.
+        macvlan = name == 'shellsync' and dn == 'kmod-macvlan'
+        docker = name in a.KMOD_STRIP_PACKAGES and dn in (a.KMOD_STRIP | a.DROP_DEPS)
+        if builtin or unused or ppp or conntrack_netlink or macvlan or docker:
+            dropped.append(dep)
+        else:
+            kept.append(dep)
+    return kept, dropped
+
+
 class ApkPackages:
     def __init__(self, root, apk, managed):
         self.root, self.apk, self.managed = root, apk, managed
@@ -72,6 +109,7 @@ class ApkPackages:
         remove = set(a.NFT_PACKAGES) | {'kernel', 'ppp-mod-pppoe', 'luci-proto-ppp',
             'ntfs3-mount', 'automount', 'luci-app-attendedsysupgrade',
             'attendedsysupgrade-common', 'owut', 'luci', 'luci-light'}
+        remove |= REMOVE_FROM_BASE
         remove |= {name for name in records if name.startswith('kmod-')}
         for name in remove:
             manifest = self.root / 'lib/apk/packages' / (name + '.list')
@@ -99,8 +137,7 @@ class ApkPackages:
             temp = Path(temp)
             # Adapt only the documented kernel-dependency exceptions, using real
             # APK payloads and native mkpkg/add, not a fabricated installed DB.
-            adapted = ['firewall', 'xtables-legacy', 'ppp', 'dockerd', 'docker',
-                       'docker-compose', 'btrfs-progs']
+            adapted = ADAPTED_PACKAGES
             locals_ = []
             adaptations = {}
             checksums = {}
@@ -123,20 +160,7 @@ class ApkPackages:
                     [str(self.apk), 'adbdump', '--format', 'json', str(package)], text=True))
                 info = metadata['info']
                 original = info.get('depends', [])
-                dropped = []
-                deps = []
-                for dep in original:
-                    dn = dep_name(dep)
-                    builtin = dn in a.LEGACY_BUILTIN_DEPS
-                    unused = name == 'firewall' and dn in a.LEGACY_UNUSED_DEPS
-                    # PPP's kernel components are supplied by the reused vendor
-                    # artifact, never by the 6.12 release feed.
-                    ppp = name == 'ppp' and dn in {'kmod-ppp', 'kmod-pppoe', 'kmod-pppox', 'kmod-mppe'}
-                    docker = name in a.KMOD_STRIP_PACKAGES and dn in (a.KMOD_STRIP | a.DROP_DEPS)
-                    if builtin or unused or ppp or docker:
-                        dropped.append(dep)
-                    else:
-                        deps.append(dep)
+                deps, dropped = strip_vendor_kernel_deps(name, original)
                 if not dropped:
                     continue
                 files = temp / (name + '-files')

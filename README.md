@@ -446,8 +446,12 @@ Its package manager is **APK v3**, not opkg: use the release's
 The new `scripts/assemble-2512.py` adapts APK installation while reusing the
 unchanged 24 overlay assembler. Generic 6.12 kernel/kmods and nftables are
 removed; the documented legacy-firewall/Docker built-in dependency adaptations
-are recorded in `/etc/wayne-apk-adaptations.json`. The real APK installed
-database remains authoritative; no opkg database is fabricated or shipped.
+are recorded in `/etc/wayne-apk-adaptations.json`. The 25 adapter also applies
+the same narrow vendor-kernel rule to the two assembly blockers found in the
+first CI attempt: it keeps `libnetfilter-conntrack3` but strips its unavailable
+`kmod-nf-conntrack-netlink` dependency, and keeps `shellsync` while stripping
+`kmod-macvlan`. The real APK installed database remains authoritative; no
+foreign kmod is installed and no opkg database is fabricated or shipped.
 
 The managed IPA ModemManager source (1.22.0 plus the proven embedded/1,mux1
 backend) is compiled **in Actions using the 25.12.1 GCC 14.3 SDK**, not copied
