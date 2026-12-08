@@ -209,6 +209,7 @@ jobs:
           node scripts/test-charge-ui.cjs
           python3 scripts/test-upgrade.py -v
           sh scripts/test-ota.sh
+          python3 scripts/test-bootstrap-diagnostics.py -v
           sh scripts/test-usb-gadget-bringup.sh
 
       - name: Build wayne-diagd userspace (static aarch64, /dev/diag drain)
@@ -400,6 +401,17 @@ jobs:
           print('sha256:', hashlib.sha256(open('build/wayne-openwrt-rom.zip','rb').read()).hexdigest())
           PY
           ls -lh build/wayne-openwrt-rom.zip
+
+      - name: Exercise shipped bootstrap BusyBox against the real OTA rootfs
+        run: |
+          set -euo pipefail
+          BB="$PWD/build/bootstrap/bin/busybox-static"
+          qemu-aarch64-static "$BB" sh -n overlay-system/init
+          qemu-aarch64-static "$BB" --list | grep -Fx chroot
+          mkdir -p build/ota-extract
+          qemu-aarch64-static "$BB" tar -xzf build/rom/system/rootfs.tar.gz -C build/ota-extract
+          proot -R build/ota-extract -q "$(command -v qemu-aarch64-static)" \
+            /lib/ld-musl-aarch64.so.1 --list /sbin/init
 
       - name: Emit OTA manifest
         run: |

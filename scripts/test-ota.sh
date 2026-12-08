@@ -26,7 +26,8 @@ awk '/--- 3b\. Staged OTA install/{p=1} /^\[ -x "\$MNT\/sbin\/init" \]/{p=0} p' 
 mkdir -p "$WORK/ram"
 sed -i -e "s#/tmp/#$WORK/ram/#g" \
     -e "s#/dev/console#$WORK/console.log#g" \
-    -e 's#/bin/busybox-static sync#sync#g' "$WORK/ota-block.sh"
+    -e 's#/bin/busybox-static sync#sync#g' \
+    -e 's#/bin/busybox-static chroot#ota_chroot#g' "$WORK/ota-block.sh"
 
 make_rootfs() {   # $1 = dir, $2 = marker text
     mkdir -p "$1/sbin" "$1/etc" "$1/lib" "$1/usr/bin"
@@ -48,6 +49,11 @@ stage() {  # $1 = mnt dir, $2 = tarball, $3 = correct sha or "bad"
 run_block() { # $1 = mnt dir ; runs the block with MNT bound, no reboot
     MNT="$1" sh -c '
         set -eu
+        BOOT_LOG="$MNT/../ota-ram.log"
+        bootstrap_log() { echo "bootstrap: $*"; }
+        # Fixture init/loader files are not ARM ELF binaries. Inject only this
+        # target-execution seam; published binaries are exercised in CI.
+        ota_chroot() { [ "${OTA_FAIL_MODE:-}" != loader ]; }
         bootstrap_fatal() { echo "FATAL: $*" >&2; exit 3; }
         # Faults affect only the chosen archive operation; rollback uses real tar.
         tar() {
@@ -55,6 +61,7 @@ run_block() { # $1 = mnt dir ; runs the block with MNT bound, no reboot
                 backup:-czf:*/config.prev.tar.gz) return 1 ;;
                 extract:-xzf:*/rootfs.tar.gz) command tar "$@"; return 1 ;;
                 restore:-xzpf:*/config.prev.tar.gz) return 1 ;;
+                rollback:-xzf:*/rootfs.tar.gz|rollback:-xzpf:*/prev-rootfs.tar.gz) return 1 ;;
             esac
             command tar "$@"
         }
@@ -124,7 +131,7 @@ else
 fi
 
 # --- cases 4-6: backup failure and rollback after partial extraction/restore -
-for fault in backup extract restore; do
+for fault in backup extract restore loader; do
     M="$WORK/mnt-$fault"; make_rootfs "$M" "old-version"
     cp -a "$WORK/expected-config" "$M/etc/config"
     stage "$M" "$WORK/new.tar.gz" good
@@ -135,6 +142,7 @@ for fault in backup extract restore; do
     else
         case "$fault" in
             backup) expected='config backup failed' ;;
+            loader) expected='OTA tree invalid' ;;
             *) expected='previous system restored' ;;
         esac
         grep -q "$expected" "$WORK/err" && ok "$fault failure rejected" \
@@ -179,6 +187,17 @@ if run_block "$M8"; then
         && ok "RAM config backup cleaned" || bad "RAM config backup left behind"
 else
     bad "update without previous config aborted: $(cat "$WORK/err")"
+fi
+
+# A failed rollback must not be reported as a restored system.
+MR="$WORK/mnt-rollback"; make_rootfs "$MR" "old-version"
+stage "$MR" "$WORK/new.tar.gz" good
+rm -f "$MR/wayne-ota/boot.prev" "$WORK/ram/boot.prev"
+if OTA_FAIL_MODE=rollback run_block "$MR"; then
+    bad "failed rollback accepted"
+else
+    grep -q 'previous rootfs restore FAILED' "$WORK/err" \
+        && ok "failed rollback reported honestly" || bad "rollback falsely reported restored"
 fi
 
 [ "$FAIL" = 0 ] && { echo "PASS: staged OTA block"; exit 0; }

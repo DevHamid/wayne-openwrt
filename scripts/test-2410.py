@@ -71,7 +71,7 @@ class BootstrapTests(unittest.TestCase):
         import sys
         import shlex
         init = (BASE / 'overlay-system/init').read_text()
-        tail = init[init.index('echo "bootstrap: ', init.index('# --- 4.')):]
+        tail = init[init.index('BOOT_LOG="$MNT/tmp/wayne-bootstrap.log"'):]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             stub = root / 'switch_root'
@@ -85,6 +85,7 @@ class BootstrapTests(unittest.TestCase):
             stub.chmod(0o755)
             harness = (
                 'export BOOTSTRAP_PID=$$\n'
+                'bootstrap_log() { :; }\n'
                 'bootstrap_fatal() { echo "RESCUE: $*"; exit 99; }\n'
                 'MNT=' + shlex.quote(str(root)) + '\n' +
                 tail.replace('/dev/console', shlex.quote(str(root / 'console')))

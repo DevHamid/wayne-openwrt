@@ -199,12 +199,14 @@ class BootstrapOtaTests(unittest.TestCase):
         (tools / 'sync').write_text('#!/bin/sh\nexit 127\n')
         (tools / 'sync').chmod(0o755)
         bb = root / 'busybox-static'
-        bb.write_text('#!/bin/sh\necho "$*" >> "$STATIC_CALLS"\ntest "$1" = sync\n')
+        bb.write_text('#!/bin/sh\necho "$*" >> "$STATIC_CALLS"\ncase "$1" in sync|chroot) exit 0;; *) exit 1;; esac\n')
         bb.chmod(0o755)
         block = block.replace('/bin/busybox-static', str(bb))
         block = block.replace('/tmp/', str(root / 'ram') + '/')
         block = block.replace('/dev/console', str(root / 'console'))
-        return subprocess.run(['sh', '-c', 'bootstrap_fatal() { echo "$*" >&2; exit 3; };\n' + block],
+        return subprocess.run(['sh', '-c', 'bootstrap_log() { :; };\n'
+                               'BOOT_LOG="$MNT/../ram/bootstrap.log"\n'
+                               'bootstrap_fatal() { echo "$*" >&2; exit 3; };\n' + block],
                               env=dict(os.environ, MNT=str(mnt), STATIC_CALLS=str(root / 'sync-calls'),
                                        PATH=str(tools) + ':' + os.environ['PATH']),
                               capture_output=True, text=True, timeout=5)
@@ -214,7 +216,9 @@ class BootstrapOtaTests(unittest.TestCase):
         result = self.run_block(root, '', valid=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue((root / 'sync-calls').exists(), 'bootstrap lacks a standalone sync applet')
-        self.assertEqual((root / 'sync-calls').read_text().splitlines(), ['sync', 'sync'])
+        calls = (root / 'sync-calls').read_text().splitlines()
+        self.assertEqual([call for call in calls if call == 'sync'], ['sync', 'sync'])
+        self.assertTrue(any(call.startswith('chroot ') for call in calls))
 
     def test_flag_values_are_not_executed_as_shell(self):
         with tempfile.TemporaryDirectory() as temp:
