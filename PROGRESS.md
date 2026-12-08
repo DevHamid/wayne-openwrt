@@ -158,6 +158,16 @@ dashboard enables Switch SIM only when that holds. [Live evidence and exact
 outputs](docs/evidence/wayne-sim-switch-live-verified.txt); [background
 investigation](docs/wayne-sim-switch-investigation.md).
 
+The **Wayne Radio** page offers the same switch through its own "Switch to other
+SIM" button, which calls the identical confirmed dashboard control. That button
+appeared permanently greyed on the running device: the installed Radio view read
+the session grant as `result[1].access` after LuCI's `rpc.declare` had already
+unwrapped it to a boolean, so a *granted* permission collapsed to
+`dashboard_write_allowed=false`. The ACL was never the cause. Fixed in
+`4fc8755`, covered by `scripts/test-wayne-radio.cjs`, and the corrected
+`radio.js`/`radio-lib.uc` are deployed to the running device (no reflash).
+[Root cause, UX decision and on-device deployment](docs/wayne-radio-sim-permission.md).
+
 ## LTE boot reliability investigation — not yet fixed
 
 Six rebooted phone boots were captured. The current modem already has the right

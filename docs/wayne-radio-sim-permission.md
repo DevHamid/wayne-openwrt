@@ -64,3 +64,35 @@ The Home dashboard renderer, control backend and ACL are unchanged; its
 previously verified two-direction switching was not repeated. No reboot, flash,
 live SIM change or rpcd restart was performed. The documentation-only evidence
 update does not change the inputs verified by the code-commit CI run.
+
+## On-device deployment to HEAD (8 December 2026, this run)
+
+The running device still carried the **pre-`4fc8755`** Radio view, which is why
+the user saw the button greyed. Independent re-confirmation on the live device:
+
+- `session.access('ubus','wayne.dashboard','control')` returned `{"access":true}`
+  for an authenticated root session (verified two ways: `ubus call` over SSH and
+  an in-browser `fetch` to `/ubus/` returning `[0,{"access":true}]`). The ACL was
+  never the gate — root login has `list write '*'` in `/etc/config/rpcd`.
+- The installed `/www/luci-static/resources/rpc.js` `expect` block resolves
+  `expect:{access:false}` to the bare boolean, proving the old
+  `result[1].access === true` read `undefined` and forced
+  `dashboard_write_allowed=false`.
+
+The two userspace files touched by `4fc8755` were copied to the running device
+so the fix is live without waiting for the next ROM:
+
+| file | before | after (= HEAD) |
+|---|---|---|
+| `/www/luci-static/resources/view/wayne-modem/radio.js` | `ee3bf0ff…` | `0af4d03f…` |
+| `/usr/lib/wayne/radio-lib.uc` | `a14365f5…` | `8ba2d019…` |
+
+Originals were backed up on-device under `/root/wayne-simfix-backup-<ts>/`;
+restore is a plain `cp` back (no partition write, no reboot, no flash). The
+deployed files are byte-identical to the CI-built overlay at `4fc8755`, so the
+next ROM flash is a no-op for these paths. A browser render of the enabled
+button through the SSH HTTP tunnel stalled at LuCI's "Loading view…" placeholder
+(the radio `load()` rpc is too slow over the double-SSH proxy), so enablement is
+asserted from the live `access:true` result plus `rpc.js` plus regression test
+"boolean dashboard grant reaches first render" rather than from a tunnel
+screenshot. A hard refresh of the Radio page picks up the fixed `radio.js`.
