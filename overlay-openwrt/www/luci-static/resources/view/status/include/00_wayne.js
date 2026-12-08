@@ -86,7 +86,7 @@ return baseclass.extend({
 			// Enabled when the modem reports a usable USIM in both slots.
 			sim: !!lte.sim_switch_supported, restart: d.power && d.power.restart, poweroff: d.power && d.power.poweroff
 		};
-		var captions = { sim: lte.sim_slot != null ? _('Data SIM slot ') + lte.sim_slot : _('Switch data SIM'), restart: _('Reboot phone'), poweroff: _('Physical button to turn on') };
+		var captions = { sim: lte.sim_slot != null ? _('Data SIM slot ') + lte.sim_slot : _('Switch data SIM'), bluetooth: bt.blocked ? _('Hardware blocked') : bt.enabled ? _('Power on · no pairing') : _('Powered off'), restart: _('Reboot phone'), poweroff: _('Physical button to turn on') };
 		Object.keys(this.buttons).forEach(L.bind(function(action) {
 			var b = this.buttons[action], state = states[action];
 			b.disabled = !valid || !available[action];
@@ -123,13 +123,13 @@ return baseclass.extend({
 				E('h4', {}, _('Quick actions')),
 				E('div', { 'class': 'wayne-actions' }, [
 					this.makeButton('airplane', _('Airplane mode'), true), this.makeButton('data', _('Mobile data'), true),
-					this.makeButton('wifi', _('Wi-Fi'), true), this.makeButton('bluetooth', _('Bluetooth'), true),
+					this.makeButton('wifi', _('Wi-Fi'), true), this.makeButton('bluetooth', _('Bluetooth power'), true),
 					this.makeButton('flashlight', _('Back flashlight'), true),
 					this.makeButton('flashlight_front', _('Front flashlight'), true),
 					this.makeButton('sim', _('Switch SIM'), false), this.makeButton('restart', _('Restart'), false),
 					this.makeButton('poweroff', _('Power off'), false)
 				]),
-				E('p', { 'class': 'wayne-detail' }, _('Switch SIM moves the data subscription to the other card: mobile data drops and reconnects on the new SIM. Bluetooth controls radio power, not pairing. Front and back flashlights are separate LEDs. Each stays on until turned off and uses extra power. Radio toggles are temporary until reboot.')),
+				E('p', { 'class': 'wayne-detail' }, _('Switch SIM moves the data subscription to the other card and briefly interrupts mobile data. Bluetooth power is not pairing or tethering; turn it off when unused. Front and back flashlights stay on until turned off. Quick-action power states last until reboot. Saved band/mode policies on Wayne Radio can be restored at boot when boot re-apply is enabled; exact cell lock is not supported.')),
 				this.notice
 			]), this.freshness
 		]);

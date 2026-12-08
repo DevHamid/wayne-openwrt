@@ -63,9 +63,10 @@ class DashboardPackaging(unittest.TestCase):
 def backend_fixture():
     source = (OVERLAY / 'usr/lib/wayne/dashboard.uc').read_text()
     definitions = '\n'.join(line for line in source.split('let output;')[0].splitlines() if not line.startswith('import ') and not line.startswith('#!'))
+    library = (OVERLAY / 'usr/lib/wayne/radio-lib.uc').read_text().replace('export function ', 'function ')
     # Substitute only imports and entry point. All production functions execute
     # unchanged on the native ucode runtime, against isolated fake hardware.
-    return (BASE / 'scripts/fixtures/dashboard-prelude.uc').read_text() + '\n' + definitions + '\n' + (BASE / 'scripts/fixtures/dashboard-assertions.uc').read_text()
+    return (BASE / 'scripts/fixtures/dashboard-prelude.uc').read_text() + '\n' + library + '\n' + definitions + '\n' + (BASE / 'scripts/fixtures/dashboard-assertions.uc').read_text()
 
 
 if __name__ == '__main__':

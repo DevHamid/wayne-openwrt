@@ -1,8 +1,23 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 7 December 2026**
+**Plain-English status · 8 December 2026**
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
+
+## Dashboard regression check (8 December 2026)
+
+The phone had a mixture of old dashboard files and newer modem controls. Its
+old screen still said SIM switching was unavailable, even though the live modem
+successfully switched to the other card and back, restoring mobile data each time.
+A complete updated image is being prepared so the screen and backend agree.
+
+Bluetooth pairing is not installed. The button is now clearly named **Bluetooth
+power**; its off action blocks the controller rather than pretending to disconnect
+a paired device. The live power control was exercised on and off and left off.
+This is not a measured battery-life claim. The dashboard also distinguishes its
+on/off buttons from saved band and network-mode choices, which have a separate
+optional restore-at-startup setting. Exact cell locking remains unsupported.
+The new image and another controlled reboot still need verification.
 
 ## SIM switching — WORKING and on-device verified
 

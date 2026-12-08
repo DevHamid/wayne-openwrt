@@ -65,6 +65,14 @@ test('dual SIM inventory extracts states without publishing card identifiers', (
   assert.equal(s.slots[1].applications[0].state, 'detected');
   assert.ok(!JSON.stringify(s).includes('SECRET'));
 });
+test('both real USIM AIDs enable switching without selecting the slot-1 ISIM', () => {
+  const s = c.parse_uim("Primary GW: slot '1', application '1'\nSlot [1]:\nCard state: 'present'\nApplication [1]:\nApplication type: 'usim (2)'\nApplication ID:\nA0:00:00:00:87:10:02:F2:30:FF:01:89:07:02:00:00\nApplication [2]:\nApplication type: 'isim (5)'\nApplication ID:\nA0:00:00:00:87:10:04:F2:30:FF:01:89:07:02:00:00\nSlot [2]:\nCard state: 'present'\nApplication [1]:\nApplication type: 'usim (2)'\nApplication state: 'detected'\nApplication ID:\nA0:00:00:00:87:10:02:FF:86:11:04:89:FF:FF:FF:FF\n");
+  assert.equal(c.sim_can_switch(s), true);
+  assert.equal(c.sim_usim_aid(s.slots[0]), 'A0000000871002F230FF018907020000');
+  assert.equal(c.sim_usim_aid(s.slots[1]), 'A0000000871002FF86110489FFFFFFFF');
+  s.slots[1].applications[0].aid = null;
+  assert.equal(c.sim_can_switch(s), false);
+});
 test('snapshot output is allowlisted and preserves serving cell vs neighbors', () => {
   const info = { 'dbus-path': '/org/freedesktop/ModemManager1/Modem/0', generic: {
     state: 'connected', plugin: 'qcom-soc', 'equipment-identifier': 'PRIVATE_IMEI',

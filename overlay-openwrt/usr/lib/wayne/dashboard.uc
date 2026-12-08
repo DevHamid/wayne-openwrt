@@ -167,9 +167,11 @@ function checked(result, message) { if (result.rc != 0) die(message + ': ' + res
 function set_modem(enabled) { checked(mm([enabled ? '--enable' : '--disable']), 'Modem request failed'); };
 function set_bluetooth(enabled) {
 	let b = bluetooth();
-	if (!b.supported || b.blocked) die(b.reason);
+	if (!b.supported || (enabled && b.blocked)) die(b.reason);
 	if (writefile(b.path + '/soft', enabled ? '0\n' : '1\n') == null) die('Cannot write Bluetooth rfkill');
-	if (bluetooth().enabled !== enabled) die('Bluetooth power readback mismatch');
+	let actual = bluetooth();
+	if (actual.enabled !== enabled || text(b.path + '/soft') != (enabled ? '0' : '1'))
+		die('Bluetooth power readback mismatch');
 };
 function set_flashlight(enabled) {
 	let f = flashlight();

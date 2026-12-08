@@ -4,6 +4,31 @@
 
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
+## Live regression qualification (8 December 2026)
+
+The running build marker was `4969544` (ImmortalWrt 24.10.4), but its backend
+files already matched `af0766e` byte-for-byte. The installed `00_wayne.js` was
+older: it still disabled Switch SIM and displayed the obsolete firmware warning.
+Live `wayne.dashboard status` returned `sim_switch_supported:true`. The real
+ubus control path moved Primary GW 1→2→1 with registration `home` and modem
+`connected` after each request. The parser correctly uses slot 1's **USIM** AID
+(`A0000000871002F230FF018907020000`), not its ISIM AID (`…1004…`).
+
+Bluetooth has a `bt_power` rfkill platform controller, but no HCI adapter,
+`bluetoothctl`, `hciconfig`, or BlueZ daemon; pairing/tethering is not shipped.
+The existing ubus on/off path read back `soft=0` then `soft=1`, ending off.
+The control now explicitly checks the soft-block state and permits an off request
+even when hardware-blocked; a native ucode negative-control fixture reproduces
+the previous refusal. The UI labels the operation **Bluetooth power** and separates
+quick-action power state from the Radio page's opt-in durable band/mode policy.
+Independent regulator readback also showed `pm660_l6`, `pm660_l9`, `pm660_l19`,
+and `pm660l_bob_pin1` change from `0 disabled` to `1 enabled` and back to
+`0 disabled` during the ubus round trip. This verifies removal of these power
+votes; battery-current savings have not been measured.
+
+CI-built full-image deployment and a new controlled reboot proof are still pending;
+source and live-overlay observations above do not certify the new OTA image.
+
 ## Home/status pocket-modem dashboard
 
 **Status → Overview** now starts with live Battery, LTE signal and Wi-Fi tiles,

@@ -28,6 +28,11 @@ reject({action:'data', enabled:true, confirmation:'wrong'}, 'missing confirmatio
 reject(request('data', 'true'), 'string boolean is refused');
 check(control(request('bluetooth', true)).verified && bluetooth().enabled, 'Bluetooth on requires rfkill readback');
 check(control(request('bluetooth', false)).verified && !bluetooth().enabled, 'Bluetooth off requires rfkill readback');
+files['/sys/class/rfkill/rfkill0/hard'] = '1\n';
+files['/sys/class/rfkill/rfkill0/soft'] = '0\n';
+check(control(request('bluetooth', false)).verified && files['/sys/class/rfkill/rfkill0/soft'] == '1\n', 'Bluetooth shutdown still soft-blocks a hardware-blocked controller');
+reject(request('bluetooth', true), 'hardware-blocked Bluetooth cannot be powered on');
+files['/sys/class/rfkill/rfkill0/hard'] = '0\n';
 check(status().flashlight.supported && status().flashlight.enabled == false && status().flashlight.max == 255, 'flashlight reports the torch LED sysfs node, off by default, with its real scale');
 reject(request('flashlight', 'true'), 'string boolean is refused for flashlight');
 reject({action:'flashlight', enabled:true, confirmation:'wrong'}, 'flashlight requires explicit confirmation');
