@@ -67,7 +67,7 @@ jobs:
           rm -rf feeds/packages/net/modemmanager
           cp -a mm-recipe/net/modemmanager feeds/packages/net/modemmanager
           grep -qx 'PKG_VERSION:=1.22.0' package/feeds/packages/modemmanager/Makefile
-          sed -i 's/^PKG_RELEASE:=.*/PKG_RELEASE:=24.2512/' package/feeds/packages/modemmanager/Makefile
+          sed -i 's/^PKG_RELEASE:=.*/PKG_RELEASE:=2512/' package/feeds/packages/modemmanager/Makefile
       - name: Apply proven source-pinned managed bearer backend
         run: |
           set -euo pipefail
@@ -96,8 +96,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          find "$SDK/bin" -name 'modemmanager-1.22.0-r24.2512.apk' -exec cp {} out/ \;
-          test -f out/modemmanager-1.22.0-r24.2512.apk
+          find "$SDK/bin" -name 'modemmanager-1.22.0-r2512.apk' -exec cp {} out/ \;
+          test -f out/modemmanager-1.22.0-r2512.apk
           cp managed.patch out/
           git rev-parse HEAD > out/source-commit.txt
           sha256sum out/*.apk > out/SHA256SUMS
