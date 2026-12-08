@@ -17,6 +17,20 @@ files[B+'capacity'] = '98\n';
 check(tick().inhibited, 'hysteresis holds inhibition');
 files[B+'capacity'] = '95\n';
 check(!tick().owned && text(Q+'restrict_cur') == '1000000', 'lower threshold releases vote and restores original restriction current');
+files[B+'capacity'] = '100\n';
+check(control(params(true,80)).inhibited && config.enabled == '1', 'enable at 80 persists and engages at full capacity');
+files[B+'capacity'] = '79\n';
+check(tick().inhibited, '80 percent policy holds below the upper threshold');
+files[B+'capacity'] = '76\n';
+check(tick().inhibited, '80 percent policy holds above the resume threshold');
+files[B+'capacity'] = '75\n';
+check(!tick().owned && text(Q+'restrict_chg') == '0', '80 percent policy releases at 75');
+files[B+'capacity'] = '79\n';
+check(!tick().owned, 'released policy waits for the upper threshold before re-engaging');
+files[B+'capacity'] = '80\n';
+check(tick().inhibited, '80 percent policy re-engages at 80');
+files[B+'capacity'] = '101\n';
+check(!tick().owned, 'capacity above 100 releases rather than guessing SOC');
 files[B+'capacity'] = '100\n'; tick();
 files[B+'capacity'] = 'broken';
 check(!tick().owned, 'invalid capacity releases owned vote');
@@ -30,5 +44,20 @@ reject(params(true,80), 'external restriction not stolen');
 files[Q+'restrict_chg'] = '0\n'; fail_fcc = true;
 let failed = false; try { control(params(true,80)); } catch (e) { failed = true; }
 check(failed && !owner() && text(Q+'restrict_chg') == '0', 'failed hardware FCC readback rolls back owned vote');
+fail_fcc = false;
+files['/sys/class/power_supply/parallel/input_suspend'] = '0\n';
+failed = false; try { control(params(true,80)); } catch (e) { failed = true; }
+check(failed && !owner() && text(Q+'restrict_chg') == '0', 'parallel readback disagreement releases only owned restriction');
+files['/sys/class/power_supply/parallel/input_suspend'] = '1\n';
+control(params(true,80));
+files[B+'input_suspend'] = '1\n';
+failed = false; try { tick(); } catch (e) { failed = true; }
+check(failed && !owner() && text(B+'input_suspend') == '1', 'external input suspension preserved while owned restriction is released');
+files[B+'input_suspend'] = '0\n';
+control(params(true,80));
+files[Q+'restrict_cur'] = '500000\n';
+let before = length(writes);
+failed = false; try { release(); } catch (e) { failed = true; }
+check(failed && length(writes) == before && text(Q+'restrict_cur') == '500000', 'release refuses an externally replaced restriction current');
 for (let path in writes) check(index([Q+'restrict_chg',Q+'restrict_cur',STATE],path) >= 0, 'writes limited to restriction pair and ownership journal');
 print('PASS native charge checks=' + checks + '; hardware writes=0\n');
