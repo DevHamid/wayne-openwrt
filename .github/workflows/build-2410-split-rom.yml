@@ -285,6 +285,8 @@ jobs:
           if [ "$USERLAND_RELEASE" = '24.10.4' ]; then python3 scripts/check-luci-apps.py build/openwrt; fi
           R=build/openwrt
           python3 scripts/check-router-rootfs.py "$R" --qemu "$(command -v qemu-aarch64-static)"
+          python3 scripts/test-power-storage.py --emit-ucode | \
+            qemu-aarch64-static -L "$R" "$R/usr/bin/ucode" -
           install -D -m 0755 overlay-common/usb-gadget.sh "$R/usr/lib/wayne/usb-gadget.sh"
           test -x "$R/usr/lib/wayne/usb-gadget.sh"
           grep -Fq '/usr/lib/wayne/usb-gadget.sh' "$R/etc/init.d/usb-gadget"
