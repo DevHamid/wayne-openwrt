@@ -136,7 +136,7 @@ jobs:
         working-directory: ${{ env.SDKDIR }}
         run: |
           set -euo pipefail
-          OUT="$GITHUB_WORKSPACE/community-out"
+          export OUT="$GITHUB_WORKSPACE/community-out"
           mkdir -p "$OUT"
           # Only ship the 5 target apps + their non-feed deps (tailscale,
           # block-mount, parted, fdisk, lsblk) that the rootfs can't get from
@@ -148,9 +148,11 @@ jobs:
                 luci-lib-taskd luci-lib-xterm taskd script-utils'
           find bin/packages bin/targets -name '*.ipk' -print0 \
             | xargs -0 -I{} bash -c 'f="{}"; b=$(basename "$f" .ipk); p=${b%%_*};
-                 case " '"$WANT"' " in *" $p "*) cp -n "$f" "$OUT"/ ;; esac' || true
+                 case " '"$WANT"' " in *" $p "*) cp -n "$f" "$OUT"/ ;; esac'
           echo "=== collected ==="; ls -lh "$OUT"
-          test -n "$(ls -A "$OUT")" || { echo "::error::no ipks collected"; exit 1; }
+          for p in luci-app-guest-wifi luci-app-store luci-app-advanced luci-app-tailscale-community luci-app-mini-diskmanager luci-lib-taskd luci-lib-xterm taskd; do
+            compgen -G "$OUT/${p}_*.ipk" >/dev/null || { echo "::error::missing package $p"; exit 1; }
+          done
           python3 - <<'PY'
           import gzip, hashlib, io, os, tarfile
           out=os.environ['GITHUB_WORKSPACE']+'/community-out'
