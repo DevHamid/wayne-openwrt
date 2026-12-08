@@ -17,9 +17,15 @@ Live config, DT and sysfs were checked rather than inferred from that branch.
 
 The live DT model is `SDM 660 PM660 + PM660L MTP, Wayne`. The physical charger
 is `qcom,qpnp-smb2` on PM660; the parallel supply identifies `smb1351`.
-Resolved running config includes `CONFIG_POWER_SUPPLY=y`, `CONFIG_QPNP_SMB2=y`,
+The CI kernel build's bundled `.config` (artifact `wayne-openwrt` from run
+`48086940455`, for source `f6721685969a5ee5210ff8630821d9441a6e5be0`, branch
+`adios-wayne`) sets `CONFIG_POWER_SUPPLY=y`, `CONFIG_QPNP_SMB2=y`,
 `CONFIG_SMB1351_USB_CHARGER=y`, `CONFIG_QPNP_FG_GEN3=y` and
-`CONFIG_SMB138X_CHARGER=y`. SMB5/SMBLITE and generic QCOM_SMBB are disabled.
+`CONFIG_MACH_LONGCHEER=y`. `CONFIG_QPNP_SMB5`, `CONFIG_QPNP_SMBLITE`, and
+`CONFIG_CHARGER_QCOM_SMBB` are unset. The repository's
+`kernel-config-fragment.txt` adds general OpenWrt options, not SMB2 charger
+controls. These config values identify the selected drivers, not a bypass
+feature.
 
 Important ABI distinctions:
 
@@ -98,6 +104,52 @@ This is real **charge-current inhibition**. The battery remains electrically
 connected, may supply load transients/deficits, and small gauge current is not
 proof of zero battery flow. True battery isolation/USB-only bypass is **not
 exposed or qualified**. Do not advertise it as bypass or batteryless operation.
+
+The repository therefore supports PM660 USB/DC input power-path management and
+charge inhibit/disable, but it does not expose or qualify a runtime battery
+isolation/pass-through mode for Wayne. For this kernel and device tree, the
+answer to “can the phone run from USB with its battery disconnected?” is **no
+supported true-bypass capability**. The checked sources cannot establish
+whether unused PMIC silicon features could be driven by undocumented
+raw-register experiments; they provide no evidence those are safe.
+
+Driver evidence is pinned to kernel source commit
+`f6721685969a5ee5210ff8630821d9441a6e5be0`:
+
+- `drivers/power/supply/qcom/qpnp-smb2.c`, `smb2_batt_props[]`, registers
+  `INPUT_SUSPEND` and `SET_SHIP_MODE`; `CHARGING_ENABLED` is conditional on
+  `CONFIG_MACH_LONGCHEER`. There is no exported charge-disable,
+  BATFET-disconnect, or bypass property in this list.
+- `smb2_batt_set_prop()` routes `CHARGING_ENABLED` to
+  `lct_set_prop_input_suspend()`. In `smb-lib.c`, that wrapper calls
+  `smblib_set_prop_input_suspend()`, which votes USB input current to 0 and
+  suspends DC. It cuts the input path, not the battery connection; do not use
+  `/sys/class/power_supply/battery/charging_enabled` for this goal.
+- `smblib_chg_disable_vote_callback()` toggles `CHARGING_ENABLE_CMD_REG` /
+  `CHARGING_ENABLE_CMD_BIT` behind the internal `CHG_DISABLE` votable. The SMB2
+  battery-property ABI does not export that vote as a user sysfs switch. Even
+  if a controlled charge-disable interface were added, stopping charge would
+  not establish battery isolation or USB-only operation.
+- `POWER_SUPPLY_PROP_SET_SHIP_MODE` is a ship-mode command, not a supported
+  runtime bypass. The `BATFET_SHUTDOWN_CFG_BIT` in `smb-reg.h` is a register
+  configuration bit, not a public runtime battery-disconnect interface.
+  `qcom,batteryless-platform` in `qpnp-smb2.txt` means the platform has no
+  battery and its battery properties are faked; the Wayne charger node does
+  not set it. None of these is an appropriate active-device bypass control.
+- The binding describes `qcom,chg-inhibit-threshold-mv` as a voltage threshold
+  at charger insertion, not a runtime SOC limit; the Wayne node does not set
+  it. SMB2 power-path status/register code reports input-path status, not a
+  supported battery-disconnect switch.
+
+The best supported user policy is already implemented: set limit to `100` and
+hysteresis to the minimum supported `2` percentage points. At/above 100%, the
+controller votes restricted FCC to zero and disables parallel charging while
+leaving USB input unsuspended; it resumes charging at 98%. This minimizes time
+charging at full without risking an indefinite no-recharge latch that could
+drain the battery under load. It is **not** bypass: the battery remains
+connected and may supplement system load. No kernel/sysfs or `charge.uc`
+bypass change is safe or supported by this evidence, so this branch clarifies
+the source-backed capability boundary and best achievable setting.
 
 ## Internal storage: existing Android media exposed read-only
 
