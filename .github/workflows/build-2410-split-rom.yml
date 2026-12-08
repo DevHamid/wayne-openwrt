@@ -19,6 +19,26 @@ on:
         description: 'Run id of "Build community LuCI packages (24.10 SDK)" whose community-packages-2410 artifact to inject (empty = build WITHOUT the community LuCI apps)'
         required: false
         default: ''
+  workflow_call:
+    inputs:
+      source_run:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        default: ''
+      release_tag:
+        type: string
+        default: ''
+      community_run:
+        type: string
+        default: ''
+      userland_release:
+        type: string
+        default: '24.10.4'
+      managed_mm_run:
+        type: string
+        default: ''
   push:
     # Single push block: `tags` is the only key, so a `v*` tag push triggers this
     # workflow directly (GitHub ANDs branches+paths+tags WITHIN one block, but a
@@ -49,10 +69,38 @@ jobs:
       # Empty (dispatch default, and every tag push) => assemble WITHOUT the
       # community LuCI apps (assemble-2410.py's COMMUNITY_FEED stays empty).
       COMMUNITY_RUN: ${{ inputs.community_run }}
+      USERLAND_RELEASE: ${{ inputs.userland_release || '24.10.4' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Validate release isolation
+        run: |
+          set -euo pipefail
+          case "$USERLAND_RELEASE" in 24.10.4|25.12.1) ;; *) exit 1 ;; esac
+          if [ "${USERLAND_RELEASE:-24.10.4}" = 25.12.1 ]; then
+            test -z "$COMMUNITY_RUN"
+            case "$RELEASE_TAG" in ''|testbuild-25.12.1-*) ;; *) echo '25 must use a testbuild-25.12.1-* tag'; exit 1 ;; esac
+          fi
+
+      - name: Download managed ModemManager APK (25 SDK only)
+        if: env.USERLAND_RELEASE == '25.12.1'
+        uses: actions/download-artifact@v4
+        with:
+          name: wayne-managed-modemmanager-2512
+          run-id: ${{ inputs.managed_mm_run }}
+          github-token: ${{ github.token }}
+          path: build/managed-mm-2512
+
+      - name: Install pinned APK v3 host tooling (25 only)
+        if: env.USERLAND_RELEASE == '25.12.1'
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o "$RUNNER_TEMP/apk-static.apk" https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.11-r0.apk
+          echo '2f09bd13af3e6c215ec26c4520b38c33013a5700a0e99a6d6625f9a1a3722a8e  '"$RUNNER_TEMP/apk-static.apk" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/apk-static.apk" -C "$RUNNER_TEMP" sbin/apk.static
+          "$RUNNER_TEMP/sbin/apk.static" --version
 
       - name: Install archive tools
         run: |
@@ -208,9 +256,19 @@ jobs:
           WAYNE_COMMUNITY_FEED: ${{ env.COMMUNITY_RUN != '' && format('{0}/build/community-feed', github.workspace) || '' }}
         run: |
           set -euo pipefail
-          bash scripts/build-wlfw.sh "$GITHUB_WORKSPACE/build/wlfw-out"
-          test -x "$GITHUB_WORKSPACE/build/wlfw-out/wayne-wlfw"
-          python3 scripts/assemble-2410.py --source source --out build/openwrt --source-run "$SOURCE_RUN"
+          if [ "${USERLAND_RELEASE:-24.10.4}" = 25.12.1 ]; then
+            bash scripts/build-wlfw.sh "$GITHUB_WORKSPACE/build/wlfw-out"
+            test -x "$GITHUB_WORKSPACE/build/wlfw-out/wayne-wlfw"
+            MM=$(find build/managed-mm-2512 -name 'modemmanager-*.apk' -print -quit)
+            test -n "$MM"
+            python3 scripts/assemble-2512.py --source source --out build/openwrt --source-run "$SOURCE_RUN" \
+              --apk "$RUNNER_TEMP/sbin/apk.static" --managed-mm "$MM"
+          else
+            bash scripts/build-wlfw.sh "$GITHUB_WORKSPACE/build/wlfw-out"
+            test -x "$GITHUB_WORKSPACE/build/wlfw-out/wayne-wlfw"
+            python3 scripts/assemble-2410.py --source source --out build/openwrt --source-run "$SOURCE_RUN"
+            test -x build/openwrt/usr/lib/wayne/wayne-wlfw
+          fi
           test -x build/openwrt/usr/lib/wayne/wayne-wlfw
           R=build/openwrt
           python3 scripts/check-router-rootfs.py "$R" --qemu "$(command -v qemu-aarch64-static)"
@@ -228,7 +286,7 @@ jobs:
           test -n "$KV"
           test -f "$R/lib/modules/$KV/kernel/drivers/video/backlight/qcom-spmi-wled.ko"
           test -f "$R/lib/modules/$KV/kernel/drivers/soc/qcom/modem-boot.ko"
-          python3 -c "import json;d=json.load(open('$R/etc/wayne-build.json'));assert d['rootfs']=='24.10.4',d['rootfs']"
+          python3 -c "import json,os;d=json.load(open('$R/etc/wayne-build.json'));assert d['rootfs']==os.environ['USERLAND_RELEASE'],d['rootfs']"
           echo "KV=$KV" >> "$GITHUB_ENV"
 
       - name: Stage modem firmware into the system rootfs
@@ -298,7 +356,7 @@ jobs:
             grep -Fxq "$entry" build/rom-rootfs.list || { echo "::error::rootfs missing $entry"; exit 1; }
           done
           tar -xzf "$T" -O ./etc/wayne-build.json > build/wayne-build.json
-          grep -q '"rootfs": "24.10.4"' build/wayne-build.json
+          grep -q "\"rootfs\": \"$USERLAND_RELEASE\"" build/wayne-build.json
           cp recovery/update-binary build/rom/META-INF/com/google/android/update-binary
           cp recovery/updater-script build/rom/META-INF/com/google/android/updater-script
           (cd build/rom && zip -qr ../wayne-openwrt-rom.zip .)
@@ -350,7 +408,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: wayne-openwrt-2410-rom
+          name: ${{ env.USERLAND_RELEASE == '25.12.1' && 'wayne-openwrt-25.12.1-testbuild-rom' || 'wayne-openwrt-2410-rom' }}
           if-no-files-found: error
           path: |
             build/wayne-openwrt-rom.zip
@@ -442,6 +500,13 @@ jobs:
             --git . --from "$BASE" --to HEAD --version "$TAG" --date "$DATE" \
             --repo "$GITHUB_REPOSITORY" --exclude chore,ci,test --legacy-map "$LEGACY_MAP" \
             --out "$RUNNER_TEMP/notes.md"
+          if [ "${USERLAND_RELEASE:-24.10.4}" = 25.12.1 ]; then
+            cat >> "$RUNNER_TEMP/notes.md" <<'EOF'
+
+          ## ImmortalWrt 25.12.1 TESTBUILD
+          APK userspace + reused vendor 4.19 kernel and matching modules. Managed IPA ModemManager was rebuilt with the 25.12.1 SDK, not copied from 24.10. Optional 24 SDK community apps, third-party themes and SMS LuCI app are omitted; bootstrap theme remains. This build has not been flashed or hardware-qualified. Back up first; do not use native sysupgrade/LuCI upload for WAYNEUP1. vendorUP.zip remains separate and optional.
+          EOF
+          fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease="$PRERELEASE" --notes-file "$RUNNER_TEMP/notes.md"
           else

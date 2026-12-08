@@ -96,8 +96,26 @@ def check(root):
         assert defaults.get(key) == '0', key
     assert not any(s['name'] == 'wlan' for s in configs['network']), 'retired wlan network'
 
-    packages = {p['Package']: p for p in assembly.package_fields(
-        (root / 'usr/lib/opkg/status').read_text())}
+    status = root / 'usr/lib/opkg/status'
+    if status.exists():
+        packages = {p['Package']: p for p in assembly.package_fields(status.read_text())}
+    else:
+        # 25.12 uses APK. Read real installed records; no opkg database is shipped.
+        import re
+        packages = {}
+        for block in (root / 'lib/apk/db/installed').read_text().split('\n\n'):
+            fields = {}
+            for line in block.splitlines():
+                if len(line) > 1 and line[1] == ':' and line[0] not in fields:
+                    fields[line[0]] = line[2:]
+            if 'P' not in fields:
+                continue
+            name = lambda dep: re.split(r'[<>=~]', dep, 1)[0]
+            packages[fields['P']] = {
+                'Package': fields['P'], 'Version': fields['V'],
+                'Depends': ', '.join(name(dep) for dep in fields.get('D', '').split() if not dep.startswith('!')),
+                'Provides': ', '.join(name(dep) for dep in fields.get('p', '').split()),
+            }
     assert not (assembly.NFT_PACKAGES & packages.keys()), 'nft backend still installed'
     required = {'firewall', 'iptables-zz-legacy', 'xtables-legacy', 'libip4tc2', 'libip6tc2',
                 'libiptext0', 'libiptext6-0', 'libxtables12', 'dnsmasq', 'modemmanager',

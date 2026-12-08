@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""ImmortalWrt 25.12.1 APK adapter for the unchanged Wayne overlay assembler.
+
+Never mix 24.10 IPKs with the APK rootfs. The managed MM package must be built
+against the 25.12 SDK by this run before assembly is attempted.
+"""
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('wayne_assembly', HERE / 'assemble-2410.py')
+assert spec is not None and spec.loader is not None
+a = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(a)
+VERSION = '25.12.1'
+RELEASE = 'https://downloads.immortalwrt.org/releases/' + VERSION + '/'
+ROOTFS_SHA256 = '55945c8ef456e1b1dfc0d9d3f5456e5ba65d653c47a1fcc24a8c028c81626f9c'
+FEEDS = [RELEASE + 'targets/armsr/armv8/packages/'] + [
+    RELEASE + 'packages/aarch64_generic/' + feed + '/'
+    for feed in ('base', 'packages', 'luci')]
+# No 25 SDK builds exist for these optional 24-only packages. Do not import IPKs.
+OMITTED = ['luci-theme-aurora', 'luci-app-aurora-config', 'luci-theme-shadcn',
+           'luci-app-sms-manager', 'luci-app-guest-wifi', 'luci-app-store',
+           'luci-app-advanced', 'luci-app-tailscale-community',
+           'luci-app-mini-diskmanager']
+REQUESTED = ['iw', 'iwinfo', 'wpad-basic-mbedtls', 'wifi-scripts', 'wireless-regdb',
+             'firewall', 'iptables-zz-legacy', 'dnsmasq', 'modemmanager',
+             'luci-proto-modemmanager', 'qmi-utils', 'openssh-sftp-server', 'curl',
+             'tcpdump', 'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
+             'ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'flock', 'rpcd-mod-file',
+             'sms-tool', 'adguardhome', 'luci-app-dockerman']
+
+
+def apk_records(text):
+    """Read APK installed records, retaining their original file metadata."""
+    result = {}
+    for block in text.strip().split('\n\n'):
+        fields = {}
+        for line in block.splitlines():
+            if len(line) > 1 and line[1] == ':' and line[0] not in fields:
+                fields[line[0]] = line[2:]
+        if 'P' in fields:
+            result[fields['P']] = (fields, block)
+    return result
+
+
+def dep_name(dep):
+    return re.split(r'[<>=~]', dep.lstrip('!'), 1)[0]
+
+
+class ApkPackages:
+    def __init__(self, root, apk, managed):
+        self.root, self.apk, self.managed = root, apk, managed
+        self.added = []
+
+    def command(self, *args, capture=False):
+        command = [str(self.apk), '--root', str(self.root), '--arch', 'aarch64_generic', *args]
+        return subprocess.check_output(command, text=True) if capture else subprocess.run(command, check=True)
+
+    def prepare(self):
+        # Delete generic modules and nft userspace using the *real* APK manifests.
+        db = self.root / 'lib/apk/db/installed'
+        records = apk_records(db.read_text())
+        remove = set(a.NFT_PACKAGES) | {'kernel', 'ppp-mod-pppoe', 'luci-proto-ppp',
+            'ntfs3-mount', 'automount', 'luci-app-attendedsysupgrade',
+            'attendedsysupgrade-common', 'owut', 'luci', 'luci-light'}
+        remove |= {name for name in records if name.startswith('kmod-')}
+        for name in remove:
+            manifest = self.root / 'lib/apk/packages' / (name + '.list')
+            if manifest.exists():
+                for entry in manifest.read_text().splitlines():
+                    if '..' in Path(entry).parts:
+                        raise ValueError('Unsafe APK manifest path: ' + entry)
+                    path = self.root / entry.lstrip('/')
+                    if path.is_file() or path.is_symlink():
+                        path.unlink()
+            for path in (self.root / 'lib/apk/packages').glob(name + '.*'):
+                path.unlink()
+        db.write_text('\n\n'.join(block for name, (_, block) in records.items()
+                                   if name not in remove) + '\n\n')
+        world = self.root / 'etc/apk/world'
+        world.write_text('\n'.join(line for line in world.read_text().splitlines()
+                                   if dep_name(line) not in remove) + '\n')
+        repositories = self.root / 'etc/apk/repositories.d/distfeeds.list'
+        repositories.write_text('\n'.join(base + 'packages.adb' for base in FEEDS) + '\n')
+        self.command('update')
+
+    def install(self):
+        self.prepare()
+        with tempfile.TemporaryDirectory(prefix='wayne-apk-') as temp:
+            temp = Path(temp)
+            # Adapt only the documented kernel-dependency exceptions, using real
+            # APK payloads and native mkpkg/add, not a fabricated installed DB.
+            adapted = ['firewall', 'xtables-legacy', 'ppp', 'dockerd', 'docker',
+                       'docker-compose', 'btrfs-progs', 'btrfs-progs-extra']
+            locals_ = []
+            adaptations = {}
+            for name in adapted:
+                urls = self.command('fetch', '--url', name, capture=True).strip().splitlines()
+                if len(urls) != 1 or not urls[0].startswith('https://'):
+                    raise ValueError('Unexpected APK URL for ' + name)
+                package = temp / (name + '.apk')
+                package.write_bytes(a.fetch(urls[0]))
+                metadata = json.loads(subprocess.check_output(
+                    [str(self.apk), 'adbdump', '--format', 'json', str(package)], text=True))
+                info = metadata['info']
+                original = info.get('depends', [])
+                dropped = []
+                deps = []
+                for dep in original:
+                    dn = dep_name(dep)
+                    builtin = dn in a.LEGACY_BUILTIN_DEPS
+                    unused = name == 'firewall' and dn in a.LEGACY_UNUSED_DEPS
+                    # PPP's kernel components are supplied by the reused vendor
+                    # artifact, never by the 6.12 release feed.
+                    ppp = name == 'ppp' and dn in {'kmod-ppp', 'kmod-pppoe', 'kmod-pppox', 'kmod-mppe'}
+                    docker = name in a.KMOD_STRIP_PACKAGES and dn in (a.KMOD_STRIP | a.DROP_DEPS)
+                    if builtin or unused or ppp or docker:
+                        dropped.append(dep)
+                    else:
+                        deps.append(dep)
+                if not dropped:
+                    continue
+                files = temp / (name + '-files')
+                files.mkdir()
+                subprocess.run([str(self.apk), '--allow-untrusted', 'extract',
+                                '--destination', str(files), str(package)], check=True)
+                output = temp / (name + '-wayne.apk')
+                command = [str(self.apk), 'mkpkg', '--files', str(files), '--output', str(output)]
+                for key in ('name', 'version', 'arch', 'description', 'license', 'origin', 'url'):
+                    if info.get(key):
+                        command += ['--info', key + ':' + str(info[key])]
+                command += ['--info', 'depends:' + ' '.join(deps)]
+                command += ['--info', 'provides:' + ' '.join(info.get('provides', []))]
+                subprocess.run(command, check=True)
+                locals_.append(str(output))
+                adaptations[name] = {'upstream_url': urls[0], 'upstream_sha256': a.digest(package.read_bytes()),
+                                     'removed_dependencies': dropped}
+            self.command('add', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *REQUESTED)
+            (self.root / 'etc/wayne-apk-adaptations.json').write_text(json.dumps(adaptations, indent=2) + '\n')
+        current = apk_records((self.root / 'lib/apk/db/installed').read_text())
+        if any(name == 'kernel' or name.startswith('kmod-') for name in current):
+            raise ValueError('Foreign kernel package installed in APK image')
+        mm = (self.root / 'usr/sbin/ModemManager').read_bytes()
+        if b'Wayne managed bearer endpoint=embedded/1' not in mm:
+            raise ValueError('25 SDK managed ModemManager backend absent; refusing broken LTE image')
+        for suffix in ('', '-save', '-restore', '-legacy'):
+            link = self.root / ('usr/sbin/iptables' + suffix)
+            link.unlink(missing_ok=True)
+            link.symlink_to('xtables-legacy-multi')
+        a.disable_wifi_autostart(self.root)
+        return []
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--source', type=Path, required=True)
+    parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--source-run', required=True)
+    parser.add_argument('--apk', type=Path, required=True)
+    parser.add_argument('--managed-mm', type=Path, required=True)
+    args = parser.parse_args()
+    if os.environ.get('WAYNE_COMMUNITY_FEED'):
+        raise ValueError('24 SDK community feed is forbidden for 25.12.1')
+    if not args.managed_mm.is_file() or args.managed_mm.suffix != '.apk':
+        raise ValueError('25 SDK managed ModemManager APK required')
+    a.VERSION = VERSION
+    a.ROOTFS_URL = RELEASE + f'targets/armsr/armv8/immortalwrt-{VERSION}-armsr-armv8-rootfs.tar.gz'
+    a.ROOTFS_SHA256 = ROOTFS_SHA256
+    packages = ApkPackages(args.out.resolve(), args.apk.resolve(), args.managed_mm.resolve())
+    a.install_wifi = lambda root: packages.install()
+    a.install_legacy_firewall = lambda root: []
+    def modem(root):
+        a.patch_ipa_netport(root)
+        a.patch_qcom_soc_rule(root)
+        startup_spec = importlib.util.spec_from_file_location('startup', HERE / 'patch-mm-startup.py')
+        assert startup_spec is not None and startup_spec.loader is not None
+        startup = importlib.util.module_from_spec(startup_spec)
+        startup_spec.loader.exec_module(startup)
+        startup.patch_startup(root)
+        a.patch_radio_preconnect(root)
+        return []
+    a.install_modem = modem
+    a.install_utils = lambda root: []
+    import sys
+    sys.argv = [str(HERE / 'assemble-2410.py'), '--source', str(args.source),
+                '--out', str(args.out), '--source-run', args.source_run]
+    a.main()
+    if (args.out / 'usr/lib/opkg').exists():
+        raise ValueError('Unexpected opkg database in 25 APK image')
+    provenance = args.out / 'etc/wayne-build.json'
+    data = json.loads(provenance.read_text())
+    data.update(testbuild=True, package_manager='apk', omitted_24_sdk_packages=OMITTED,
+                managed_mm_sha256=a.digest(args.managed_mm.read_bytes()),
+                package_adaptations=json.loads((args.out / 'etc/wayne-apk-adaptations.json').read_text()))
+    provenance.write_text(json.dumps(data, indent=2) + '\n')
+    print(json.dumps(data, indent=2))
+
+
+if __name__ == '__main__':
+    main()

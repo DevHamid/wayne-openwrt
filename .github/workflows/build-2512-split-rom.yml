@@ -1,0 +1,112 @@
+name: Build Wayne 25.12.1 TESTBUILD split ROM
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Successful vendor kernel run reused with matching modules
+        required: true
+        default: '47922560756'
+      source_sha:
+        description: Optional exact source kernel repository commit
+        required: false
+        default: 'af0766e672178c6c867908f9965b2d9f6b898edb'
+      release_tag:
+        description: 'Optional prerelease tag: testbuild-25.12.1-* (empty = artifact only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  managed-mm:
+    name: Build managed IPA ModemManager with 25.12.1 SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SDK_VERSION: '25.12.1'
+      SDK_FILE: immortalwrt-sdk-25.12.1-armsr-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+      SDK_SHA256: 1ac4a0940328ebbb71c5e2e44bd798d9acc06b99dc417178fe9868e5e91a0ef5
+    steps:
+      - uses: actions/checkout@v4
+      # Reuse the proven managed r24 source patch + C glue, not its 24 SDK binary.
+      - uses: actions/checkout@v4
+        with:
+          ref: 4a51eddf4e8ee3c0af39968a8f642f6fd11f386d
+          path: managed-r24
+      - name: Install SDK prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential ccache zstd file gawk wget libncurses-dev libzstd-dev coreutils patch libssl-dev python3-setuptools
+      - name: Prepare checksum-pinned 25 SDK and 1.22 managed recipe
+        run: |
+          set -euo pipefail
+          BASE="https://downloads.immortalwrt.org/releases/$SDK_VERSION/targets/armsr/armv8"
+          curl -fL --retry 3 -o sdk.tar.zst "$BASE/$SDK_FILE"
+          echo "$SDK_SHA256  sdk.tar.zst" | sha256sum -c -
+          tar --zstd -xf sdk.tar.zst
+          SDK="$PWD/${SDK_FILE%.tar.zst}"
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+          cd "$SDK"
+          ./scripts/feeds update base packages
+          ./scripts/feeds install modemmanager
+          # Keep MM 1.22 source and managed patch; compile anew against the 25 ABI.
+          # Runtime package dependencies are resolved exclusively from 25 feeds.
+          curl -fL --retry 3 -o mm-recipe.tar.gz https://github.com/immortalwrt/packages/archive/e6b6f0a1f46e72d2c4973dac3909dca63f347a94.tar.gz
+          mkdir mm-recipe
+          tar -xzf mm-recipe.tar.gz -C mm-recipe --strip-components=1
+          rm -rf feeds/packages/net/modemmanager
+          cp -a mm-recipe/net/modemmanager feeds/packages/net/modemmanager
+          grep -qx 'PKG_VERSION:=1.22.0' package/feeds/packages/modemmanager/Makefile
+          sed -i 's/^PKG_RELEASE:=.*/PKG_RELEASE:=24.2512/' package/feeds/packages/modemmanager/Makefile
+      - name: Apply proven source-pinned managed bearer backend
+        run: |
+          set -euo pipefail
+          mkdir -p stage/a/src/plugins/qcom-soc stage/a/src/kerneldevice
+          for f in mm-port-qmi.c mm-bearer-qmi.c meson.build plugins/qcom-soc/mm-broadband-modem-qmi-qcom-soc.c kerneldevice/mm-kernel-device-generic.c; do
+            curl -fL --retry 3 -o "stage/a/src/$f" "https://raw.githubusercontent.com/linux-mobile-broadband/ModemManager/03f786ce66360d67c669f4f122f8aa458e6f01ea/src/$f"
+          done
+          cp -a stage/a stage/b
+          python3 managed-r24/scripts/patch-mm-managed.py stage/b
+          mkdir -p stage/b/src/linux
+          for h in msm_ipa.h ipa_qmi_service_v01.h rmnet_ipa_fd_ioctl.h msm_rmnet.h; do
+            curl -fL --retry 3 -o "stage/b/src/linux/$h" "https://raw.githubusercontent.com/DevHamid/LKGeek_sdm660/8f70e295dfba5e481a58e4a863e3e7a3722b24ff/include/uapi/linux/$h"
+          done
+          cp stage/b/src/linux/msm_rmnet.h stage/b/src/msm_rmnet.h
+          (cd stage && { diff -ruN a b > ../managed.patch || test "$?" -eq 1; })
+          mkdir -p "$SDK/package/feeds/packages/modemmanager/patches"
+          cp managed.patch "$SDK/package/feeds/packages/modemmanager/patches/0001-wayne-managed-ipa.patch"
+          printf '%s\n' CONFIG_TARGET_armsr=y CONFIG_TARGET_armsr_armv8=y CONFIG_PACKAGE_modemmanager=y CONFIG_MODEMMANAGER_WITH_QMI=y CONFIG_MODEMMANAGER_WITH_QRTR=y > "$SDK/.config"
+      - name: Compile userspace APK only (never rebuild the kernel)
+        run: |
+          set -euo pipefail
+          cd "$SDK"
+          make defconfig
+          make package/modemmanager/compile -j"$(nproc)" || make package/modemmanager/compile -j1 V=s
+      - name: Collect 25 SDK APK and provenance
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find "$SDK/bin" -name 'modemmanager-1.22.0-r24.2512.apk' -exec cp {} out/ \;
+          test -f out/modemmanager-1.22.0-r24.2512.apk
+          cp managed.patch out/
+          git rev-parse HEAD > out/source-commit.txt
+          sha256sum out/*.apk > out/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wayne-managed-modemmanager-2512
+          if-no-files-found: error
+          path: out/
+
+  rom:
+    needs: managed-mm
+    uses: ./.github/workflows/build-2410-split-rom.yml
+    with:
+      source_run: ${{ inputs.source_run }}
+      source_sha: ${{ inputs.source_sha }}
+      release_tag: ${{ inputs.release_tag }}
+      userland_release: '25.12.1'
+      managed_mm_run: ${{ github.run_id }}
+      community_run: ''
