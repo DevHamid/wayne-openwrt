@@ -19,8 +19,16 @@ confirmed the managed package/backend, then found an independent account-parser
 failure: Docker's real APK declares `docker:docker` without fixed IDs. The
 adapter now allocates dynamic IDs like OpenWrt, preserves existing accounts,
 and writes group membership/shadow entries without running target postinsts.
-CI assembly and published release assets still need verification;
-25 remains an unflashed, hardware-unqualified TESTBUILD, not production.
+**Latest retry [48005697285](https://github.com/DevHamid/wayne-openwrt/actions/runs/48005697285)
+at `8bbb76a`: rootfs assembly and structural router checks passed.** CI then
+failed in the native first-boot fixture: host `sh` sources 25's `15_odhcpd`,
+which needs `/usr/share/libubox/jshn.sh` inside the image, not on the host.
+Exact error: `cannot open /usr/share/libubox/jshn.sh: No such file`, exit 2
+(`scripts/check-router-rootfs.py:231`). The gate remains enforced. After two
+fix-and-verify retries, this is the reported remaining blocker; **no 25 ROM ZIP
+or sysupgrade asset was produced or published**. A correctly isolated native
+fixture and another CI run are needed. 25 remains an unflashed,
+hardware-unqualified TESTBUILD, not production.
 
 ## Charge limit and Android media (8 December 2026)
 

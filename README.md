@@ -518,8 +518,17 @@ adapter bug: `dockerd.rusers` declares `docker:docker`, not fixed numeric IDs.
 The offline account installer now supports OpenWrt's dynamic allocation from
 32768, preserves existing accounts, adds group membership and shadow records,
 and is idempotent. It never executes target postinst scripts on the host.
-A new Actions run and release-asset read-back remain required; no 25 hardware
-qualification is claimed. `vendorUP.zip` remains separate and optional.
+Retry [48005697285](https://github.com/DevHamid/wayne-openwrt/actions/runs/48005697285)
+at `8bbb76a` completed the 25 assembler and structural router checks, including
+managed-MM validation. **Remaining CI blocker:** the native router fixture
+(`scripts/check-router-rootfs.py:231`) sources 25's `15_odhcpd` using host `sh`,
+which exits 2 with `cannot open /usr/share/libubox/jshn.sh: No such file`.
+Only UCI is wrapped with qemu; absolute shell-library paths are not isolated.
+The gate was not skipped. After two fix-and-verify retries, work stops at this
+honest fixture blocker: no recovery ZIP or sysupgrade artifact was uploaded and
+`testbuild-25.12.1-20261208-4` was not published. The next change must provide a
+proper isolated runtime for first-boot defaults and retain their assertions.
+No 25 hardware qualification is claimed; `vendorUP.zip` remains separate and optional.
 
 **Flashing either line:** back up boot, SYSTEM/userdata and configuration and
 preserve a recovery route first. Install the chosen line's full
