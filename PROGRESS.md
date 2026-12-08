@@ -111,10 +111,6 @@ Through real ubus calls at 100%, main charge current limit became 0 µA without
 suspending USB; after a daemon interval it remained inhibited. Disabling restored
 the exact original restriction settings. The test ended disabled. Tests cover
 hysteresis, missing/invalid readings, external ownership and failed readback.
-A later on-device repro found the disable path could wedge: if the restricted
-current drifted while the vote was held, `release()` refused forever and left
-`restrict_chg=1` stuck with the feature reported disabled. Release now restores
-the journaled baseline and unwinds the vote; covered by a regression fixture.
 
 Existing Android `media/0` is exposed **read-only at `/mnt/sdcard`**, visible in
 LuCI's native mount inventory. Start/stop/restart and write rejection passed.

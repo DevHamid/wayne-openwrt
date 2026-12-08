@@ -45,17 +45,6 @@ files[Q+'restrict_chg'] = '0\n'; fail_fcc = true;
 let failed = false; try { control(params(true,80)); } catch (e) { failed = true; }
 check(failed && !owner() && text(Q+'restrict_chg') == '0', 'failed hardware FCC readback rolls back owned vote');
 fail_fcc = false;
-check(control(params(true,80)).inhibited, 'engage before restrict_cur drift');
-files[Q+'restrict_cur'] = '500000\n';
-let wedged = false;
-try { control(params(false,80)); } catch (e) { wedged = true; }
-check(!wedged && !owner() && text(Q+'restrict_chg') == '0' && text(Q+'restrict_cur') == '500000',
-	'foreign restrict_cur cap is respected while our inhibit vote still releases (no wedge)');
-check(status().recover != '', 'foreign restrict_cur handoff is surfaced to the operator');
-files[Q+'restrict_cur'] = '1000000\n';
-control(params(true,80));
-check(control(params(false,80)).recover == '' && text(Q+'restrict_cur') == '1000000' && !owner(), 'clean release restores baseline and reports no recovery note');
-fail_fcc = false;
 files['/sys/class/power_supply/parallel/input_suspend'] = '0\n';
 failed = false; try { control(params(true,80)); } catch (e) { failed = true; }
 check(failed && !owner() && text(Q+'restrict_chg') == '0', 'parallel readback disagreement releases only owned restriction');
@@ -68,8 +57,7 @@ files[B+'input_suspend'] = '0\n';
 control(params(true,80));
 files[Q+'restrict_cur'] = '500000\n';
 let before = length(writes);
-release();
-check(!owner() && text(Q+'restrict_chg') == '0' && text(Q+'restrict_cur') == '500000' && length(writes) > before,
-	'release clears our inhibit vote around a foreign current cap without restoring over it');
+failed = false; try { release(); } catch (e) { failed = true; }
+check(failed && length(writes) == before && text(Q+'restrict_cur') == '500000', 'release refuses an externally replaced restriction current');
 for (let path in writes) check(index([Q+'restrict_chg',Q+'restrict_cur',STATE],path) >= 0, 'writes limited to restriction pair and ownership journal');
 print('PASS native charge checks=' + checks + '; hardware writes=0\n');

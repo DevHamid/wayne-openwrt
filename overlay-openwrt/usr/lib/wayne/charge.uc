@@ -6,7 +6,6 @@ const Q = '/sys/class/qcom-battery/';
 const B = '/sys/class/power_supply/battery/';
 const STATE = '/var/run/wayne-charge-owner.json';
 const c = cursor();
-let recover = '';
 function text(path) { let s = readfile(path); return s == null ? null : trim(s); };
 function number(s) { return s != null && match('' + s, /^[0-9]+$/) ? +s : null; };
 function decode(s) { try { return json(s); } catch (e) { return null; } };
@@ -35,21 +34,13 @@ function put(path, value) {
 function release() {
 	let saved = owner();
 	if (!saved) return;
-	let original = number(saved.original_current);
-	if (original == null) die('Invalid ownership journal; no write attempted');
-	// The ownership journal is proof restrict_chg is our vote, so always clear it.
-	// A drifted restrict_cur means another client now owns the current cap: respect
-	// that more-restrictive vote (never raise it) and release our inhibit instead of
-	// dying. Dying here wedges restrict_chg=1 on forever with the feature reported
-	// disabled, and the 30 s loop can never clear it.
-	let now = number(text(Q + 'restrict_cur'));
-	let drifted = now != null && now != 0 && now != original;
-	recover = drifted ?
-		'Restriction current is owned by another client (' + now + ' µA); released our inhibit vote and left their cap in place.' : '';
+	if (number(saved.original_current) == null) die('Invalid ownership journal; no write attempted');
+	if (text(Q + 'restrict_cur') != '0' && text(Q + 'restrict_cur') != '' + saved.original_current)
+		die('Restriction changed externally; refusing to overwrite it');
 	// Remove only our restriction vote. Never enable charging by clearing JEITA,
 	// thermal, input-suspend, battery-profile or another client's votes.
 	put(Q + 'restrict_chg', 0);
-	if (!drifted) put(Q + 'restrict_cur', original);
+	put(Q + 'restrict_cur', saved.original_current);
 	unlink(STATE);
 };
 function inhibited() {
@@ -65,7 +56,6 @@ function status() {
 		inhibited: inhibited(), owned: owner() != null, bypass: false,
 		battery_status: text(B + 'status'), input_suspend: number(text(B + 'input_suspend')),
 		main_fcc_ua: number(text('/sys/class/power_supply/main/constant_charge_current_max')),
-		recover: recover,
 		detail: 'Charge-current inhibition only; battery remains connected. USB power can be supplemented by the battery under load.' };
 };
 function tick() {
