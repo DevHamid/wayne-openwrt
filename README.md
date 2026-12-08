@@ -82,6 +82,26 @@ Restart/power-off confirmation dialogs were cancelled; their fixed command
 scheduling is tested with isolated native ucode fixtures, not a claimed physical
 power-cycle test. See [dashboard evidence and source references](docs/evidence/wayne-dashboard.md).
 
+## Charge limit and internal Android storage
+
+The PM660 SMB2 charger supports **charge-current inhibition**, not qualified
+battery-isolating USB bypass. `wayne.charge` and the Status overview charge form
+provide an opt-in 50–100% ceiling with hysteresis (default disabled, recommended
+80%, resume at 75%). The controller uses a separate Qualcomm restricted-FCC vote;
+it never suspends USB input or disables thermal/JEITA protection. Enable at 100%
+and release were verified through real ubus + independent sysfs readback.
+
+Existing userdata `media/0` is now available **read-only at `/mnt/sdcard`**,
+without journal replay. LuCI's native mount inventory sees it. Contrary to old
+layout assumptions, this device currently stores `/etc/config` on read-write
+SYSTEM; userdata is not its active overlay. No userdata format, repair, raw write,
+RW mount or SMB exposure was performed. Writable storage requires a verified
+backup and a separate policy decision.
+
+See [charging/storage capability audit, controls, evidence and rollback](docs/wayne-power-storage-capabilities.md).
+The new overlay code is live-tested and wired into assembly; a new ROM clean
+flash and authenticated browser QA are not claimed.
+
 ## 1. Project overview and current status
 
 The project runs an OpenWrt userspace on the phone's vendor Android Linux **4.19** kernel. ImmortalWrt **24.10.4** remains the production baseline. The parallel **25.12.1 TESTBUILD** reuses the same kernel/modules and split-ROM packaging; it is not a new kernel port and is not hardware-qualified.
@@ -124,10 +144,10 @@ SYSTEM (ext4)
   └─ ImmortalWrt root filesystem, services, packages, and firmware
 
 userdata
-  └─ intended place for writable configuration/overlay
+  └─ existing media/0 exposed read-only at /mnt/sdcard (not active extroot)
 ```
 
-The bootstrap locates partitions by their `PARTNAME` metadata rather than assuming a partition number. The full initramfs image is useful for tests but does not validate the product's SYSTEM-partition handoff. The design reserves userdata for persistent configuration, but comprehensive persistence and final recovery behavior remain acceptance items; the fact that the tested AP configuration survives reboot is narrower evidence.
+The bootstrap locates partitions by their `PARTNAME` metadata rather than assuming a partition number. The full initramfs image is useful for tests but does not validate the product's SYSTEM-partition handoff. Live mount/fstab inspection confirms SYSTEM is currently the read-write root and config store; userdata is not mounted as `/overlay`. A future userdata extroot design must account for existing Android media and must not repurpose it without a backup. Comprehensive persistence and final recovery behavior remain acceptance items.
 
 ### Kernel and module matching
 

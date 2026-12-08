@@ -1,0 +1,4 @@
+config charge 'main'
+	option enabled '0'
+	option limit '80'
+	option hysteresis '5'

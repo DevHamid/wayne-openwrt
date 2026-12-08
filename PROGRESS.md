@@ -4,6 +4,33 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## Charge limit and Android media (8 December 2026)
+
+**Live verified:** the PM660 charger can inhibit battery charge current while
+keeping USB input and USB management active. A new optional charge-limit form
+on Status overview calls the narrow `wayne.charge` ubus object. Default is off;
+80% with a five-point resume gap is recommended, and 100% is supported. Native
+thermal/JEITA safeguards remain untouched. This is **not true battery bypass**:
+the battery stays connected and may still supply the device under load.
+
+Through real ubus calls at 100%, main charge current limit became 0 µA without
+suspending USB; after a daemon interval it remained inhibited. Disabling restored
+the exact original restriction settings. The test ended disabled. Tests cover
+hysteresis, missing/invalid readings, external ownership and failed readback.
+
+Existing Android `media/0` is exposed **read-only at `/mnt/sdcard`**, visible in
+LuCI's native mount inventory. Start/stop/restart and write rejection passed.
+No userdata format, repair, journal replay or RW mount was used. A writable share
+is deferred until userdata has a verified backup. Live inspection corrected an
+old assumption: configuration currently lives on the read-write SYSTEM root,
+not a userdata overlay. Charging, thermal, CPU and storage capabilities/limits
+are in the [capability audit](docs/wayne-power-storage-capabilities.md).
+
+All scripts, services, method ACL, assembly wiring and packed-rootfs presence
+checks are included. No kernel change/build, flash or reboot was needed.
+Authenticated browser QA remains unavailable at the login wall; native LuCI
+fixture tests and real ubus/device tests are separate evidence.
+
 ## Dashboard regression check (8 December 2026)
 
 The phone had a mixture of old dashboard files and newer modem controls. Its

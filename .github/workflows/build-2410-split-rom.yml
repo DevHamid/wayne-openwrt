@@ -201,6 +201,8 @@ jobs:
           node scripts/test-wayne-wireless.cjs
           python3 scripts/test-luci-wireless.py -v
           python3 scripts/test-dashboard.py -v
+          python3 scripts/test-power-storage.py -v
+          node scripts/test-charge-ui.cjs
           python3 scripts/test-upgrade.py -v
           sh scripts/test-ota.sh
           sh scripts/test-usb-gadget-bringup.sh
@@ -361,6 +363,9 @@ jobs:
                        ./etc/rc.d/S99burnin-guard ./etc/rc.d/S25diag-reader ./etc/rc.d/S60dbus ./etc/rc.d/S98wayne-dpm-open ./etc/init.d/diag-reader ./lib/firmware/wlan/qca_cld/wlanmdsp.mbn ./usr/sbin/ModemManager ./www/luci-static/resources/view/modemmanager/status.js \
                        ./usr/lib/wayne/wayne-modem-status.sh ./usr/lib/wayne/wayne-modem-ctl.sh ./usr/share/luci/menu.d/luci-app-wayne-modem.json ./usr/share/rpcd/acl.d/luci-app-wayne-modem.json ./www/luci-static/resources/view/wayne-modem/status.js \
                        ./usr/libexec/rpcd/wayne.dashboard ./usr/lib/wayne/dashboard.uc ./usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json ./www/luci-static/resources/view/status/include/00_wayne.js ./www/luci-static/resources/view/wayne-modem/dashboard.css ./etc/uci-defaults/99-wayne-dashboard \
+                       ./usr/libexec/rpcd/wayne.charge ./usr/lib/wayne/charge.uc ./usr/lib/wayne/charge-loop ./usr/lib/wayne/sdcard-mount \
+                       ./etc/config/wayne-charge ./etc/init.d/wayne-charge ./etc/rc.d/S90wayne-charge ./etc/init.d/wayne-sdcard ./etc/rc.d/S12wayne-sdcard \
+                       ./usr/share/rpcd/acl.d/luci-app-wayne-charge.json ./www/luci-static/resources/view/status/include/01_wayne_charge.js \
                        ./lib/firmware/modem.mdt ./lib/firmware/mba.mbn; do
             grep -Fxq "$entry" build/rom-rootfs.list || { echo "::error::rootfs missing $entry"; exit 1; }
           done

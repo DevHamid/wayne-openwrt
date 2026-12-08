@@ -1,0 +1,7 @@
+{
+ "luci-app-wayne-charge": {
+  "description": "Wayne charge-limit telemetry and confirmed charge-current inhibition",
+  "read": {"ubus": {"wayne.charge": ["status"]}},
+  "write": {"ubus": {"wayne.charge": ["control"]}}
+ }
+}

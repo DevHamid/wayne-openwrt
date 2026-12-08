@@ -746,6 +746,31 @@ def copy(repo, root, source, target, executable=True):
     path.chmod(0o755 if executable else 0o644)
 
 
+def install_wayne_power_storage(repo, root):
+    """Ship opt-in charge inhibition and non-destructive Android media exposure."""
+    paths = (
+        'etc/config/wayne-charge', 'etc/init.d/wayne-charge',
+        'etc/init.d/wayne-sdcard', 'usr/lib/wayne/charge.uc',
+        'usr/lib/wayne/charge-loop', 'usr/lib/wayne/sdcard-mount',
+        'usr/libexec/rpcd/wayne.charge',
+        'usr/share/rpcd/acl.d/luci-app-wayne-charge.json',
+        'www/luci-static/resources/view/status/include/01_wayne_charge.js',
+    )
+    for path in paths:
+        copy(repo, root, 'overlay-openwrt/' + path, path,
+             executable=path.startswith(('etc/init.d/', 'usr/libexec/')) or
+             path in ('usr/lib/wayne/charge-loop', 'usr/lib/wayne/sdcard-mount'))
+    rc = root / 'etc/rc.d'
+    rc.mkdir(parents=True, exist_ok=True)
+    for link, service in (('S90wayne-charge', 'wayne-charge'),
+                          ('K10wayne-charge', 'wayne-charge'),
+                          ('S12wayne-sdcard', 'wayne-sdcard'),
+                          ('K89wayne-sdcard', 'wayne-sdcard')):
+        target = rc / link
+        target.unlink(missing_ok=True)
+        target.symlink_to('../init.d/' + service)
+
+
 def install_wayne_dashboard(repo, root):
     """Add the home/status include, narrow RPC endpoint and shadcn default."""
     paths = [
@@ -1024,6 +1049,7 @@ def main():
                  'usr/share/rpcd/acl.d/luci-app-wayne-adguardhome.json',
                  'www/luci-static/resources/view/wayne-modem/adguardhome.js'):
         copy(repo, root, 'overlay-openwrt/' + path, path, executable=False)
+    install_wayne_power_storage(repo, root)
     for svc in ('wpad',):
         link = root / f'etc/rc.d/S19{svc}'
         if not link.exists() and not link.is_symlink():

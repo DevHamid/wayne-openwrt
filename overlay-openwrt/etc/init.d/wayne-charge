@@ -1,0 +1,14 @@
+#!/bin/sh /etc/rc.common
+START=90
+STOP=10
+USE_PROCD=1
+start_service() {
+ procd_open_instance
+ procd_set_param command /usr/lib/wayne/charge-loop
+ procd_set_param respawn 3600 5 5
+ procd_set_param term_timeout 15
+ procd_close_instance
+}
+stop_service() {
+ /usr/bin/flock /var/lock/wayne-charge.lock /usr/bin/ucode /usr/lib/wayne/charge.uc release >/dev/null
+}
