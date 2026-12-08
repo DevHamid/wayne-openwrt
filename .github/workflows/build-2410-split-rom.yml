@@ -104,7 +104,7 @@ jobs:
       - name: Install archive tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq cpio zip unzip qemu-user-static
+          sudo apt-get install -y -qq cpio zip unzip qemu-user-static proot
 
       # A tag push carries no `source_run` input, so resolve it from the tag's
       # own commit: reuse the successful kernel (`wayne-openwrt`) artifact built
@@ -193,6 +193,7 @@ jobs:
           python3 scripts/test-2512.py -v
           python3 scripts/test-2410.py -v
           python3 scripts/test-router.py -v
+          python3 scripts/test-router-runtime.py -v
           python3 scripts/test-wifi-dhcp.py -v
           python3 scripts/test-wifi.py -v
           python3 scripts/test-wireless-uci.py -v

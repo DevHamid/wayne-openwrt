@@ -99,6 +99,21 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual((root / 'etc/group').read_text().count('docker:x:32769:docker\n'), 1)
             self.assertEqual((root / 'etc/shadow').read_text().count('docker:x:0:0:99999:7:::\n'), 1)
 
+    def test_25_router_preseeds_current_odhcpd_paths_without_changing_24(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            from unittest.mock import patch
+            with patch.object(assembly.a, 'VERSION', assembly.VERSION):
+                assembly.a.install_wayne_router(root, BASE)
+            dhcp = (root / 'etc/config/dhcp').read_text()
+            self.assertIn("option piodir '/tmp/odhcpd-piodir'", dhcp)
+            self.assertIn("option hostsdir '/tmp/hosts'", dhcp)
+            self.assertIn("option leasefile '/tmp/odhcpd.leases'", dhcp)
+            self.assertNotIn('option piofolder', dhcp)
+            source = (BASE / 'overlay-openwrt/etc/config/dhcp').read_text()
+            self.assertIn("option piofolder '/tmp/odhcpd-piofolder'", source)
+
     def test_same_kernel_and_same_packers_are_reused(self):
         workflow = (BASE / '.github/workflows/build-2512-split-rom.yml').read_text()
         self.assertIn('uses: ./.github/workflows/build-2410-split-rom.yml', workflow)

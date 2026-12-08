@@ -2,7 +2,8 @@
 """Fail-closed, offline fresh-rootfs router gate; no device or network writes.
 
 Assembly always runs the structural gate. --qemu additionally executes the
-shipped aarch64 UCI parser against a disposable config copy and runs the legacy
+shipped aarch64 UCI parser against a disposable config copy, executes first-boot
+scripts with the target shell/libraries under PRoot + qemu, and runs the legacy
 iptables version command. This is packaging evidence, not a hardware boot test.
 """
 import argparse
@@ -89,7 +90,11 @@ def check(root):
                                           'ipaddr': '192.168.1.1', 'netmask': '255.255.255.0'},
         ('network', 'interface', 'wwan'): {'proto': 'modemmanager', 'device': 'qcom-soc',
                                           'iptype': 'ipv4', 'auto': '1', 'apn': 'internet'},
-        ('dhcp', 'odhcpd', 'odhcpd'): {'maindhcp': '0', 'piofolder': '/tmp/odhcpd-piofolder'},
+        ('dhcp', 'odhcpd', 'odhcpd'): (
+            {'maindhcp': '0', 'piodir': '/tmp/odhcpd-piodir',
+             'hostsdir': '/tmp/hosts', 'leasefile': '/tmp/odhcpd.leases'}
+            if (root / 'lib/apk/db/installed').exists() else
+            {'maindhcp': '0', 'piofolder': '/tmp/odhcpd-piofolder'}),
         ('dhcp', 'dhcp', 'lan'): {'interface': 'lan', 'start': '100', 'limit': '150',
                                  'leasetime': '12h'},
         ('dhcp', 'dhcp', 'usb0'): {'interface': 'usb0', 'start': '100', 'limit': '150',
@@ -214,6 +219,30 @@ def check(root):
             'legacy_dependency_closure': sorted(visited)}
 
 
+def run_first_boot_defaults(root, qemu, configs, state):
+    """Resolve shell libraries and child processes inside the shipped rootfs.
+
+    PRoot is a path-isolation fixture, not a security sandbox. Only disposable
+    config and /tmp directories are bound in; never use -R (host auto-binds).
+    qemu=None permits a same-architecture filesystem regression test.
+    """
+    proot = shutil.which('proot')
+    if not proot:
+        raise RuntimeError('Native router defaults require proot + qemu-user-static')
+    command = [proot, '-r', str(root), '-w', '/',
+               '-b', f'{configs}:/etc/config', '-b', f'{state}:/tmp',
+               '-b', '/dev/null:/dev/null']
+    if qemu is not None:
+        command += ['-q', str(qemu.resolve())]
+    environment = dict(os.environ, PATH='/usr/sbin:/usr/bin:/sbin:/bin')
+    # OpenWrt sources defaults from a function; retain that scope for "local".
+    shell = 'run_defaults() { . "$1"; }; run_defaults "$1"'
+    for name in ('15_odhcpd', '90-usb0-lan', '92-wifi-network'):
+        subprocess.run(command + ['/bin/sh', '-c', shell, 'first-boot',
+                                  '/etc/uci-defaults/' + name],
+                       env=environment, check=True, timeout=60)
+
+
 def native_check(root, qemu):
     root = root.resolve()
     runner = [str(qemu), '-L', str(root)]
@@ -226,10 +255,8 @@ def native_check(root, qemu):
         before = {p.name: p.read_bytes() for p in configs.iterdir() if p.is_file()}
         for name in ('network', 'dhcp', 'wireless', 'firewall'):
             subprocess.run(command + ['show', name], capture_output=True, text=True, check=True)
+        run_first_boot_defaults(root, qemu, configs, state)
         wrapper = 'uci() { ' + shlex.join(command) + ' "$@"; }\n'
-        for name in ('15_odhcpd', '90-usb0-lan', '92-wifi-network'):
-            subprocess.run(['sh', '-c', wrapper + '. ' + shlex.quote(
-                str(root / 'etc/uci-defaults' / name))], check=True)
         for name in ('network', 'dhcp', 'wireless', 'firewall'):
             assert (configs / name).read_bytes() == before[name], f'First boot changed {name}'
         values = {'network.br_lan.type': 'bridge', 'network.br_lan.ports': 'phy0-ap0 wlan0',

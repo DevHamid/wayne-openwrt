@@ -536,14 +536,18 @@ The offline account installer now supports OpenWrt's dynamic allocation from
 and is idempotent. It never executes target postinst scripts on the host.
 Retry [48005697285](https://github.com/DevHamid/wayne-openwrt/actions/runs/48005697285)
 at `8bbb76a` completed the 25 assembler and structural router checks, including
-managed-MM validation. **Remaining CI blocker:** the native router fixture
-(`scripts/check-router-rootfs.py:231`) sources 25's `15_odhcpd` using host `sh`,
-which exits 2 with `cannot open /usr/share/libubox/jshn.sh: No such file`.
-Only UCI is wrapped with qemu; absolute shell-library paths are not isolated.
-The gate was not skipped. After two fix-and-verify retries, work stops at this
-honest fixture blocker: no recovery ZIP or sysupgrade artifact was uploaded and
-`testbuild-25.12.1-20261208-4` was not published. The next change must provide a
-proper isolated runtime for first-boot defaults and retain their assertions.
+managed-MM validation, then exposed an environment-isolation bug: host `sh`
+could not source 25's `/usr/share/libubox/jshn.sh`. The native fixture now runs
+the shipped BusyBox shell, odhcpd defaults, libraries and child tools under
+**PRoot + qemu**, rooted at the target filesystem, with disposable `/etc/config`
+and `/tmp` binds (no host auto-binds). Missing target libraries still fail the
+gate. The 25 image also preseeds odhcpd's current `piodir`, `hostsdir` and
+leasefile schema; the 24 overlay is unchanged. Byte-for-byte first-boot
+preservation checks for network/DHCP/wireless/firewall remain enforced.
+Host regression tests verify absolute-library resolution, disposable writes and
+missing-library rejection; a CI assembly/publication retry is pending.
+The failed run produced no 25 recovery ZIP or sysupgrade artifact and did not
+publish `testbuild-25.12.1-20261208-4`.
 No 25 hardware qualification is claimed; `vendorUP.zip` remains separate and optional.
 
 **Flashing either line:** back up boot, SYSTEM/userdata and configuration and

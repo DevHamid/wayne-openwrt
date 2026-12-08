@@ -353,6 +353,14 @@ def install_wayne_router(root, repo):
     for name in ('network', 'dhcp', 'firewall'):
         copy(repo, root, 'overlay-openwrt/etc/config/' + name,
              'etc/config/' + name, executable=False)
+    if VERSION == '25.12.1':
+        # Match 25's odhcpd schema so its real first-boot migration is a no-op.
+        # Keep 24's overlay untouched; both lines retain byte-preservation gates.
+        dhcp = root / 'etc/config/dhcp'
+        dhcp.write_text(dhcp.read_text().replace(
+            "option leasefile '/tmp/hosts/odhcpd'", "option leasefile '/tmp/odhcpd.leases'").replace(
+            "option piofolder '/tmp/odhcpd-piofolder'",
+            "option piodir '/tmp/odhcpd-piodir'\n\toption hostsdir '/tmp/hosts'"))
     for path in ('etc/uci-defaults/90-usb0-lan', 'usr/sbin/legacy-lte-nat',
                  'etc/init.d/legacy-lte-nat', 'etc/hotplug.d/iface/95-legacy-lte-nat',
                  'etc/hotplug.d/net/20-br-lan-attach'):
