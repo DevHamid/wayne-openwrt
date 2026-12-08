@@ -133,6 +133,11 @@ def filter_deps(name, depends):
     degrading. The docker packages themselves are NEVER dropped — only their
     unsatisfiable deps are — so the Docker engine still installs.
     """
+    if name == 'tailscale':
+        # The matched vendor kernel has CONFIG_TUN=y; never inject a foreign
+        # kmod-tun. Retain every other dependency and the real userspace package.
+        return ','.join(d for d in depends.split(',')
+                        if d.strip() and d.strip().split()[0] != 'kmod-tun')
     if name not in KMOD_STRIP_PACKAGES:
         return depends
     drop = KMOD_STRIP | DROP_DEPS

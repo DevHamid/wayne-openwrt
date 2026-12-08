@@ -278,7 +278,15 @@ LuCI package. The earlier SDK run created the package, but the collection script
 missed it because a multiline allowlist was matched as though every name had a
 space on both sides. The workflow now matches exact package names from an array,
 so all requested community packages are either collected or the build fails
-closed. The next Actions run will verify the corrected artifact.
+closed. Community SDK run `47987897198` passed; its downloaded artifact contains
+all five community app packages plus their read ACLs and native menu files
+(where supplied by upstream). Split-ROM run `48004571047` proved the artifact
+is downloaded and injected, then exposed a separate `tailscale -> kmod-tun`
+assembly blocker. The assembler now adapts only that built-in dependency:
+`CONFIG_TUN=y` and `/dev/net/tun` were read on the actual phone. It retains the
+Tailscale userspace package and all other dependencies. A regression verifies
+that other packages and unrelated kmods are not exempted. Installation and
+browser menu/open evidence require the subsequent successful image/OTA.
 
 
 Added the requested LuCI apps to the ImmortalWrt 24.10 image and assessed VPNHide.

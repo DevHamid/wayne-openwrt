@@ -460,6 +460,14 @@ class LuCIAppTests(unittest.TestCase):
 
 
 class UtilityDependencyTests(unittest.TestCase):
+    def test_tailscale_uses_builtin_tun_without_dropping_other_dependencies(self):
+        depends = 'libc, ca-bundle, kmod-tun, helper'
+        self.assertEqual(assembly.filter_deps('tailscale', depends),
+                         'libc, ca-bundle, helper')
+        self.assertEqual(assembly.filter_deps('unrelated-vpn', depends), depends)
+        self.assertIn('kmod-veth', assembly.filter_deps('tailscale',
+                                                      'libc, kmod-veth'))
+
     def install_fixture(self, root, providers, dependency='uci-firewall'):
         import io
         import tarfile

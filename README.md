@@ -352,7 +352,16 @@ names at line boundaries, including `luci-app-advanced`.
 `.github/workflows/build-community-packages.yml` now collects exact package names
 from a Bash array while preserving NUL-safe file traversal. The required package
 gates remain unchanged, so a missing app still fails the job rather than being
-silently omitted. The next dispatch is the verification gate for this fix.
+silently omitted. Community run [47987897198](https://github.com/DevHamid/wayne-openwrt/actions/runs/47987897198)
+passed and its artifact contains all five community LuCI packages, including
+`luci-app-advanced_1.20-r1_all.ipk`, their ACLs and available native menus.
+
+The first split-ROM injection check ([48004571047](https://github.com/DevHamid/wayne-openwrt/actions/runs/48004571047))
+downloaded that artifact but failed on Tailscale's `kmod-tun` dependency. The
+24.10 assembler now drops only `kmod-tun` from the real `tailscale` package's
+record, because the matched phone kernel reports `CONFIG_TUN=y` and provides
+`/dev/net/tun`. Other dependencies remain mandatory; no foreign module is added.
+A rebuilt image and live menu/page checks remain separate acceptance gates.
 
 
 Eight apps were requested for the ImmortalWrt 24.10 image. Seven are selected by
