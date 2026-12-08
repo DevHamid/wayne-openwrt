@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       community_run:
-        description: 'Run id of "Build community LuCI packages (24.10 SDK)" whose community-packages-2410 artifact to inject (empty = build WITHOUT the community LuCI apps)'
+        description: 'Successful community SDK run to inject (empty = resolve latest successful run; fail if none)'
         required: false
         default: ''
   workflow_call:
@@ -66,8 +66,7 @@ jobs:
       SOURCE_SHA: ${{ inputs.source_sha }}
       RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name) || '' }}
       # Run id of the community-packages build whose artifact to inject.
-      # Empty (dispatch default, and every tag push) => assemble WITHOUT the
-      # community LuCI apps (assemble-2410.py's COMMUNITY_FEED stays empty).
+      # An empty 24.10 input is resolved to a successful artifact before assembly.
       COMMUNITY_RUN: ${{ inputs.community_run }}
       USERLAND_RELEASE: ${{ inputs.userland_release || '24.10.4' }}
     steps:
@@ -199,6 +198,8 @@ jobs:
           python3 scripts/test-wlfw-package.py -v
           python3 scripts/test-wlfw-protocol.py -v
           node scripts/test-wayne-radio.cjs
+          node scripts/test-wayne-wireless.cjs
+          python3 scripts/test-luci-wireless.py -v
           python3 scripts/test-dashboard.py -v
           python3 scripts/test-upgrade.py -v
           sh scripts/test-ota.sh
@@ -236,11 +237,18 @@ jobs:
           ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
           test -x "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
 
-      # Optional: pull the community LuCI packages (.ipk + Packages index) built
+      - name: Resolve required community LuCI packages (24.10)
+        if: env.USERLAND_RELEASE == '24.10.4' && env.COMMUNITY_RUN == ''
+        run: |
+          set -euo pipefail
+          RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-community-packages.yml --status success --limit 20 --json databaseId --jq '.[0].databaseId // empty')
+          test -n "$RUN" || { echo '::error::Build community-packages-2410 first; refusing to silently omit the requested apps'; exit 1; }
+          echo "COMMUNITY_RUN=$RUN" >> "$GITHUB_ENV"
+
+      # Pull the community LuCI packages (.ipk + Packages index) built
       # by build-community-packages.yml and point assemble-2410.py at them as a
-      # LOCAL feed (WAYNE_COMMUNITY_FEED). Skipped entirely when community_run is
-      # empty, so a plain dispatch builds the historical image with no community
-      # apps. download-artifact v4 can cross-run fetch by run-id + token.
+      # LOCAL feed (WAYNE_COMMUNITY_FEED). The 24.10 resolver refuses omission;
+      # the isolated 25 line continues without these opkg packages.
       - name: Download community LuCI packages (optional)
         if: env.COMMUNITY_RUN != ''
         uses: actions/download-artifact@v4
@@ -270,6 +278,7 @@ jobs:
             test -x build/openwrt/usr/lib/wayne/wayne-wlfw
           fi
           test -x build/openwrt/usr/lib/wayne/wayne-wlfw
+          if [ "$USERLAND_RELEASE" = '24.10.4' ]; then python3 scripts/check-luci-apps.py build/openwrt; fi
           R=build/openwrt
           python3 scripts/check-router-rootfs.py "$R" --qemu "$(command -v qemu-aarch64-static)"
           install -D -m 0755 overlay-common/usb-gadget.sh "$R/usr/lib/wayne/usb-gadget.sh"
