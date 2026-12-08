@@ -67,6 +67,21 @@ explicit skip because native ucode is absent. Includes byte-exact dashboard
 installation, ACL wiring, runtime/theme wiring and responsive fixture contracts.
 `git diff --check`: exit 0.
 
-ROM compilation/assembly must run only in `build-2410-split-rom.yml`, reusing
-an existing successful kernel artifact. CI result will be recorded separately;
-a dispatch alone is not a green build. No release or device deployment is implied.
+ROM assembly ran only in `build-2410-split-rom.yml`:
+[run 48039217853](https://github.com/DevHamid/wayne-openwrt/actions/runs/48039217853)
+completed **successfully** for exact code commit
+`653a1733f2537f3d11c92e68d80ec6082887e031`. Helper tests (including the dashboard
+suite), rootfs assembly/router checks, boot packing, ROM ZIP/container checks and
+artifact upload all passed. Kernel source run `48025598989` was pinned to
+`93589096dbc6bbb1bcff1f6756fb69da0dc17f2f`; community run was `47987897198`.
+
+Artifact: `wayne-openwrt-2410-rom`, ID `16158476994`, 681483539 bytes,
+server digest `sha256:acb9452ba8fa21806453d58903ddca2bfab9864805c327f3319ccaceb1c5c553`.
+This receipt identifies the CI artifact; it is not a local extraction/hash check.
+
+Non-blocking workflow warnings: existing registry-absent kernel with userspace
+QRTR discovery; empty release tag/offline manifest; Node action runtime
+deprecation; checkout cleanup could not find a URL for the existing
+`modem/registry/mapper/source` submodule and emitted git exit 128 after artifact
+upload. The ROM job and all required build/check steps concluded success.
+No release was requested or published, and nothing was deployed/flashed.

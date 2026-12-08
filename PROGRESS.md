@@ -47,7 +47,10 @@ Tablet/desktop and breakpoint-edge geometry checks also passed. The dashboard
 packaging test passes (native ucode is not installed here, so its backend test
 is explicitly skipped). This is offline layout evidence, not a live-device
 visual sign-off; screenshot analysis was unavailable (provider HTTP 403).
-CI-only ROM validation is tracked in the
+**CI-only 24.10 split-ROM build passed:**
+[run 48039217853](https://github.com/DevHamid/wayne-openwrt/actions/runs/48039217853)
+at code commit `653a173` completed helper tests, rootfs assembly, packed boot/ROM
+checks and artifact upload. Details and the artifact digest are in the
 [responsive evidence](docs/evidence/wayne-dashboard-responsive.md).
 No local ROM build, device contact or flash was performed. Card `t_6d9dc2d0`.
 
