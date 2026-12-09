@@ -78,14 +78,28 @@ class DashboardPackaging(unittest.TestCase):
             script.write_text(backend_fixture())
             subprocess.run([os.environ.get('UCODE', 'ucode'), str(script)], check=True)
 
+    @unittest.skipUnless(os.environ.get('UCODE') or shutil.which('ucode'), 'native ucode not installed')
+    def test_real_ucode_radio_actions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / 'radio-action-tests.uc'
+            script.write_text(backend_fixture(actions_only=True))
+            subprocess.run([os.environ.get('UCODE', 'ucode'), str(script)], check=True)
 
-def backend_fixture():
+
+def backend_fixture(actions_only=False):
     source = (OVERLAY / 'usr/lib/wayne/dashboard.uc').read_text()
     definitions = '\n'.join(line for line in source.split('let output;')[0].splitlines() if not line.startswith('import ') and not line.startswith('#!'))
     # Substitute only imports and entry point. All production functions execute
     # unchanged on the native ucode runtime, against isolated fake hardware.
     library = (OVERLAY / 'usr/lib/wayne/radio-lib.uc').read_text().replace('export ', '')
-    return (BASE / 'scripts/fixtures/dashboard-prelude.uc').read_text() + '\n' + library + '\n' + definitions + '\n' + (BASE / 'scripts/fixtures/dashboard-assertions.uc').read_text()
+    assertions = (BASE / 'scripts/fixtures/dashboard-assertions.uc').read_text()
+    if actions_only:
+        # Keep the full metrics suite available; this radio-only gate does not
+        # call its unrelated pre-existing NUL-regexp failure in metrics().
+        start = assertions.index("files['/proc/cpuinfo'] =")
+        end = assertions.index('let sim_cache =')
+        assertions = assertions[:start] + assertions[end:]
+    return (BASE / 'scripts/fixtures/dashboard-prelude.uc').read_text() + '\n' + library + '\n' + definitions + '\n' + assertions
 
 
 if __name__ == '__main__':

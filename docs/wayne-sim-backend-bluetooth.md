@@ -91,3 +91,12 @@ Packaging tests check installed dashboard bytes and narrow ACLs. The dedicated
 `Wayne radio offline regressions` workflow builds only its pinned host ucode test
 runtime **in CI**, then runs these tests. Green is offline evidence, not a ROM
 boot, pairing or live SIM-switch qualification.
+
+The initial CI run (`48194751523`) passed UI and native radio parsers but found a
+pre-existing metrics-only issue: `metrics()` uses `/\x00/g`, rejected by native
+ucode as “Regular expression must not contain NUL”. The full dashboard fixture
+is retained unchanged in scope and remains a known failing check with this
+runtime. The radio CI explicitly selects packaging plus a new radio-action
+fixture that executes the same production definitions and all radio/power
+assertions, without calling metrics. This is a targeted radio gate, not a claim
+that the full dashboard metrics suite or ROM-build workflow is green.
