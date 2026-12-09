@@ -165,14 +165,9 @@ jobs:
       - name: Gate pre-USB diagnostics in the reused kernel
         run: |
           set -euo pipefail
-          CFG=source/kernel/out/.config
-          test -s "$CFG"
-          for sym in PSTORE PSTORE_RAM PSTORE_CONSOLE PSTORE_PMSG; do
-            grep -qx "CONFIG_${sym}=y" "$CFG" || {
-              echo "::error::Reused kernel lacks built-in CONFIG_${sym}; build a new diagnostic kernel first"
-              exit 1
-            }
-          done
+          python3 scripts/kernel-diagnostics.py \
+            --kernel "$KERNEL" --config source/kernel/out/.config \
+            --output source/kernel-embedded.config
 
       - name: Check kernel gates (QRTR registry)
         run: |

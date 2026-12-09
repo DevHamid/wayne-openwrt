@@ -300,6 +300,12 @@ jobs:
             echo "::warning::kernel lacks the in-kernel QRTR service registry and wayne-qrefresh is no longer installed; this image would regress the ~42 s modem ERR_FATAL fix. Do NOT tag a release from it."
           fi
 
+      - name: Repair vendor IKCONFIG provenance
+        run: |
+          python3 scripts/test-kernel-diagnostics.py -v
+          python3 scripts/kernel-diagnostics.py --patch-ikconfig kernel
+          echo 'ikconfig=resolved-build-config' >> build/kernel-source.txt
+
       - name: Apply OpenWrt config fragment
         run: |
           cd kernel
@@ -443,12 +449,9 @@ jobs:
       - name: Gate built-in pre-USB persistent diagnostics
         run: |
           set -euo pipefail
-          for sym in PSTORE PSTORE_RAM PSTORE_CONSOLE PSTORE_PMSG; do
-            grep -qx "CONFIG_${sym}=y" kernel/out/.config || {
-              echo "::error::CONFIG_${sym} must be built-in for pre-USB diagnostics"
-              exit 1
-            }
-          done
+          python3 scripts/kernel-diagnostics.py \
+            --kernel kernel/out/arch/arm64/boot/Image.gz-dtb \
+            --config kernel/out/.config
           sh -n overlay-system/init
           BB="$PWD/tc/busybox" python3 scripts/test-bootstrap-diagnostics.py -v
 
