@@ -1,8 +1,38 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 8 December 2026**
+**Plain-English status · 10 December 2026**
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
+
+## Warm-reboot hang — root cause of the missing crash logs pinned (10 Dec)
+
+Three controlled reproductions on the new warm-reboot kernel (`feat/le9uo-switch-zstd`, run
+48339914941) confirm the "reboot → stuck on logo" bug and, more importantly, **why the crash
+logs always vanish**:
+
+- The warm-reboot DTB flag (`qcom,force-warm-reboot`) **is** present in the running device tree,
+  but a warm reboot **still hangs** — USB gadget enumerates, yet the ECM network never comes up
+  (same fingerprint every time).
+- The hang happens **before userspace init**. The `pstore`-to-disk hook cannot help, because it
+  only runs once the system reaches init — an early hang leaves nothing on disk.
+- Reviving the phone via a **recovery force-reboot takes a HARD reset** (PMIC reports
+  "Triggered from Hard Reset"), which **power-cycles DRAM and wipes the in-memory `ramoops`** —
+  the only copy of the hang's console. That is the trap: the reboot that revives the phone is
+  the same one that erases the evidence.
+
+**Conclusion:** the recovery-reboot capture loop cannot work as structured. Capturing this hang
+needs either a source-level fix to the warm reset path, or a `pstore` backend that survives a
+hard reset (e.g. a dedicated MTD/PMEM `pstore` partition instead of DRAM). This is tracked on
+the board; see the technical reference for the full evidence.
+
+## sysupgrade.bin support — platform hooks added (10 Dec)
+
+`sysupgrade` previously refused every image with
+`platform_check_image: Unable to determine upgrade device`, because Wayne has no `root=` PARTUUID
+for the stock armsr hooks to detect. Added `overlay-openwrt/lib/upgrade/platform.sh`, which
+accepts only the project's checksummed `WAYNEUP1` container (`wayne-sysupgrade.bin`), hands it to
+`wayne-ota` (boot backed up to `boot.prev`, boot written, rootfs staged, bootstrap swaps on next
+boot), and touches no modem/vendor/userdata partition. 22 offline tests pass.
 
 ## LTE boot race — CI-green guarded ROM fix, device qualification pending
 
