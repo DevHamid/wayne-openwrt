@@ -261,9 +261,11 @@ The current image is not yet a finished release: a fresh flash was observed to b
 
 ### System updates
 
-Wayne does **not** have a supported native `/sbin/sysupgrade` or LuCI firmware-upload path for the project's bundle. The repository provides a custom `WAYNEUP1` `wayne-sysupgrade.bin`, consumed by `/usr/lib/wayne/wayne-sysupgrade` and `wayne-ota`; it is distinct from the full recovery ZIP.
+Wayne ships a working native `/sbin/sysupgrade` and LuCI manual firmware-upload path. `/lib/upgrade/platform.sh` is a Wayne-specific override that accepts ONLY the project's custom `WAYNEUP1` `wayne-sysupgrade.bin`, then delegates to `/usr/lib/wayne/wayne-sysupgrade` and `wayne-ota`; stock OpenWrt/sysupgrade and LuCI auto-upgrade images are rejected by magic. The bundle is distinct from the full recovery ZIP.
 
-The custom updater is not an A/B or atomic update path. Its checksum checks establish integrity, not authenticity; power-loss safety and rollback/interruption behavior have not been fully qualified. Do not pass the custom bundle to native sysupgrade, use `-F`, or assume rollback is proven. For the install format and audit limits, see [upgrade and release audit](docs/upgrade-release-audit.md).
+So the on-device update flow is: copy `wayne-sysupgrade.bin` to the phone, then `sysupgrade --test /path/wayne-sysupgrade.bin` to validate, and `sysupgrade -c /path/wayne-sysupgrade.bin` to install config-preserving (boot + system only, warm reboot, no recovery flash). `/usr/lib/wayne/wayne-sysupgrade <file>` remains the direct equivalent. LuCI → System → Custom Commands / firmware upload reaches the same hooks.
+
+The updater is not an A/B or atomic update path. Its checksum checks establish integrity, not authenticity; power-loss safety and rollback/interruption behavior have not been fully qualified. Never use `-F` on a foreign image, and note config carry-over is the bootstrap's `/etc/config` backup (so `-n` cannot suppress it). For the install format and audit limits, see [upgrade and release audit](docs/upgrade-release-audit.md).
 
 ## 5. Radio services
 
@@ -681,10 +683,14 @@ preserve a recovery route first. Install the chosen line's full
 is explicitly waiting); the recovery installer wipes system + userdata.
 25 is an opt-in test, not an automatic OTA upgrade from 24. For an existing
 Wayne install, copy that release's `wayne-sysupgrade.bin` to the phone and run
-`/usr/lib/wayne/wayne-sysupgrade /path/to/wayne-sysupgrade.bin`; do **not** pass
-it to native `sysupgrade` or LuCI upload. Cross-major configuration migration,
-power-loss rollback, and 25 cold-boot/radio behavior are unqualified: prefer
-the full recovery ZIP for switching lines, with independent backups and a
+`sysupgrade --test /path/to/wayne-sysupgrade.bin` (validate) then
+`sysupgrade -c /path/to/wayne-sysupgrade.bin` (install config-preserving), or
+`/usr/lib/wayne/wayne-sysupgrade /path/to/wayne-sysupgrade.bin` directly; both
+reach the same Wayne platform hooks. Only pass this release's own bundle —
+native `sysupgrade`/LuCI upload reject every non-WAYNEUP1 image by magic, which
+is the intended guard, so do not use `-F` to bypass it. Cross-major configuration
+migration, power-loss rollback, and 25 cold-boot/radio behavior are unqualified:
+prefer the full recovery ZIP for switching lines, with independent backups and a
 known-working 24 ZIP for returning. A green CI result is packaging evidence,
 not a claim that 25 was flashed or its modem/Wi-Fi tested.
 

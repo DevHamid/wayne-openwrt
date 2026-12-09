@@ -10,9 +10,11 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -202,6 +204,37 @@ def check(root):
     for path in ('etc/init.d/wpad', 'usr/lib/wayne/wlan-load.sh'):
         expected_source = Path(__file__).resolve().parents[1] / 'overlay-openwrt' / path
         assert (root / path).read_bytes() == expected_source.read_bytes(), f'AP override not shipped: {path}'
+    # Native sysupgrade must be wired to the WAYNEUP1 container, not the stock
+    # armsr EFI/GPT hooks (which fail on Wayne with "Unable to determine
+    # upgrade device" because there is no root= PARTUUID to resolve a boot
+    # disk from). The shipped hooks are 0644 and source-only, so they are
+    # syntax-checked but deliberately not required to be executable.
+    platform = root / 'lib/upgrade/platform.sh'
+    assert platform.is_file(), 'Wayne sysupgrade platform hooks not shipped'
+    # Source-only hooks: stat the mode rather than os.access(X_OK), which root
+    # satisfies for any file regardless of its permission bits.
+    assert not (stat.S_IMODE(platform.stat().st_mode) & 0o111), \
+        'platform.sh must stay non-executable (0644)'
+    subprocess.run(['sh', '-n', str(platform)], check=True)
+    hooks = platform.read_text()
+    expected_hooks = Path(__file__).resolve().parents[1] / 'overlay-openwrt/lib/upgrade/platform.sh'
+    assert hooks == expected_hooks.read_text(), 'Wayne platform.sh override not shipped verbatim'
+    for token in ('platform_check_image', 'platform_do_upgrade', 'platform_copy_config',
+                  'WAYNEUP1', '/usr/lib/wayne/wayne-sysupgrade'):
+        assert token in hooks, f'platform.sh missing {token}'
+    # The byte-for-byte comparison above is the real guard: it pins the whole
+    # file to the reviewed source. This re-check is cheap defense in depth that
+    # fails loudly if the stock armsr EFI/disk path is reintroduced as a
+    # top-level call site. (Calls nested inside a function body are not matched;
+    # the verbatim comparison covers those.) Prose comments that explain WHY
+    # export_bootdevice cannot work on Wayne are skipped so they don't trip it.
+    for line in hooks.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith('#'):
+            continue
+        assert not re.match(r'export_bootdevice\b|export_partdevice\b|get_partitions\b|'
+                            r'default_do_upgrade\b|platform_do_upgrade_efi', stripped), \
+            f'stock armsr EFI/disk upgrade path leaked into platform.sh: {stripped}'
     applier = (root / 'usr/sbin/legacy-lte-nat').read_text()
     for token in ('iptables-legacy', '/proc/sys/net/ipv4/ip_forward', 'MASQUERADE',
                   'RELATED,ESTABLISHED', '-I FORWARD 1', '-C POSTROUTING'):
