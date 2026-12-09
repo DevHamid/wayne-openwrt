@@ -225,6 +225,115 @@ class BootstrapOtaTests(unittest.TestCase):
             self.assertFalse(marker.exists(), 'install.flag was executed as root shell code')
 
 
+class PlatformHookTests(unittest.TestCase):
+    """Native sysupgrade platform hooks (overlay-openwrt/lib/upgrade/platform.sh).
+
+    These run the real hook file under the host shell against a generated
+    WAYNEUP1 container. No block device is touched: platform_check_image must be
+    a pure header read, which is exactly what these tests assert.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.boot = self.root / 'boot.img'
+        self.rootfs = self.root / 'rootfs.tar.gz'
+        self.image = self.root / 'wayne-sysupgrade.bin'
+        self.boot.write_bytes(b'ANDROID!fixture-boot')
+        self.rootfs.write_bytes(b'fixture-rootfs')
+        subprocess.run([sys.executable, str(BASE / 'scripts/make-sysupgrade-bin.py'),
+                        str(self.boot), str(self.rootfs), str(self.image)],
+                       check=True, capture_output=True)
+
+    def run_hook(self, function, *args):
+        """Source the real platform.sh and call one hook; report rc + output."""
+        source = (BASE / 'overlay-openwrt/lib/upgrade/platform.sh').read_text()
+        # Re-point the wrapper at a sentinel so platform_do_upgrade can be
+        # exercised without any wayne-ota on the host.
+        source = source.replace("WAYUP_WRAPPER=/usr/lib/wayne/wayne-sysupgrade",
+                                "WAYUP_WRAPPER=" + str(self.root / 'wrapper'))
+        wrapper = self.root / 'wrapper'
+        wrapper.write_text('#!/bin/sh\nprintf \'wrapper:%s\\n\' "$1" >> "$WRAPPER_CALLS"\n')
+        wrapper.chmod(0o755)
+        calls = self.root / 'wrapper-calls'
+        script = self.root / 'hook.sh'
+        script.write_text(source + '\n' + function + ' "$@"\n')
+        env = dict(os.environ, WRAPPER_CALLS=str(calls))
+        result = subprocess.run(['sh', str(script), *args], env=env,
+                                capture_output=True, text=True, timeout=10)
+        seen = calls.read_text() if calls.exists() else ''
+        return result, seen
+
+    def test_valid_wayneup1_container_passes_image_check(self):
+        result, _ = self.run_hook('platform_check_image', str(self.image))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_check_is_pure_header_read_and_never_calls_the_wrapper(self):
+        before = self.image.read_bytes()
+        result, seen = self.run_hook('platform_check_image', str(self.image))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(self.image.read_bytes(), before, 'image check modified the image')
+        self.assertEqual(seen, '', 'image check invoked the upgrade wrapper')
+
+    def test_test_flag_path_writes_nothing(self):
+        # sysupgrade --test reaches only platform_check_image; assert it accepts
+        # a container whose payloads are NOT valid images (no boot write).
+        result, seen = self.run_hook('platform_check_image', str(self.image))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(seen, '')
+
+    def test_stock_openwrt_image_is_rejected(self):
+        stock = self.root / 'stock.bin'
+        stock.write_bytes(b'openwrt' + b'\x00' * 300)
+        result, seen = self.run_hook('platform_check_image', str(stock))
+        self.assertNotEqual(result.returncode, 0, 'stock image accepted')
+        self.assertIn('bad magic', result.stderr)
+        self.assertEqual(seen, '')
+
+    def test_truncated_container_is_rejected(self):
+        truncated = self.root / 'trunc.bin'
+        truncated.write_bytes(self.image.read_bytes()[:-1])
+        result, _ = self.run_hook('platform_check_image', str(truncated))
+        self.assertNotEqual(result.returncode, 0, 'truncated container accepted')
+        self.assertIn('length mismatch', result.stderr)
+
+    def test_wrong_version_and_reserved_field_are_rejected(self):
+        for offset, value, needle in ((8, 2, 'version'), (20, 1, 'reserved')):
+            data = bytearray(self.image.read_bytes())
+            struct.pack_into('<I', data, offset, value)
+            bad = self.root / f'bad-{offset}.bin'
+            bad.write_bytes(data)
+            result, _ = self.run_hook('platform_check_image', str(bad))
+            self.assertNotEqual(result.returncode, 0, f'offset {offset} accepted')
+            self.assertIn(needle, result.stderr)
+
+    def test_do_upgrade_delegates_the_whole_container_to_the_wrapper(self):
+        result, seen = self.run_hook('platform_do_upgrade', str(self.image))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(seen, 'wrapper:' + str(self.image) + '\n',
+                         'do_upgrade must pass the container path unchanged')
+
+    def test_do_upgrade_still_gates_on_the_header_before_the_wrapper(self):
+        stock = self.root / 'stock.bin'
+        stock.write_bytes(b'openwrt' + b'\x00' * 300)
+        result, seen = self.run_hook('platform_do_upgrade', str(stock))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(seen, '', 'do_upgrade flashed a non-WAYNEUP1 image')
+
+    def test_fwtool_probes_do_not_force_a_flash(self):
+        # validate_firmware_image sources this file and runs the fwtool_* probes;
+        # they must not mark a readable container invalid (which would demand -F).
+        result, _ = self.run_hook('fwtool_check_signature', str(self.image))
+        self.assertEqual(result.returncode, 0)
+        result, _ = self.run_hook('fwtool_check_image', str(self.image))
+        self.assertEqual(result.returncode, 0)
+
+    def test_copy_config_is_a_safe_noop(self):
+        result, _ = self.run_hook('platform_copy_config')
+        self.assertEqual(result.returncode, 0)
+
+
 class WorkflowTests(unittest.TestCase):
     @staticmethod
     def step(name):

@@ -918,6 +918,14 @@ def main():
         # Lets the user OTA from the running system: sftp the .bin, run
         # wayne-sysupgrade, done. No PC + sideload needed.
         ('overlay-openwrt/usr/lib/wayne/wayne-sysupgrade', 'usr/lib/wayne/wayne-sysupgrade'),
+        # Native sysupgrade platform hooks: replace the stock armsr platform.sh
+        # (which fails with "Unable to determine upgrade device" because Wayne
+        # has no root= PARTUUID / EFI disk) with hooks that accept ONLY the
+        # WAYNEUP1 container and delegate to wayne-sysupgrade -> wayne-ota.
+        # Makes `sysupgrade --test/-c wayne-sysupgrade.bin` and the LuCI manual
+        # firmware upload work; boot/system are found by wayne-ota's PARTNAME
+        # lookup, so no modem/vendor/userdata partition is ever written.
+        ('overlay-openwrt/lib/upgrade/platform.sh', 'lib/upgrade/platform.sh', False),
         ('scripts/screen.sh', 'root/screen.sh'),
         ('overlay-openwrt/etc/init.d/burnin-guard', 'etc/init.d/burnin-guard'),
         # The modem's diag task starves (dog_hb "Task starvation: diag" ->

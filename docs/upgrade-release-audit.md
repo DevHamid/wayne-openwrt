@@ -3,13 +3,46 @@
 Audited baseline: `31bdd2746c9de7eb07b81afe94ff8770664d8dd3`.
 This is a source/offline-fixture audit, not device, CI, or publication evidence.
 
-## Native sysupgrade is NOT implemented for Wayne
+## Native sysupgrade and LuCI firmware upload ARE implemented for Wayne
 
-`wayne-sysupgrade.bin` is a custom `WAYNEUP1` container. Its only consumer in
-this repository is `/usr/lib/wayne/wayne-sysupgrade`, which invokes
-`/usr/sbin/wayne-ota`. Neither the packer nor the assembler wires this format
-into `/sbin/sysupgrade`, LuCI firmware upload, or OpenWrt platform hooks.
-Do not pass it to native sysupgrade, especially not with `-F`.
+`/lib/upgrade/platform.sh` in the assembled ROM is a Wayne-specific override
+(overlay: `overlay-openwrt/lib/upgrade/platform.sh`), not the stock armsr hooks.
+The stock armsr `platform.sh` detects the upgrade device from the kernel's
+`root=PARTUUID=` cmdline via `export_bootdevice()`. Wayne has no `root=` (the
+static bootstrap `/init` mounts the system partition by PARTNAME), so
+`export_bootdevice` failed and `platform_check_image` returned
+"Unable to determine upgrade device" for EVERY image -- sysupgrade was dead.
+
+The override replaces those hooks:
+
+- `platform_check_image` accepts ONLY a structurally valid `WAYNEUP1` container
+  (magic, version 1, reserved 0, payload sizes, exact container length). It is a
+  pure header read: nothing is written during `--test`.
+- `fwtool_check_signature` / `fwtool_check_image` are pass-throughs, because the
+  container has no fwtool metadata trailer and would otherwise be marked
+  "invalid unless --force" by `/usr/libexec/validate_firmware_image`.
+- `platform_do_upgrade` re-checks the header and hands the container to
+  `/usr/lib/wayne/wayne-sysupgrade` -> `/usr/sbin/wayne-ota`, which re-verifies
+  both payload SHA256s on device, backs up boot to `boot.prev`, writes boot,
+  stages the rootfs, leaves `install.flag` and reboots. The bootstrap `/init`
+  then swaps the rootfs and restores the previous `/etc/config`.
+- `platform_copy_config` is a no-op: `wayne-ota` reboots inside
+  `platform_do_upgrade`, before `do_stage2` would call it. Configuration
+  preservation is the bootstrap's job (see `overlay-system/init`, section 3b),
+  and `-n` cannot suppress it.
+
+Stock OpenWrt/sysupgrade and LuCI auto-upgrade images are rejected by magic.
+The container is a checksummed update, not a signed A/B image; power-loss safety
+and rollback/interruption behaviour are not qualified. Never bypass the check
+with `-F` on a foreign image, and see the limits in this audit.
+
+Offline coverage: `scripts/test-upgrade.py` (`PlatformHookTests`) drives the real
+hook file against a generated container -- valid image passes, stock/truncated/
+wrong-version/reserved images are rejected, `platform_do_upgrade` delegates the
+container path unchanged and gates on the header first, the fwtool probes pass a
+readable container, and `platform_copy_config` is a safe no-op.
+`scripts/check-router-rootfs.py` additionally gates the assembled rootfs on the
+shipped, verbatim, non-executable, syntax-valid hooks.
 
 The checksum-pinned base rootfs was downloaded and inspected:
 
@@ -111,9 +144,15 @@ https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows
 
 ## Remaining limitations / validation not performed
 
-- Safe native sysupgrade, LuCI integration, native backup/restore semantics,
-  and Wayne-only platform hooks remain unimplemented. Generic inherited
-  armsr hooks are not a safe substitute and have not been disabled by this patch.
+- Native sysupgrade / LuCI manual upload now works through the Wayne
+  `platform.sh` override: it accepts only the WAYNEUP1 container and delegates
+  to `wayne-sysupgrade` -> `wayne-ota`. This was verified OFFLINE only
+  (`scripts/test-upgrade.py` `PlatformHookTests` plus the
+  `check-router-rootfs.py` rootfs gate); no on-device `sysupgrade --test`,
+  warm-reboot install, or LuCI upload was performed for this change. Native
+  backup/restore semantics are limited: `-c`/`-o` overlays are not used (the ROM
+  has no `/overlay`), and config carry-over is the bootstrap's `/etc/config`
+  backup, which `-n` cannot suppress.
 - OTA is not atomic/A-B or power-loss safe: boot is written before the rootfs
   install flag is committed; bootstrap removes the system tree before extracting
   the replacement. No interruption/recovery proof is claimed.
