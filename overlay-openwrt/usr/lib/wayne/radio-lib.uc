@@ -147,7 +147,18 @@ export function sim_can_switch(sim) {
 	}
 	return count >= 2;
 };
-export function make_status(info, signal, cell_lines, rf_text, sim) {
+// CLI help is local-only: it checks the installed transport without querying or
+// changing the modem. Presence is not qualification of this modem firmware.
+export function sim_switch_backend(help, controller_present) {
+	if (index(help || '', '--uim-get-card-status') < 0 ||
+	    index(help || '', '--uim-change-provisioning-session') < 0)
+		return { present: false, reason: 'SIM switching unavailable: backend not present (qmicli UIM provisioning support missing).' };
+	if (!controller_present)
+		return { present: false, reason: 'SIM switching unavailable: backend not present (ModemManager data controller missing).' };
+	return { present: true, reason: null };
+};
+export function make_status(info, signal, cell_lines, rf_text, sim, backend) {
+	backend = backend || sim_switch_backend('', false);
 	let g = info.generic || {}, net = info['3gpp'] || {};
 	let out = { present: g.plugin == 'qcom-soc', state: g.state,
 		operator: net['operator-name'], operator_code: net['operator-code'],
@@ -156,10 +167,10 @@ export function make_status(info, signal, cell_lines, rf_text, sim) {
 		current_bands: g['current-bands'] || [], current_modes: g['current-modes'],
 		supported_bands: g['supported-bands'] || [], modes: [], cells: [],
 		rf: parse_rf(rf_text), sim: sim || { slots: [] },
-		capabilities: { sim_switch: sim_can_switch(sim || {}), channel_lock: false, lte_only: false,
+		capabilities: { sim_switch: backend.present && sim_can_switch(sim || {}), channel_lock: false, lte_only: false,
 			bands: length(g['supported-bands'] || []) > 0,
 			modes: length(g['supported-modes'] || []) > 0 },
-		sim_switch_reason: sim_can_switch(sim || {})
+		sim_switch_reason: !backend.present ? backend.reason : sim_can_switch(sim || {})
 			? 'Data-SIM switching is supported by moving the UIM primary-GW provisioning session to the other card. Use Switch to other SIM here or Switch SIM on the Pocket Modem home dashboard; both use the same confirmed action.'
 			: 'Data-SIM switching needs a present USIM with a readable application in both slots. Only one card is currently usable.',
 		channel_lock_reason: 'No qualified stock MM/qmicli EARFCN or PCI setter. Band masks restrict frequency ranges, not individual channels or cells.' };

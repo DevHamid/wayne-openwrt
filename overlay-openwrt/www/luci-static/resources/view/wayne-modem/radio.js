@@ -196,8 +196,8 @@ return view.extend({
 	refresh: function() {
 		var self = this;
 		return this.fetchStatus().then(function(data) {
-			var before = JSON.stringify([self.data.supported_bands, self.data.modes, self.data.sim, self.data.previous, self.data.saved_policy, self.data.reapply_boot, self.data.boot_apply]);
-			var after = JSON.stringify([data.supported_bands, data.modes, data.sim, data.previous, data.saved_policy, data.reapply_boot, data.boot_apply]);
+			var before = JSON.stringify([self.data.supported_bands, self.data.modes, self.data.sim, self.data.previous, self.data.saved_policy, self.data.reapply_boot, self.data.boot_apply, self.data.capabilities, self.data.sim_switch_reason]);
+			var after = JSON.stringify([data.supported_bands, data.modes, data.sim, data.previous, data.saved_policy, data.reapply_boot, data.boot_apply, data.capabilities, data.sim_switch_reason]);
 			data.dashboard_write_allowed = self.data.dashboard_write_allowed === true;
 			self.data = data; dom.content(self.statusNode, self.readout(data));
 			if (before !== after && (!self.busy || self.simSwitchPending)) dom.content(self.controlNode, self.controls(data));

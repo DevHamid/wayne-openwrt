@@ -1,0 +1,53 @@
+name: Wayne radio offline regressions
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'fix/sim-backend-bt-label']
+    paths:
+      - 'overlay-openwrt/usr/lib/wayne/**'
+      - 'overlay-openwrt/www/luci-static/resources/view/status/include/00_wayne.js'
+      - 'overlay-openwrt/www/luci-static/resources/view/wayne-modem/radio.js'
+      - 'scripts/test-*radio*'
+      - 'scripts/test-dashboard.py'
+      - 'scripts/fixtures/dashboard-*.uc'
+      - '.github/workflows/test-radio-actions.yml'
+  pull_request:
+    paths:
+      - 'overlay-openwrt/usr/lib/wayne/**'
+      - 'overlay-openwrt/www/luci-static/resources/view/status/include/00_wayne.js'
+      - 'overlay-openwrt/www/luci-static/resources/view/wayne-modem/radio.js'
+      - 'scripts/test-*radio*'
+      - 'scripts/test-dashboard.py'
+      - 'scripts/fixtures/dashboard-*.uc'
+      - '.github/workflows/test-radio-actions.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build pinned host ucode for isolated backend fixtures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake libjson-c-dev
+          git clone https://github.com/jow-/ucode.git "$RUNNER_TEMP/ucode-src"
+          git -C "$RUNNER_TEMP/ucode-src" checkout --detach 9c39f4cbcfe6b137b4c71e5e31df35f5e79219d5
+          cmake -S "$RUNNER_TEMP/ucode-src" -B "$RUNNER_TEMP/ucode-build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/ucode-build" --target ucode --parallel 2
+          echo "UCODE=$RUNNER_TEMP/ucode-build/ucode" >> "$GITHUB_ENV"
+      - name: Run offline UI, parser, packaging and real ucode backend regressions
+        run: |
+          node scripts/test-radio-actions.cjs
+          node scripts/test-wayne-radio.cjs
+          "$UCODE" scripts/test-wayne-radio.uc
+          python3 scripts/test-dashboard.py -v
+          python3 scripts/test-sim-switch-evidence.py -v
+          git diff --check

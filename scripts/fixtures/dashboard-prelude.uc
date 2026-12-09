@@ -1,5 +1,6 @@
 let files = {
 	'/proc/uptime': '1000.0 0.0\n',
+	'/usr/lib/wayne/wayne-modem-ctl.sh': '# fixture controller',
 	'/sys/class/power_supply/battery/type': 'Battery\n',
 	'/sys/class/power_supply/battery/capacity': '72\n',
 	'/sys/class/power_supply/battery/status': 'Charging\n',
@@ -18,6 +19,7 @@ let files = {
 	'/var/run/wayne-radio/status.json': '{"sample_uptime":990,"signal":{"lte":{"rsrp":"--"}},"serving":{"rsrp":-105,"rsrq":-11},"rf":{"band":"eutran-1"},"sim":{"primary_gw_slot":1}}'
 };
 let commands = [], calls = [], state = 'connected', wifi_up = true, fail_data = false, absent = false;
+let uim_help = '--uim-get-card-status --uim-change-provisioning-session';
 function readfile(path) { return files[path]; };
 function writefile(path, data) { files[path] = data; return length(data); };
 function unlink(path) { delete files[path]; return true; };
@@ -47,7 +49,8 @@ function connect(path, timeout) {
 function popen(cmd, mode) {
 	push(commands, cmd);
 	let rc = 0, output = '';
-	if (index(cmd, '--output-json') >= 0) {
+	if (index(cmd, '--help-uim') >= 0) output = uim_help;
+	else if (index(cmd, '--output-json') >= 0) {
 		output = absent ? '{}' : sprintf('%J', { modem: { generic: { plugin: 'qcom-soc', state: state, 'primary-port': 'qrtr0' }, '3gpp': { 'operator-name': 'Fixture operator' } } });
 	} else if (index(cmd, '--nas-get-signal-info') >= 0) output = "GSM:\n\tRSSI: '-80 dBm'\nLTE:\n\tRSSI: '-72 dBm'\n\tRSRP: '-104 dBm'\n\tRSRQ: '-12 dB'\n\tSNR: '8.5 dB'\n";
 	else if (index(cmd, "'/bin/df'") >= 0) output = 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/root 10000 2000 7500 20% /\n';

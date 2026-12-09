@@ -2,7 +2,7 @@
 // Invoked only by fixed, separately ACLed wrappers. MM remains the radio owner.
 import { readfile, writefile, rename, popen } from 'fs';
 import { cursor } from 'uci';
-import { parse_uim, parse_mode, make_status, plan_change } from './radio-lib.uc';
+import { parse_uim, parse_mode, make_status, plan_change, sim_switch_backend } from './radio-lib.uc';
 
 const DIR = '/var/run/wayne-radio/';
 const cfg = cursor();
@@ -85,7 +85,10 @@ function collect() {
 			} else push(errors, 'QMI SIM card inventory unavailable');
 		}
 	} else push(errors, 'No online Wayne QRTR port; QMI reads skipped');
-	let out = make_status(info, signal, lines, rf, sim);
+	let help = run(['/usr/bin/qmicli', '--help-uim']);
+	let backend = sim_switch_backend(help.rc == 0 ? help.text : '',
+		readfile('/usr/lib/wayne/wayne-modem-ctl.sh') != null);
+	let out = make_status(info, signal, lines, rf, sim, backend);
 	out.ca = ca;
 	out.ts = time(); out.sample_uptime = monotonic(); out.errors = errors;
 	out.write_enabled = cfg.get('wayne-radio', 'main', 'allow_changes') == '1';

@@ -3,7 +3,7 @@
 import { readfile, writefile, glob, popen, unlink, stat } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
-import { parse_uim, sim_usim_aid, primary_gw_slot, sim_can_switch } from './radio-lib.uc';
+import { parse_uim, sim_usim_aid, primary_gw_slot, sim_can_switch, sim_switch_backend } from './radio-lib.uc';
 
 const AIR = '/var/run/wayne-dashboard-airplane.json';
 const FLASH = '/sys/class/leds/flashlight';
@@ -124,7 +124,13 @@ function wifi() {
 	for (let r in radios) { enabled = enabled || r.up; pending = pending || r.pending; }
 	return { available: length(radios) > 0, enabled: enabled, pending: pending, aps: aps, radios: radios };
 };
+function sim_backend() {
+	let help = run(['/usr/bin/qmicli', '--help-uim']);
+	return sim_switch_backend(help.rc == 0 ? help.text : '',
+		readfile('/usr/lib/wayne/wayne-modem-ctl.sh') != null);
+};
 function radio(m) {
+	let backend = sim_backend();
 	let cached = decode(readfile('/var/run/wayne-radio/status.json')) || {};
 	let age = cached.sample_uptime == null ? null : uptime() - cached.sample_uptime;
 	let fresh = age != null && age >= 0 && age < 180;
@@ -153,8 +159,9 @@ function radio(m) {
 		signal: signal, source: source, band: fresh ? cached.rf?.band : null,
 		cache_age_seconds: age, cache_stale: !fresh, sim_slot: fresh ? cached.sim?.primary_gw_slot : null,
 		sim_slots: fresh ? (cached.sim?.slots || []) : [],
-		sim_switch_supported: fresh ? sim_can_switch(cached.sim || {}) : false,
-		sim_switch_reason: fresh && !sim_can_switch(cached.sim || {}) ? SIM_UNAVAILABLE : null };
+		sim_switch_supported: backend.present && fresh && sim_can_switch(cached.sim || {}),
+		sim_switch_reason: !backend.present ? backend.reason : !fresh ? 'SIM inventory is stale; waiting for the radio collector.' :
+			!sim_can_switch(cached.sim || {}) ? SIM_UNAVAILABLE : null };
 };
 function status() {
 	let m = modem(), r = radio(m), w = wifi(), b = bluetooth(), f = flashlight();
@@ -313,6 +320,9 @@ function sim_port() {
 	return 'qrtr://' + port[1];
 };
 function switch_sim() {
+	// Refuse before disconnecting data when this image lacks the CLI backend.
+	let backend = sim_backend();
+	if (!backend.present) die(backend.reason);
 	let dev = sim_port();
 	// Read card state fresh: the cached inventory can be stale right after a swap.
 	let r = run(['/usr/bin/qmicli', '-d', dev, '--uim-get-card-status']);

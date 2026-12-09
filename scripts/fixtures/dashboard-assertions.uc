@@ -81,4 +81,24 @@ check(length(met.interfaces) == 2 && met.interfaces[0].rx_bytes == 1000 && met.i
 files['/sys/class/thermal/thermal_zone0/temp'] = 'bad';
 files['/proc/meminfo'] = '';
 check(metrics().cpu.temperature_c == null && metrics().memory.used_bytes == null, 'invalid thermal and absent memory remain unavailable');
+let sim_cache = files['/var/run/wayne-radio/status.json'];
+let two_cards = { primary_gw_slot: 1, slots: [
+	{slot:1,card_state:'present',applications:[{type:'usim',aid:'A00001'}]},
+	{slot:2,card_state:'present',applications:[{type:'usim',aid:'A00002'}]}
+] };
+files['/var/run/wayne-radio/status.json'] = sprintf('%J', {sample_uptime:990,sim:two_cards});
+check(radio(null).sim_switch_supported, 'two usable USIMs and local backend advertise the SIM capability');
+uim_help = '--uim-get-card-status';
+let no_backend = radio(null);
+check(!no_backend.sim_switch_supported && index(no_backend.sim_switch_reason, 'backend not present') >= 0, 'missing provisioning CLI is explicitly unavailable, not a missing card');
+let before_sim = length(commands), refused_sim = false;
+try { control({action:'sim',confirmation:SIM_CONFIRM}); } catch (e) { refused_sim = index('' + e, 'backend not present') >= 0; }
+check(refused_sim && length(commands) == before_sim + 1 && index(commands[-1], '--help-uim') >= 0 && state == 'connected', 'missing backend refuses confirmed SIM action before any modem query or bearer disconnect');
+uim_help = '--uim-get-card-status --uim-change-provisioning-session';
+delete files['/usr/lib/wayne/wayne-modem-ctl.sh'];
+check(!radio(null).sim_switch_supported && index(radio(null).sim_switch_reason, 'ModemManager') >= 0, 'missing data controller cannot advertise SIM switching');
+files['/usr/lib/wayne/wayne-modem-ctl.sh'] = '# fixture controller';
+files['/var/run/wayne-radio/status.json'] = sprintf('%J', {sample_uptime:1,sim:two_cards});
+check(!radio(null).sim_switch_supported && index(radio(null).sim_switch_reason, 'stale') >= 0, 'stale inventory remains unavailable with an explicit reason');
+files['/var/run/wayne-radio/status.json'] = sim_cache;
 print('TOTAL ' + passed + ' backend checks passed\n');

@@ -152,6 +152,7 @@ function backend(args, options = {}) {
       else if (command.includes('--get-cell-info')) text = JSON.stringify({modem:{generic:{'cell-info':['cell type: lte, serving: yes, ci: 459D721, physical ci: 2C, earfcn: 500']}}});
       else if (command.includes('--nas-get-lte-cphy-ca-info')) text = "Primary Cell Info\nPhysical Cell ID: '44'\nLTE Band: 'eutran-1'\nNo Secondary Cells\n";
       else if (command.includes('--nas-get-rf-band-info')) text = "Radio Interface: 'lte'\nActive Band Class: 'eutran-1'\nActive Channel: '500'\n";
+      else if (command.includes('--help-uim')) text = '--uim-get-card-status --uim-change-provisioning-session';
       else if (command.includes('--uim-get-card-status')) text = "Primary GW: slot '1', application '1'\nSlot [1]:\nCard state: 'present'\n";
       else if (command.includes('--output-json')) text = JSON.stringify({modem:info});
       else if (command.includes('/bin/sleep')) { if (options.registrationLost) {generic.state = 'searching'; info['3gpp']['registration-state'] = 'searching';} }
@@ -366,6 +367,20 @@ test('rendered control tree attaches band/mode selects and buttons without strin
   assert.equal(page.bandButton.disabled, true);
 });
 (async function() {
+  {
+    const {page, data} = radioHarness();
+    data.sim_switch_reason = 'Backend present';
+    page.render(data);
+    const first = page.simButton;
+    const next = {...data, capabilities:{...data.capabilities, sim_switch:false},
+      sim_switch_reason:'SIM switching unavailable: backend not present (fixture).'};
+    page.fetchStatus = () => Promise.resolve(next);
+    await page.refresh();
+    assert.notEqual(page.simButton, first, 'capability changes must rebuild explanatory control text');
+    assert.equal(page.simButton.disabled, true);
+    assert.match(page.controlNode.textContent, /backend not present/);
+    tests++; console.log('PASS SIM reason and capability refresh without a card inventory change');
+  }
   const {page, calls} = radioHarness(true);
   const loaded = await page.load();
   assert.equal(loaded.dashboard_write_allowed, true, 'boolean session.access grant must enable dashboard writes');

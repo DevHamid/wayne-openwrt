@@ -151,16 +151,19 @@ return baseclass.extend({
 			data: lte.present && lte.enabled && !air, wifi: wifi.available && !wifi.pending && !air,
 			// The torch LED is not a radio: it stays usable in airplane mode.
 			flashlight: !!flash.supported, flashlight_front: !!front.supported,
-			// Enabled when the modem reports a usable USIM in both slots.
+			// Backend availability and fresh two-card inventory are both required.
 			sim: !!lte.sim_switch_supported, restart: d.power && d.power.restart, poweroff: d.power && d.power.poweroff
 		};
-		var captions = { sim: lte.sim_slot != null ? _('Data SIM slot ') + lte.sim_slot : _('Switch data SIM'), restart: _('Reboot phone'), poweroff: _('Physical button to turn on') };
+		var simReason = !d.ok ? _('SIM status unavailable') : lte.sim_switch_reason || _('SIM switching unavailable; backend support was not reported.');
+		if (this.simNotice) this.simNotice.textContent = lte.sim_switch_supported ?
+			_('Switch SIM disconnects mobile data and moves the UIM data subscription to the other card.') : simReason;
+		var captions = { sim: !lte.sim_switch_supported ? _('Unavailable') : lte.sim_slot != null ? _('Data SIM slot ') + lte.sim_slot : _('Switch data SIM'), restart: _('Reboot phone'), poweroff: _('Physical button to turn on') };
 		Object.keys(this.buttons).forEach(L.bind(function(action) {
 			var b = this.buttons[action], state = states[action];
 			b.disabled = !valid || !available[action];
 			if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', state === true ? 'true' : 'false');
 			b.querySelector('span').textContent = captions[action] || (state == null ? _('Unavailable') : state ? _('On') : _('Off'));
-			b.title = action === 'sim' ? lte.sim_switch_reason || _('No qualified SIM switch') :
+			b.title = action === 'sim' ? (lte.sim_switch_supported ? _('Switch to the other usable USIM') : simReason) :
 				action === 'bluetooth' ? bt.reason || '' :
 				action === 'flashlight_front' ? front.reason || '' :
 				action === 'flashlight' ? flash.reason || '' : !this.allowed ? _('Read-only session') : air && action !== 'airplane' && action !== 'flashlight' && action !== 'flashlight_front' ? _('Turn airplane mode off first') : '';
@@ -181,6 +184,7 @@ return baseclass.extend({
 		this.wifiContent = E('div', {}, _('Reading access points…'));
 		this.freshness = E('p', { 'class': 'wayne-detail', 'role': 'status' }, _('Reading phone telemetry…'));
 		this.notice = E('p', { 'class': 'wayne-notice', 'role': 'status', 'aria-live': 'polite' });
+		this.simNotice = E('p', { 'class': 'wayne-detail', 'role': 'status', 'aria-live': 'polite' });
 		this.charts = { signal: chart(_('RSRP · −140 to −40 dBm'), false, -140, -40), network: chart(_('Mobile network throughput'), true), wifi: chart(_('Wi-Fi throughput'), true), storage: chart(_('Storage used · 0–100%'), false, 0, 100) };
 		this.networkRate = E('p', { 'class': 'wayne-transfer' }, _('Measuring mobile throughput…'));
 		this.wifiRate = E('p', { 'class': 'wayne-transfer' }, _('Measuring Wi-Fi throughput…'));
@@ -204,13 +208,14 @@ return baseclass.extend({
 				E('h4', {}, _('Quick actions')),
 				E('div', { 'class': 'wayne-actions' }, [
 					this.makeButton('airplane', _('Airplane mode'), true), this.makeButton('data', _('Mobile data'), true),
-					this.makeButton('wifi', _('Wi-Fi'), true), this.makeButton('bluetooth', _('Bluetooth'), true),
+					this.makeButton('wifi', _('Wi-Fi'), true), this.makeButton('bluetooth', _('Bluetooth radio power'), true),
 					this.makeButton('flashlight', _('Back flashlight'), true),
 					this.makeButton('flashlight_front', _('Front flashlight'), true),
 					this.makeButton('sim', _('Switch SIM'), false), this.makeButton('restart', _('Restart'), false),
 					this.makeButton('poweroff', _('Power off'), false)
 				]),
-				E('p', { 'class': 'wayne-detail' }, _('Switch SIM moves the data subscription to the other card: mobile data drops and reconnects on the new SIM. Bluetooth controls radio power, not pairing. Front and back flashlights are separate LEDs. Each stays on until turned off and uses extra power. Radio toggles are temporary until reboot.')),
+				this.simNotice,
+				E('p', { 'class': 'wayne-detail' }, _('Bluetooth radio power does not pair devices. Front and back flashlights are separate LEDs. Each stays on until turned off and uses extra power. Radio toggles are temporary until reboot.')),
 				this.notice
 			]), this.freshness
 		]);
