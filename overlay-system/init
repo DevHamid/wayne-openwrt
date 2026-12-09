@@ -111,6 +111,24 @@ mkdir -p "$MNT"
 mount -t ext4 "$TARGET" "$MNT" 2>/dev/null || \
     bootstrap_fatal "mount $MNT failed (system not formatted ext4?)"
 
+# --- 3a. Persist previous-boot crash console to disk -------------------------
+# The warm-reboot hang strikes between here and switch_root, and RAM pstore is
+# wiped by any recovery boot before we can read it. So the FIRST thing we do
+# once SYSTEM is writable is copy the PREVIOUS boot's pstore console + kmsg to
+# a file on disk. If the last warm reboot hung, the reason is now on disk and
+# readable from recovery -- no more blind scares. pstore is already mounted at
+# line ~84; never clear it here. Runs before anything that could hang.
+PSTORE_OUT="$MNT/wayne-last-crash"
+mkdir -p "$PSTORE_OUT" 2>/dev/null
+if [ -d /sys/fs/pstore ]; then
+    # console-ramoops = kernel console from the PREVIOUS boot (the one that hung)
+    for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops*; do
+        [ -s "$f" ] || continue
+        cp "$f" "$PSTORE_OUT/$(basename "$f")" 2>/dev/null
+    done
+    bootstrap_log "persisted previous-boot pstore to $PSTORE_OUT"
+fi
+
 # --- 3b. Staged OTA install (wayne-ota) ------------------------------------
 # Runs before the /sbin/init check because the live system staged this update.
 # The tarball is verified in RAM first, so a corrupt download can never leave
