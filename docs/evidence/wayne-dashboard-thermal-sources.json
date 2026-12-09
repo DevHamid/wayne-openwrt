@@ -1,0 +1,228 @@
+{
+  "recorded_at_utc": "2026-12-09T00:06:18.046839+00:00",
+  "provenance": "Production metrics() invoked through native ucode stdin, absolute radio-lib import only; no phone file staging, controls, radio setter, reboot, flash or local build.",
+  "baseline": "ae4fe74e41876da1b19c058e19938bccf6f4ab36",
+  "sample": {
+    "ok": true,
+    "uptime": 7762.53,
+    "boot_id": "abbad926-eac8-4ad6-912a-ece0c75f005a",
+    "identity": {
+      "model": "MI 6X / wayne / Qualcomm Snapdragon 660",
+      "soc": "Qualcomm Snapdragon 660",
+      "core_arch": "Kryo 260",
+      "gpu": "Adreno 512"
+    },
+    "cpu": {
+      "cores": [
+        {
+          "id": 0,
+          "online": true,
+          "role": "Efficiency",
+          "current_mhz": 1747.2,
+          "max_mhz": 1843.2,
+          "limit_mhz": 1843.2,
+          "ticks": {
+            "total": 774475,
+            "idle": 771550
+          }
+        },
+        {
+          "id": 1,
+          "online": true,
+          "role": "Efficiency",
+          "current_mhz": 1747.2,
+          "max_mhz": 1843.2,
+          "limit_mhz": 1843.2,
+          "ticks": {
+            "total": 775497,
+            "idle": 772446
+          }
+        },
+        {
+          "id": 2,
+          "online": true,
+          "role": "Efficiency",
+          "current_mhz": 1747.2,
+          "max_mhz": 1843.2,
+          "limit_mhz": 1843.2,
+          "ticks": {
+            "total": 775317,
+            "idle": 771305
+          }
+        },
+        {
+          "id": 3,
+          "online": true,
+          "role": "Efficiency",
+          "current_mhz": 1747.2,
+          "max_mhz": 1843.2,
+          "limit_mhz": 1843.2,
+          "ticks": {
+            "total": 775146,
+            "idle": 771298
+          }
+        },
+        {
+          "id": 4,
+          "online": true,
+          "role": "Performance",
+          "current_mhz": 1113.6,
+          "max_mhz": 2208.0,
+          "limit_mhz": 2208.0,
+          "ticks": {
+            "total": 776240,
+            "idle": 776005
+          }
+        },
+        {
+          "id": 5,
+          "online": true,
+          "role": "Performance",
+          "current_mhz": 1113.6,
+          "max_mhz": 2208.0,
+          "limit_mhz": 2208.0,
+          "ticks": {
+            "total": 776241,
+            "idle": 775593
+          }
+        },
+        {
+          "id": 6,
+          "online": true,
+          "role": "Performance",
+          "current_mhz": 1113.6,
+          "max_mhz": 2208.0,
+          "limit_mhz": 2208.0,
+          "ticks": {
+            "total": 776238,
+            "idle": 775566
+          }
+        },
+        {
+          "id": 7,
+          "online": true,
+          "role": "Performance",
+          "current_mhz": 1113.6,
+          "max_mhz": 2208.0,
+          "limit_mhz": 2208.0,
+          "ticks": {
+            "total": 776205,
+            "idle": 775712
+          }
+        }
+      ],
+      "online": 8,
+      "count": 8,
+      "clusters": [
+        {
+          "role": "Efficiency",
+          "cores": 4,
+          "max_mhz": 1843.2
+        },
+        {
+          "role": "Performance",
+          "cores": 4,
+          "max_mhz": 2208.0
+        }
+      ],
+      "max_mhz": 2208.0,
+      "ticks": {
+        "total": 6205375,
+        "idle": 6189481
+      },
+      "temperature_c": 42.4,
+      "sensors": [
+        {
+          "name": "cpu-1-2-usr",
+          "temperature_c": 41.4,
+          "source": "/sys/class/thermal/thermal_zone10/temp"
+        },
+        {
+          "name": "cpu-1-3-usr",
+          "temperature_c": 41.4,
+          "source": "/sys/class/thermal/thermal_zone11/temp"
+        },
+        {
+          "name": "cpuss-2-usr",
+          "temperature_c": 41.4,
+          "source": "/sys/class/thermal/thermal_zone12/temp"
+        },
+        {
+          "name": "cpuss-3-usr",
+          "temperature_c": 41.4,
+          "source": "/sys/class/thermal/thermal_zone17/temp"
+        },
+        {
+          "name": "cpuss-0-usr",
+          "temperature_c": 41.7,
+          "source": "/sys/class/thermal/thermal_zone6/temp"
+        },
+        {
+          "name": "cpuss-1-usr",
+          "temperature_c": 41.7,
+          "source": "/sys/class/thermal/thermal_zone7/temp"
+        },
+        {
+          "name": "cpu-1-0-usr",
+          "temperature_c": 41.4,
+          "source": "/sys/class/thermal/thermal_zone8/temp"
+        },
+        {
+          "name": "cpu-1-1-usr",
+          "temperature_c": 42.4,
+          "source": "/sys/class/thermal/thermal_zone9/temp"
+        }
+      ]
+    },
+    "gpu": {
+      "temperature_c": 41.1,
+      "sensors": [
+        {
+          "name": "gpu-usr",
+          "temperature_c": 41.1,
+          "source": "/sys/class/thermal/thermal_zone13/temp"
+        }
+      ],
+      "usage_percent": 0,
+      "usage_source": "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+      "current_mhz": 266.0,
+      "clock_source": "/sys/class/kgsl/kgsl-3d0/gpuclk"
+    },
+    "memory": {
+      "total_bytes": 3811000320,
+      "available_bytes": 3575050240,
+      "used_bytes": 235950080,
+      "temperature_c": null,
+      "sensors": []
+    },
+    "storage": {
+      "mount": "/",
+      "total_bytes": 6167257088,
+      "used_bytes": 860131328,
+      "available_bytes": 4972392448
+    },
+    "graphs": {
+      "network": {
+        "interfaces": []
+      },
+      "wifi": {
+        "interfaces": [
+          {
+            "name": "wlan0",
+            "kind": "wifi",
+            "rx_bytes": 0,
+            "tx_bytes": 1006
+          }
+        ]
+      }
+    },
+    "interfaces": [
+      {
+        "name": "wlan0",
+        "kind": "wifi",
+        "rx_bytes": 0,
+        "tx_bytes": 1006
+      }
+    ]
+  }
+}

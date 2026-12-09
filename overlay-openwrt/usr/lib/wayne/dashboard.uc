@@ -57,7 +57,7 @@ function battery() {
 		let usb = number(text('/sys/class/power_supply/usb/online'));
 		return { present: true, source: path, percent: capacity != null && capacity >= 0 && capacity <= 100 ? capacity : null,
 			status: status || 'Unknown', charging: status == 'Charging', plugged: usb == null ? null : usb == 1,
-			temperature_c: temp == null ? null : temp / 10.0 };
+			temperature_c: temp == null || temp < -400 || temp > 1500 ? null : temp / 10.0 };
 	}
 	return { present: false, percent: null, status: 'Unavailable', source: null };
 };
@@ -170,15 +170,31 @@ function metrics() {
 	let model = replace(readfile('/sys/firmware/devicetree/base/model') || '', /\x00/g, '');
 	let wayne = match(lc(model + ' ' + (board.board_name || '')), /wayne/);
 	let sdm660 = match(info + ' ' + machine + ' ' + model, /SDM[ _-]?660/i);
-	let sensors = [], peak = null;
-	for (let path in glob('/sys/class/thermal/thermal_zone*') || []) {
-		let name = text(path + '/type'), raw = number(text(path + '/temp'));
-		// Vendor zones are millidegrees. Only CPU/CPUSS user sensors, not battery/GPU.
-		if (!name || !match(name, /^(cpu[0-9-]*|cpuss[0-9-]*)(-usr)?$/) || raw == null || raw < -20000 || raw > 150000) continue;
-		let c = raw / 1000.0;
-		push(sensors, { name: name, temperature_c: c });
-		if (peak == null || c > peak) peak = c;
-	}
+	// Qualcomm thermal zones expose millidegree readings through sysfs. Keep
+	// groups separate so a missing GPU or DDR zone cannot become a CPU reading.
+	function thermal(pattern) {
+		let sensors = [], peak = null;
+		for (let path in glob('/sys/class/thermal/thermal_zone*') || []) {
+			let name = text(path + '/type'), raw = number(text(path + '/temp'));
+			if (!name || !match(name, pattern) || raw == null || raw < -20000 || raw > 150000) continue;
+			let c = raw / 1000.0;
+			push(sensors, { name: name, temperature_c: c, source: path + '/temp' });
+			if (peak == null || c > peak) peak = c;
+		}
+		return { available: length(sensors) > 0, temperature_c: peak, sensors: sensors };
+	};
+	let cpuThermal = thermal(/^(cpu[0-9-]*|cpuss[0-9-]*)(-usr)?$/);
+	let gpuThermal = thermal(/^(gpu[0-9-]*|gpuss[0-9-]*|kgsl)(-usr)?$/);
+	let ramThermal = thermal(/^(ddr[0-9-]*|dram[0-9-]*|memory[0-9-]*)(-usr)?$/);
+	// These KGSL nodes were observed on Wayne; read only the kernel's own
+	// percentage. A 0/0 gpubusy interval is not a valid replacement for it.
+	let gpuUsageSource = '/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage';
+	let gpuUsageMatch = match(text(gpuUsageSource) || '', /^([0-9]+(\.[0-9]+)?)[ 	]*%$/);
+	let gpuUsage = gpuUsageMatch ? number(gpuUsageMatch[1]) : null;
+	if (gpuUsage != null && (gpuUsage < 0 || gpuUsage > 100)) gpuUsage = null;
+	let gpuClockSource = '/sys/class/kgsl/kgsl-3d0/gpuclk';
+	let gpuClock = number(text(gpuClockSource));
+	if (gpuClock != null && gpuClock <= 0) gpuClock = null;
 	let ticks = {};
 	for (let row in split(text('/proc/stat') || '', '\n')) {
 		let m = match(row, /^(cpu[0-9]*)([ \t]+[0-9]+.*)$/);
@@ -203,7 +219,7 @@ function metrics() {
 		let top = number(text(path + '/cpufreq/cpuinfo_max_freq'));
 		let freq = number(text(path + '/cpufreq/scaling_cur_freq'));
 		let limit = number(text(path + '/cpufreq/scaling_max_freq'));
-		let key = (cluster || '') + ':' + (top || '');
+		let key = top == null ? 'unknown' : '' + top;
 		if (!groups[key]) groups[key] = { role: 'CPU', cores: 0, max_mhz: top == null ? null : top / 1000.0 };
 		groups[key].cores++;
 		if (on) online++;
@@ -214,8 +230,11 @@ function metrics() {
 	let clusters = []; for (let key, group in groups) push(clusters, group);
 	for (let core in cores) {
 		let group = groups[core.cluster_key];
-		if (!group || !sdm660 || max == null) continue;
-		group.role = group.max_mhz * 1000 == max ? 'Performance' : 'Efficiency';
+		if (!group) continue;
+		// Snapdragon 660 has two observed frequency clusters: the highest
+		// discovered max frequency is performance, the other is efficiency.
+		if (sdm660 && max != null && group.max_mhz != null)
+			group.role = group.max_mhz * 1000 == max ? 'Performance' : 'Efficiency';
 		core.role = group.role;
 		delete core.cluster_key;
 	}
@@ -240,11 +259,19 @@ function metrics() {
 		if (length(v) < 16) continue;
 		push(interfaces, { name: m[1], kind: index(m[1], 'wlan') == 0 ? 'wifi' : 'network', rx_bytes: number(v[0]), tx_bytes: number(v[8]) });
 	}
+	let device_identity = wayne && sdm660 ? 'MI 6X / wayne / Qualcomm Snapdragon 660' : wayne ? 'MI 6X / wayne' : (board.model || model || null);
 	return { ok: true, uptime: uptime(), boot_id: text('/proc/sys/kernel/random/boot_id'),
-		identity: { model: wayne ? 'MI 6X / wayne' : (board.model || model || null), soc: sdm660 ? 'Qualcomm Snapdragon 660' : (machine || board.system || null) },
-		cpu: { cores: cores, online: online, count: length(cores), clusters: clusters, max_mhz: max == null ? null : max / 1000.0, ticks: ticks.cpu, temperature_c: peak, sensors: sensors },
-		memory: { total_bytes: total, available_bytes: available, used_bytes: total == null || available == null ? null : total - available },
-		storage: storage, interfaces: interfaces };
+		identity: { model: device_identity, soc: sdm660 ? 'Qualcomm Snapdragon 660' : (machine || board.system || null), core_arch: sdm660 ? 'Kryo 260' : null, gpu: sdm660 ? 'Adreno 512' : null },
+		cpu: { cores: cores, online: online, count: length(cores), clusters: clusters, max_mhz: max == null ? null : max / 1000.0, ticks: ticks.cpu, temperature_c: cpuThermal.temperature_c, sensors: cpuThermal.sensors },
+		gpu: { temperature_c: gpuThermal.temperature_c, sensors: gpuThermal.sensors, usage_percent: gpuUsage,
+			usage_source: gpuUsage == null ? null : gpuUsageSource, current_mhz: gpuClock == null ? null : gpuClock / 1000000.0, clock_source: gpuClock == null ? null : gpuClockSource },
+		memory: { total_bytes: total, available_bytes: available, used_bytes: total == null || available == null ? null : total - available,
+			temperature_c: ramThermal.temperature_c, sensors: ramThermal.sensors },
+		storage: storage,
+		// These are raw kernel interface counters. The UI derives rates only
+		// between fresh samples and marks resets or missing interfaces unavailable.
+		graphs: { network: { interfaces: filter(interfaces, function(i) { return i.kind == 'network'; }) }, wifi: { interfaces: filter(interfaces, function(i) { return i.kind == 'wifi'; }) } },
+		interfaces: interfaces };
 };
 function checked(result, message) { if (result.rc != 0) die(message + ': ' + result.text); };
 function set_modem(enabled) { checked(mm([enabled ? '--enable' : '--disable']), 'Modem request failed'); };

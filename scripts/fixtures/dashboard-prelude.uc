@@ -25,8 +25,11 @@ function stat(path) { return { mode: 0755 }; };
 function glob(path) {
 	if (path == '/sys/class/power_supply/*') return ['/sys/class/power_supply/battery'];
 	if (path == '/sys/class/rfkill/rfkill*') return ['/sys/class/rfkill/rfkill0'];
-	if (path == '/sys/devices/system/cpu/cpu[0-9]*') return ['/sys/devices/system/cpu/cpu0', '/sys/devices/system/cpu/cpu1'];
-	if (path == '/sys/class/thermal/thermal_zone*') return ['/sys/class/thermal/thermal_zone0', '/sys/class/thermal/thermal_zone1'];
+	if (path == '/sys/devices/system/cpu/cpu[0-9]*') {
+		let cpus = []; for (let i = 0; i < 8; i++) push(cpus, '/sys/devices/system/cpu/cpu' + i);
+		return cpus;
+	}
+	if (path == '/sys/class/thermal/thermal_zone*') return ['/sys/class/thermal/thermal_zone0', '/sys/class/thermal/thermal_zone1', '/sys/class/thermal/thermal_zone2', '/sys/class/thermal/thermal_zone3', '/sys/class/thermal/thermal_zone4'];
 	return [];
 };
 function cursor() { return {}; };

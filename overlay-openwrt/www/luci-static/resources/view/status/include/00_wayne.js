@@ -76,12 +76,18 @@ function plot(c, time, values) {
 }
 function resource(title) {
 	var value = E('strong', { 'class': 'wayne-value' }, _('Reading…')), detail = E('p', { 'class': 'wayne-detail' });
+	var gauge = E('div', { 'class': 'wayne-gauge', hidden: true });
+	var svg = svgNode('svg', { viewBox: '0 0 80 80', 'aria-hidden': 'true' });
+	svg.appendChild(svgNode('circle', { cx: 40, cy: 40, r: 32, 'class': 'wayne-gauge-track' }));
+	var arc = svgNode('circle', { cx: 40, cy: 40, r: 32, pathLength: 100, 'class': 'wayne-gauge-arc', transform: 'rotate(-90 40 40)' });
+	svg.appendChild(arc); gauge.appendChild(svg);
 	var meter = E('progress', { max: 100, value: 0, 'aria-label': title, hidden: true });
-	return { node: tile(title, [value, detail, meter]), value: value, detail: detail, meter: meter };
+	return { node: tile(title, [E('div', { 'class': 'wayne-resource-reading' }, [gauge, value]), detail, meter]), value: value, detail: detail, meter: meter, gauge: gauge, arc: arc };
 }
 function setResource(r, value, detail, p) {
-	r.value.textContent = value; r.detail.textContent = detail; r.meter.hidden = p == null;
-	if (p != null) { r.meter.value = p; r.meter.setAttribute('aria-valuetext', p.toFixed(1) + '%'); }
+	r.value.textContent = value; r.detail.textContent = detail; r.meter.hidden = p == null; r.gauge.hidden = p == null;
+	if (p != null) { r.meter.value = p; r.meter.setAttribute('aria-valuetext', p.toFixed(1) + '%'); r.gauge.setAttribute('data-value', p.toFixed(1)); r.arc.setAttribute('stroke-dasharray', p + ' 100'); }
+	else { r.gauge.removeAttribute('data-value'); r.arc.removeAttribute('stroke-dasharray'); }
 }
 
 return baseclass.extend({
@@ -184,21 +190,30 @@ return baseclass.extend({
 		this.charts = { signal: chart(_('RSRP · −140 to −40 dBm'), false, -140, -40), network: chart(_('Mobile network throughput'), true), wifi: chart(_('Wi-Fi throughput'), true), storage: chart(_('Storage used · 0–100%'), false, 0, 100) };
 		this.networkRate = E('p', { 'class': 'wayne-transfer' }, _('Measuring mobile throughput…'));
 		this.wifiRate = E('p', { 'class': 'wayne-transfer' }, _('Measuring Wi-Fi throughput…'));
-		this.cpu = resource(_('CPU & temperature')); this.ram = resource(_('Memory')); this.disk = resource(_('System storage'));
+		this.cpu = resource(_('CPU')); this.ram = resource(_('Memory')); this.gpu = resource(_('GPU')); this.disk = resource(_('System storage'));
+		this.cpuTemperature = field(_('CPU temperature')); this.gpuTemperature = field(_('GPU temperature'));
+		this.ramTemperature = field(_('RAM temperature'));
+		this.cpu.node.appendChild(E('dl', { 'class': 'wayne-signal' }, [this.cpuTemperature]));
+		this.gpu.node.appendChild(E('dl', { 'class': 'wayne-signal' }, [this.gpuTemperature]));
+		this.ram.node.appendChild(E('dl', { 'class': 'wayne-signal' }, [this.ramTemperature]));
+		this.gpuUsage = E('p', { 'class': 'wayne-detail' }, _('GPU load: Unavailable'));
+		this.gpu.node.appendChild(this.gpuUsage);
 		this.cpuCores = E('div', { 'class': 'wayne-cores' }); this.cpu.node.appendChild(this.cpuCores);
 		this.cpuTopology = E('p', { 'class': 'wayne-detail' }); this.cpu.node.appendChild(this.cpuTopology);
 		this.disk.node.appendChild(this.charts.storage.node);
 		this.resourceNotice = E('p', { 'class': 'wayne-detail', role: 'status' });
-		this.identity = E('p', { 'class': 'wayne-identity' });
+		this.identity = E('p', { 'class': 'wayne-identity' }, _('Reading device identity…'));
+		this.batteryCard = tile(_('Battery'), [E('div', { 'class': 'wayne-battery-summary' }, [this.batteryValue, this.batteryState]), this.batteryGraphic, this.batteryDetail]);
+		this.batteryCard.setAttribute('class', 'wayne-tile wayne-battery-card');
 		this.root = E('div', { 'class': 'wayne-dashboard' }, [
 			E('link', { 'rel': 'stylesheet', 'href': L.resource('view/wayne-modem/dashboard.css') }),
-			this.identity,
+			E('header', { 'class': 'wayne-header' }, [E('div', {}, [E('h3', {}, _('Device overview')), this.identity]), E('span', { 'class': 'wayne-source-label' }, _('Live device telemetry'))]),
 			E('div', { 'class': 'wayne-tiles' }, [
-				tile(_('Battery'), [E('div', { 'class': 'wayne-battery-summary' }, [this.batteryValue, this.batteryState]), this.batteryGraphic, this.batteryDetail]),
+				this.batteryCard,
 				tile(_('LTE signal'), [this.operator, this.lteState, E('dl', { 'class': 'wayne-signal' }, metrics), this.charts.signal.node, this.signalSource]),
 				tile(_('Wi-Fi'), [this.wifiContent, this.wifiRate, this.charts.wifi.node])
 			]),
-			E('div', { 'class': 'wayne-resources' }, [this.cpu.node, this.ram.node, this.disk.node]),
+			E('div', { 'class': 'wayne-resources' }, [this.cpu.node, this.gpu.node, this.ram.node, this.disk.node]),
 			E('section', { 'class': 'wayne-tile wayne-network', 'aria-label': _('Mobile data traffic') }, [E('h4', {}, _('Mobile data traffic')), this.networkRate, this.charts.network.node]), this.resourceNotice,
 			E('section', { 'class': 'wayne-quick', 'aria-label': _('Quick actions') }, [
 				E('h4', {}, _('Quick actions')),
@@ -216,7 +231,18 @@ return baseclass.extend({
 		]);
 	},
 	updateMetrics: function(m, d) {
-		if (!m || !m.ok) { this.resourceNotice.textContent = _('Resource telemetry failed; displayed values are stale. Retrying automatically.'); return; }
+		if (!m || !m.ok) {
+			this.resourceNotice.textContent = _('Resource telemetry failed. CPU, GPU, memory and storage readings are unavailable; retrying automatically.');
+			[this.cpu, this.gpu, this.ram, this.disk].forEach(function(r) { setResource(r, _('Unavailable'), _('Live metrics endpoint unavailable.'), null); });
+			setField(this.cpuTemperature, _('Unavailable')); setField(this.gpuTemperature, _('Unavailable')); setField(this.ramTemperature, _('Unavailable'));
+			this.gpuUsage.textContent = _('GPU load: Unavailable');
+			this.cpuCores.replaceChildren(); this.cpuTopology.textContent = _('CPU topology unavailable');
+			Object.keys(this.charts).forEach(L.bind(function(k) {
+				var c = this.charts[k]; c.lines.forEach(function(line) { line.setAttribute('d', ''); });
+				c.area.setAttribute('d', ''); c.empty.hidden = false; c.empty.textContent = _('Unavailable');
+			}, this));
+			return;
+		}
 		this.resourceNotice.textContent = '';
 		var previous = this.previousMetrics;
 		if (!previous || m.boot_id !== previous.boot_id || m.uptime < previous.uptime) {
@@ -225,22 +251,35 @@ return baseclass.extend({
 		if (previous && m.uptime <= previous.uptime) return;
 		var cpu = m.cpu, mem = m.memory, disk = m.storage, p = previous && previous.cpu;
 		var used = usage(cpu.ticks, p && p.ticks), ramPercent = percent(mem.used_bytes, mem.total_bytes), diskPercent = percent(disk.used_bytes, disk.total_bytes);
-		this.identity.textContent = shown(m.identity.model) + ' · ' + shown(m.identity.soc);
-		setResource(this.cpu, used == null ? _('Measuring…') : used.toFixed(1) + '%', shown(cpu.temperature_c == null ? null : cpu.temperature_c.toFixed(1), ' °C') + ' · ' + cpu.online + '/' + cpu.count + ' ' + _('cores online'), used);
-		this.cpuTopology.textContent = cpu.clusters.map(function(c) { return c.cores + '× ' + c.role.toLowerCase() + (c.max_mhz == null ? '' : ' · ' + Math.round(c.max_mhz) + ' MHz max'); }).join(' / ');
+		var thermal = function(data) { return data && data.temperature_c != null ? data.temperature_c.toFixed(1) + ' °C' : _('Unavailable'); };
+		this.identity.textContent = shown(m.identity && m.identity.model);
+		setResource(this.cpu, used == null ? (cpu.ticks ? _('Measuring…') : _('Unavailable')) : used.toFixed(1) + '%', cpu.online + '/' + cpu.count + ' ' + _('cores online'), used);
+		setField(this.cpuTemperature, thermal(cpu));
+		setField(this.gpuTemperature, thermal(m.gpu));
+		[[this.cpuTemperature, cpu], [this.gpuTemperature, m.gpu], [this.ramTemperature, mem]].forEach(function(pair) {
+			pair[0].title = (pair[1] && pair[1].sensors || []).map(function(s) { return s.name + ': ' + s.temperature_c + ' °C · ' + s.source; }).join('\n') || _('No readable matching thermal zone.');
+		});
+		this.gpuUsage.textContent = _('Clock: ') + shown(m.gpu && m.gpu.current_mhz, ' MHz');
+		this.gpuUsage.title = m.gpu && m.gpu.clock_source || _('No readable KGSL clock node.');
+		var coreArch = m.identity && m.identity.core_arch;
+		this.cpuTopology.textContent = cpu.clusters.map(function(c) { return c.cores + '× ' + (coreArch ? coreArch + ' ' : '') + c.role.toLowerCase() + (c.max_mhz == null ? '' : ' · ' + Math.round(c.max_mhz) + ' MHz max'); }).join(' / ');
 		this.cpuTopology.title = _('Maximum frequencies from cpuinfo_max_freq; temperature is the hottest CPU/CPUSS sensor.');
 		while (this.cpuCores.firstChild) this.cpuCores.removeChild(this.cpuCores.firstChild);
 		cpu.cores.forEach(L.bind(function(core) {
 			var old = p && p.cores.filter(function(x) { return x.id === core.id; })[0], u = usage(core.ticks, old && old.ticks);
-			var bar = E('progress', { max: 100, value: u || 0, 'aria-label': 'CPU ' + core.id, 'aria-valuetext': core.online ? (u == null ? _('Measuring') : u.toFixed(1) + '%') : _('Offline') });
+			var bar = E('progress', { max: 100, value: u == null ? 0 : u, hidden: u == null || !core.online, 'aria-label': 'CPU ' + core.id, 'aria-valuetext': core.online ? (u == null ? _('Measuring') : u.toFixed(1) + '%') : _('Offline') });
 			this.cpuCores.appendChild(E('div', { 'class': 'wayne-core', title: core.role + ' · ' + shown(core.current_mhz == null ? null : Math.round(core.current_mhz), ' MHz') }, [E('span', {}, String(core.id)), bar]));
 		}, this));
+		setField(this.ramTemperature, thermal(mem));
+		var gpuPercent = m.gpu && m.gpu.usage_percent;
+		setResource(this.gpu, gpuPercent == null ? _('Unavailable') : gpuPercent.toFixed(1) + '%', gpuPercent == null ? _('No readable KGSL load node.') : shown(m.identity && m.identity.gpu) + ' · ' + _('GPU load'), gpuPercent);
+		this.gpu.detail.title = m.gpu && m.gpu.usage_source || '';
 		setResource(this.ram, ramPercent == null ? _('Unavailable') : ramPercent.toFixed(1) + '%', bytes(mem.used_bytes) + ' / ' + bytes(mem.total_bytes) + ' · ' + _('used'), ramPercent);
 		setResource(this.disk, diskPercent == null ? _('Unavailable') : diskPercent.toFixed(1) + '%', bytes(disk.used_bytes) + ' / ' + bytes(disk.total_bytes) + ' · ' + bytes(disk.available_bytes) + ' ' + _('free'), diskPercent);
 		plot(this.charts.storage, m.uptime, [diskPercent]);
 		if (d.ok && (!this.lastSignalUptime || d.uptime > this.lastSignalUptime || !previous)) { plot(this.charts.signal, m.uptime, [d.lte && d.lte.signal.rsrp]); this.lastSignalUptime = d.uptime; }
 		['network', 'wifi'].forEach(L.bind(function(kind) {
-			var list = m.interfaces.filter(function(i) { return i.kind === kind; }), before = previous && previous.interfaces;
+			var list = m.graphs && m.graphs[kind] ? m.graphs[kind].interfaces : (m.interfaces || []).filter(function(i) { return i.kind === kind; }), before = previous && previous.interfaces;
 			var rx = 0, tx = 0, complete = !!(list.length && before), dt = previous ? m.uptime - previous.uptime : 0;
 			list.forEach(function(i) {
 				var old = before && before.filter(function(x) { return x.name === i.name; })[0];
@@ -248,7 +287,8 @@ return baseclass.extend({
 				if (r == null || t == null) complete = false; else { rx += r; tx += t; }
 			});
 			var output = kind === 'network' ? this.networkRate : this.wifiRate;
-			output.textContent = !list.length ? _('Interface unavailable') : !complete ? _('Measuring… next sample needed') : 'RX ' + rx.toFixed(2) + ' · TX ' + tx.toFixed(2) + ' Mbps';
+			var readable = list.length && list.every(function(i) { return i.rx_bytes != null && i.tx_bytes != null; });
+			output.textContent = !list.length ? _('Interface unavailable') : !readable ? _('Unavailable (interface counters missing)') : !complete ? _('Measuring… next sample needed') : 'RX ' + rx.toFixed(2) + ' · TX ' + tx.toFixed(2) + ' Mbps';
 			output.title = list.map(function(i) { return i.name; }).join(', ') + ' · ' + _('RX/TX from the router interface perspective');
 			plot(this.charts[kind], m.uptime, [complete ? rx : null, complete ? tx : null]);
 		}, this));
@@ -267,10 +307,11 @@ return baseclass.extend({
 		this.root.removeAttribute('data-stale');
 		var battery = d.battery, lte = d.lte, wifi = d.wifi;
 		this.batteryValue.textContent = shown(battery.percent, '%');
-		this.batteryState.textContent = battery.present ? (battery.charging ? '↯ ' : '') + battery.status + (battery.plugged ? ' · ' + _('USB connected') : '') : _('Battery sysfs unavailable');
-		var tone = battery.percent == null ? 'unknown' : battery.percent <= 15 ? 'danger' : battery.percent <= 35 ? 'warning' : 'success';
+		this.batteryState.textContent = battery.present ? battery.status + (battery.plugged ? ' · ' + _('USB connected') : '') : _('Battery sysfs unavailable');
+		var tone = !battery.present || battery.percent == null ? 'unknown' : battery.charging || battery.status === 'Full' ? 'success' : battery.percent <= 15 ? 'danger' : battery.plugged || battery.status === 'Not charging' || battery.status === 'Discharging' ? 'warning' : 'unknown';
 		this.batteryGraphic.setAttribute('data-tone', tone);
 		this.batteryState.setAttribute('data-tone', tone);
+		this.batteryCard.setAttribute('data-charge-state', tone);
 		this.batteryGraphic.setAttribute('aria-valuetext', battery.percent == null ? _('Unavailable') : battery.percent + '% · ' + battery.status);
 		if (battery.percent != null) this.batteryGraphic.setAttribute('aria-valuenow', battery.percent); else this.batteryGraphic.removeAttribute('aria-valuenow');
 		this.batteryMeter.style.width = (battery.percent == null ? 0 : battery.percent) + '%';

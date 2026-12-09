@@ -23,7 +23,27 @@
 	--wayne-success: #4ade80; --wayne-warning: #facc15; --wayne-danger: #f87171;
 	--wayne-chart-1: #2dd4bf; --wayne-chart-2: #a5b4fc;
 }
-.wayne-dashboard .wayne-identity { margin: 0 0 var(--wayne-gap); color: var(--secondary-foreground, #52525b); }
+.wayne-dashboard .wayne-identity { margin: 6px 0 0; color: var(--secondary-foreground, #52525b); }
+.wayne-dashboard .wayne-header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; margin-bottom: clamp(16px, 2vw, 24px); }
+.wayne-dashboard .wayne-header > div { min-width: 0; }
+.wayne-dashboard .wayne-header h3 { margin: 0; font-size: clamp(20px, 1rem + .5vw, 24px); letter-spacing: -.025em; font-weight: 600; }
+.wayne-dashboard .wayne-source-label { color: var(--secondary-foreground, #52525b); font-size: 12px; }
+.wayne-dashboard .wayne-battery-summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
+.wayne-dashboard .wayne-battery-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.wayne-dashboard .wayne-battery-state::before { content: ''; flex: 0 0 9px; width: 9px; height: 9px; border-radius: 3px; background: currentColor; }
+.wayne-dashboard .wayne-battery-card { display: flex; flex-direction: column; }
+.wayne-dashboard .wayne-battery-card .wayne-battery-body { margin-top: auto; }
+.wayne-dashboard .wayne-resource-reading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 80px; }
+.wayne-dashboard .wayne-resource-reading .wayne-value { min-width: 0; }
+.wayne-dashboard .wayne-gauge { width: clamp(64px, 6vw, 80px); height: clamp(64px, 6vw, 80px); max-width: 100%; flex: 0 0 auto; }
+.wayne-dashboard .wayne-gauge[hidden] { display: none; }
+.wayne-dashboard .wayne-gauge svg { display: block; width: 100%; height: 100%; }
+.wayne-dashboard .wayne-gauge circle { fill: none; stroke-width: 6; }
+.wayne-dashboard .wayne-gauge-track { stroke: var(--secondary, #e4e4e7); }
+.wayne-dashboard .wayne-gauge-arc { stroke: var(--wayne-chart-1); stroke-linecap: round; }
+.wayne-dashboard .wayne-system-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px 24px; margin: 0; }
+.wayne-dashboard .wayne-system-grid > div { min-width: 0; padding-top: 8px; border-top: 1px solid var(--border, #e4e4e7); }
+.wayne-dashboard .wayne-system-grid dd { font-size: 14px; font-weight: 500; }
 /* Start with a compact stack; add columns only when the cards have room. */
 .wayne-dashboard .wayne-tiles, .wayne-dashboard .wayne-resources { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--wayne-gap); }
 .wayne-dashboard .wayne-resources { margin-top: var(--wayne-gap); }
@@ -86,13 +106,14 @@
 	.wayne-dashboard .wayne-metric { display: block; }
 }
 @media (min-width: 768px) {
-	.wayne-dashboard .wayne-tiles, .wayne-dashboard .wayne-resources { grid-template-columns: repeat(2,minmax(0,1fr)); }
+	.wayne-dashboard .wayne-tiles, .wayne-dashboard .wayne-resources, .wayne-dashboard .wayne-system-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 	.wayne-dashboard .wayne-cores { grid-template-columns: repeat(4,minmax(0,1fr)); }
 	.wayne-dashboard .wayne-actions { grid-template-columns: repeat(auto-fit,minmax(min(140px,100%),1fr)); }
 }
 @media (min-width: 1200px) {
 	.wayne-dashboard .wayne-tiles { grid-template-columns: minmax(0,.9fr) minmax(0,1.2fr) minmax(0,1fr); }
-	.wayne-dashboard .wayne-resources { grid-template-columns: repeat(3,minmax(0,1fr)); }
+	.wayne-dashboard .wayne-resources { grid-template-columns: repeat(4,minmax(0,1fr)); }
+	.wayne-dashboard .wayne-system-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
 @media (max-width: 320px) {
 	.wayne-dashboard .wayne-actions, .wayne-dashboard .wayne-cores { grid-template-columns: minmax(0,1fr); }

@@ -52,6 +52,15 @@ class DashboardPackaging(unittest.TestCase):
         ui = (OVERLAY / 'www/luci-static/resources/view/status/include/00_wayne.js').read_text()
         self.assertNotIn('innerHTML', ui)
         self.assertNotIn('setInterval', ui)
+        for panel in ['CPU temperature', 'GPU temperature', 'RAM temperature', 'Mobile data traffic', 'Mobile network throughput', 'Wi-Fi throughput', 'Storage used']:
+            self.assertIn(panel, ui, f'missing requested live dashboard panel: {panel}')
+        for panel in ['GPU temperature', 'RAM temperature', 'GPU clock']:
+            self.assertIn(panel, (OVERLAY / 'www/luci-static/resources/view/status/include/10_system.js').read_text())
+        backend = (OVERLAY / 'usr/lib/wayne/dashboard.uc').read_text()
+        self.assertIn('gpu: { temperature_c: gpuThermal.temperature_c', backend)
+        self.assertIn('temperature_c: ramThermal.temperature_c', backend)
+        self.assertIn('graphs: { network:', backend)
+        self.assertIn("'MI 6X / wayne / Qualcomm Snapdragon 660'", backend)
 
     def test_responsive_graphics_and_offline_fixture(self):
         ui = (OVERLAY / 'www/luci-static/resources/view/status/include/00_wayne.js').read_text()
@@ -71,7 +80,10 @@ class DashboardPackaging(unittest.TestCase):
         self.assertIn(css, html)
         self.assertIn('Offline fixture forbids RPC', html)
 
-    @unittest.skipUnless(os.environ.get('UCODE') or shutil.which('ucode'), 'native ucode not installed; run --emit-ucode fixtures on device')
+    def test_dashboard_ui_behaviors(self):
+        subprocess.run(['node', str(BASE / 'scripts/test-dashboard-ui.cjs')], check=True)
+
+    @unittest.skipUnless(os.environ.get('UCODE') or shutil.which('ucode'), 'native ucode not installed; backend fixture also runs under CI ARM64 emulation')
     def test_real_ucode_backend(self):
         with tempfile.TemporaryDirectory() as temp:
             script = Path(temp) / 'dashboard-tests.uc'
