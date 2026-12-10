@@ -136,7 +136,9 @@ def check(root):
         packages = {p['Package']: p for p in assembly.package_fields(status.read_text())}
     else:
         # 25.12 uses APK. Read real installed records; no opkg database is shipped.
-        import re
+        # (re is imported at module top; a local `import re` here would shadow it
+        # and make `re` a local for the whole function, breaking the later
+        # platform.sh guard's re.match with UnboundLocalError on the opkg path.)
         packages = {}
         for block in (root / 'lib/apk/db/installed').read_text().split('\n\n'):
             fields = {}
