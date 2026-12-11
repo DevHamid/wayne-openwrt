@@ -72,8 +72,26 @@ def check_power_storage(root):
     assert 'wayne.charge' in ui and 'confirm-charge-limit' in ui
 
 
+def check_upgrade_validation(root):
+    # validate_firmware_image sources the platform hooks rather than decoding
+    # WAYNEUP1 itself. Do not let an upstream validator add a second od-only
+    # reader outside our portable hook (the stock BusyBox has no od applet).
+    validator = root / 'usr/libexec/validate_firmware_image'
+    commands = '\n'.join(line for line in validator.read_text().splitlines()
+                         if not line.lstrip().startswith('#'))
+    assert 'include /lib/upgrade' in commands, 'validator must load Wayne platform hooks'
+    assert not re.search(r'\bod\s+-', commands), \
+        'validate_firmware_image has an unconditional od reader; use the portable platform hook'
+    assert any((root / directory / name).is_file() and
+               os.access(root / directory / name, os.X_OK)
+               for directory in ('bin', 'usr/bin', 'sbin', 'usr/sbin')
+               for name in ('od', 'hexdump')), \
+        'WAYNEUP1 validation needs od or hexdump in the shipped rootfs'
+
+
 def check(root):
     check_power_storage(root)
+    check_upgrade_validation(root)
     assembly = load_assembly()
     configs = {name: config_sections(root / 'etc/config' / name)
                for name in ('network', 'dhcp', 'wireless', 'firewall')}

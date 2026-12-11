@@ -60,12 +60,20 @@ wayup_error() {
     return 1
 }
 
-# wayup_read_u32 <file> <offset>: little-endian u32 via the BusyBox od applet
-# (the ROM need not ship a standalone od). od prints one decimal byte per line,
-# so the bytes are composed explicitly rather than relying on shell substrings.
+# wayup_read_u32 <file> <offset>: compose a little-endian u32 from decimal
+# bytes, independent of host endianness. BusyBox applets vary by rootfs: Wayne
+# ships hexdump but not od. This reader also runs inside validate_firmware_image,
+# which sources these hooks; keep both validation entrypoints od-optional.
 wayup_read_u32() {
     local bytes
-    bytes=$(dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | od -An -tu1) || return 1
+    if command -v od >/dev/null 2>&1; then
+        bytes=$(dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | od -An -tu1) || return 1
+    elif command -v hexdump >/dev/null 2>&1; then
+        bytes=$(dd if="$1" bs=1 skip="$2" count=4 2>/dev/null | hexdump -v -e '1/1 "%d\n"') || return 1
+    else
+        wayup_error "need od or hexdump to read WAYNEUP1 header"
+        return 1
+    fi
     set -- $bytes
     [ "$#" -eq 4 ] || return 1
     printf '%s\n' "$(( $1 + ($2 << 8) + ($3 << 16) + ($4 << 24) ))"
