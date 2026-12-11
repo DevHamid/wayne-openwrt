@@ -592,14 +592,26 @@ is a build failure rather than silently shipping stock MM without Wayne LTE
 support. All other userspace resolves from the 25 feeds. Vendor 4.19 modules
 must still come from the exact reused kernel artifact.
 
-**Deliberate 25 omissions:** no `community-packages-2410` injection. The five
+**Self-hosted 25 themes:** native `noarch` APKs for Aurora 1.4.4, Aurora
+Config 1.2.5 and shadcn 0.6.4 are mirrored in `DevHamid/wayne-opkg-feed` with
+a signed `packages.adb`. The assembler pins feed commit
+`4d01417c1c2f044952c4ad676fabdfbdc8eaf43a`, installs the feed public key and
+requests exact versions. They were built with upstream's 25.12.5 SDK, contain
+no ELF binaries, and depend only on `libc` and `luci-base`. No 24 IPKs are
+converted or imported. The same shared `99-wayne-dashboard` first-boot default
+selects **shadcn**, as on 24.10. Missing APK records or theme assets fail
+assembly. Theme feed/version provenance is recorded in `wayne-build.json`.
+The 24 feed has older theme revisions, so this matches the theme family/default,
+not a claim of byte-identical assets or device/browser rendering validation.
+
+**Remaining 25 omissions:** no `community-packages-2410` injection. The five
 optional community apps (guest-wifi, store, advanced, tailscale-community,
-mini-diskmanager), Aurora/shadcn themes and the SMS LuCI app have no matching
-25 build wired here and are omitted. LuCI keeps its stock Bootstrap theme;
-Wayne Modem, Radio and dashboard overlays remain. `sms-tool`, official
-AdGuard Home and Dockerman are requested from 25 feeds. This is not an ABI
-compatibility claim for any 24 IPK. `vendorUP.zip` remains a separate optional
-release asset, never bundled into either ROM.
+mini-diskmanager) and the SMS LuCI app still have no matching 25 build wired
+here and are omitted. Wayne Modem, Radio and dashboard overlays remain.
+`sms-tool`, official AdGuard Home and Dockerman are requested from 25 feeds.
+The managed `modemmanager=1.22.0-r2512` pin and backend checks remain intact.
+`vendorUP.zip` remains a separate optional release asset, never bundled into
+either ROM.
 
 Dispatch examples (builds run **only in GitHub Actions**):
 
