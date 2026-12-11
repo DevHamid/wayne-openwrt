@@ -1,0 +1,23 @@
+#!/bin/sh /etc/rc.common
+# Keep QRTR's QMI proxy owned by procd before ModemManager's first probe.
+# --no-exit keeps the listening proxy available between MM reprobes; procd
+# respawns it if the process itself exits. MM and the proxy must not race to
+# create unmanaged per-probe instances.
+START=97
+STOP=10
+USE_PROCD=1
+
+QMI_PROXY=/usr/libexec/qmi-proxy
+
+start_service() {
+	[ -x "$QMI_PROXY" ] || {
+		logger -t wayne-qmi-proxy "missing executable: $QMI_PROXY"
+		return 1
+	}
+	procd_open_instance
+	procd_set_param command "$QMI_PROXY" --no-exit
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}

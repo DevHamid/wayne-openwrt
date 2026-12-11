@@ -157,6 +157,12 @@ class BootstrapTests(unittest.TestCase):
 
 
 class ModemOneshotDispatchTests(unittest.TestCase):
+    def test_qmi_proxy_lifecycle_regressions(self):
+        result = subprocess.run(
+            [sys.executable, str(BASE / 'scripts/test-qmi-proxy-startup.py')],
+            text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_managed_startup_regressions(self):
         result = subprocess.run(
             [sys.executable, str(BASE / 'scripts/test-modem-startup.py')],
