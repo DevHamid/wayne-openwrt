@@ -26,6 +26,7 @@ def check(image_path, source_kernel, expected_ujail=None, max_mib=32):
     required = [
         'init', 'sbin/init', 'sbin/procd', 'usr/libexec/login.sh', 'bin/busybox-static',
         'usr/bin/rmtfs', 'etc/init.d/rmtfs', 'etc/init.d/modem-boot-trigger',
+        'etc/init.d/wayne-qmi-proxy', 'usr/libexec/qmi-proxy',
         'root/screen.sh', 'etc/init.d/burnin-guard', 'etc/config/wayne-modem',
         'usr/sbin/iw', 'usr/bin/iwinfo', 'usr/sbin/wpad', 'etc/init.d/wpad',
         'sbin/wifi', 'lib/wifi/mac80211.uc', 'usr/share/hostap/wifi-detect.uc', 'etc/wayne-build.json',
@@ -71,7 +72,8 @@ def check(image_path, source_kernel, expected_ujail=None, max_mib=32):
     assert b"option allow_boot '1'" in files['etc/config/wayne-modem'][1]
     assert 'etc/uci-defaults/11-anonmount' not in files, 'Internal RW automount default remains enabled'
     assert b"option anon_mount '0'" in files['etc/config/fstab'][1]
-    for svc, number in [('rmtfs', 95), ('usb-gadget', 95), ('modem-boot-trigger', 97), ('burnin-guard', 99), ('wpad', 19), ('qrtr-ns', 11), ('wayne-wlan-fw', 95), ('pd-mapper', 96), ('tqftpserv', 96), ('wayne-wlan', 99)]:
+    for svc, number in [('rmtfs', 95), ('usb-gadget', 95), ('modem-boot-trigger', 97),
+                        ('wayne-qmi-proxy', 97), ('burnin-guard', 99), ('wpad', 19), ('qrtr-ns', 11), ('wayne-wlan-fw', 95), ('pd-mapper', 96), ('tqftpserv', 96), ('wayne-wlan', 99)]:
         mode, target = files[f'etc/rc.d/S{number}{svc}']
         assert stat.S_ISLNK(mode) and target == ('../init.d/' + svc).encode(), f'Bad service link {svc}'
     provenance = json.loads(files['etc/wayne-build.json'][1])

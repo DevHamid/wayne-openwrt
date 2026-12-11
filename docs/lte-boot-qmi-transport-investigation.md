@@ -116,12 +116,22 @@ procd's 5-retry budget, so no bearer ever forms. The `mm-netport-replay` guard
 cannot help — replaying the rmnet_ipa0 add-event does not repair a broken QMI
 transport.
 
-Fix direction: own one persistent `qmi-proxy --no-exit` under procd, started
-after modem-boot-trigger (S97) and before MM's pairing gate (S99), so MM
-attaches to an already-running transport instead of spawn-racing a new one.
-This matches the diagnostic boots that dropped reprobes 37→0. Candidate
-`overlay-openwrt/etc/init.d/wayne-qmi-proxy` + `scripts/test-qmi-proxy-startup.py`
-sit uncommitted in the `fix/wayne-lte-proxy-lifecycle` worktree.
+Fix implemented on branch `fix/modem-boot-qmi-persistence`: the ROM now stages
+`overlay-openwrt/etc/init.d/wayne-qmi-proxy`, registers one procd-owned
+`/usr/libexec/qmi-proxy --no-exit` instance with respawn at S97 after
+`modem-boot-trigger`, and before the S98 DPM/ModemManager gate. Rootfs assembly
+fails closed if the qmi-utils package did not install the executable, and the
+packed-image checker requires the service and its S97 rc link. Offline fixtures
+cover init syntax, procd command/respawn registration, and packaging/order. This
+removes ModemManager's proxy spawn race in the source design; it remains
+unverified on the offline device until an authorized boot test is possible.
+
+The radio policy is already implemented in the same ROM: only verified band or
+mode readbacks are saved to UCI; boot re-apply is opt-in; restore validates
+capability, serving band and access technology, skips active bearers, uses a
+one-shot rollback and disables re-apply if registration is not retained. It
+never resets or reboots the modem. See [radio persistence](wayne-radio-persistence.md)
+for its offline coverage and prior on-device evidence.
 
 ## Access blocker and rollback inventory
 

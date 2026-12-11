@@ -614,6 +614,9 @@ def install_modem(root):
 
     for name in requested:
         install(name)
+    proxy = root / 'usr/libexec/qmi-proxy'
+    if not proxy.is_file() or not os.access(proxy, os.X_OK):
+        raise ValueError('qmi-utils did not provide executable /usr/libexec/qmi-proxy')
     mm = installed.get('modemmanager') or added.get('modemmanager', {})
     if mm.get('Version') != '1.22.0-r24':
         raise ValueError('Wayne requires managed ModemManager 1.22.0-r24; check override feed')
@@ -987,6 +990,10 @@ def main():
         ('overlay-openwrt/www/luci-static/resources/view/wayne-modem/status.js', 'www/luci-static/resources/view/wayne-modem/status.js', False),
         ('modem/rmtfs', 'etc/init.d/rmtfs'),
         ('scripts/modem-boot-trigger.init', 'etc/init.d/modem-boot-trigger'),
+        # Keep one persistent QRTR QMI proxy under procd before ModemManager's
+        # first probe. This removes the per-reprobe proxy spawn race diagnosed
+        # in docs/lte-boot-qmi-transport-investigation.md.
+        ('overlay-openwrt/etc/init.d/wayne-qmi-proxy', 'etc/init.d/wayne-qmi-proxy'),
         ('overlay-openwrt/etc/uci-defaults/90-usb0-lan', 'etc/uci-defaults/90-usb0-lan'),
         # Radio stack: the modem cannot come up (or stay up) without these
         # user-space services, and the WLAN loader depends on them too.
@@ -1034,7 +1041,8 @@ def main():
     for name, order in [('qrtr-ns', 11), ('dbus', 60),
                         ('usb-gadget', 95), ('rmtfs', 95), ('wayne-wlan-fw', 95),
                         ('pd-mapper', 96), ('tqftpserv', 96),
-                        ('modem-boot-trigger', 97), ('wayne-wlfw', 98),
+                        ('modem-boot-trigger', 97), ('wayne-qmi-proxy', 97),
+                        ('wayne-wlfw', 98),
                         ('wayne-wlan', 99),
                         ('burnin-guard', 99), ('diag-reader', 25),
                         # DPM, UIM activation and radio-online are synchronous
