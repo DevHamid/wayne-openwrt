@@ -123,7 +123,7 @@ def check(root):
     assert len(bridges) == 1, bridges
     assert bridges[0]['type'] == 'device'
     assert bridges[0]['options']['type'] == 'bridge'
-    assert bridges[0]['lists'].get('ports') == ['phy0-ap0', 'wlan0']
+    assert not bridges[0]['lists'].get('ports'), 'Wi-Fi ports must follow wifi-iface.network, not a fixed STA-capable netdev'
     assert section('firewall', 'zone', 'lan')['lists']['network'] == ['usb0', 'lan']
     assert section('firewall', 'zone', 'wan')['lists']['network'] == ['wwan']
     defaults = section('firewall', 'defaults')['options']
@@ -294,7 +294,7 @@ def native_check(root, qemu):
         wrapper = 'uci() { ' + shlex.join(command) + ' "$@"; }\n'
         for name in ('network', 'dhcp', 'wireless', 'firewall'):
             assert (configs / name).read_bytes() == before[name], f'First boot changed {name}'
-        values = {'network.br_lan.type': 'bridge', 'network.br_lan.ports': 'phy0-ap0 wlan0',
+        values = {'network.br_lan.type': 'bridge',
                   'network.lan.ipaddr': '192.168.3.1', 'dhcp.lan.interface': 'lan',
                   'dhcp.@dnsmasq[0].confdir': '/tmp/etc/dnsmasq.d',
                   'firewall.lan.network': 'usb0 lan', 'firewall.wan.network': 'wwan',
@@ -303,6 +303,9 @@ def native_check(root, qemu):
         for key, want in values.items():
             result = subprocess.run(command + ['get', key], capture_output=True, text=True, check=True)
             assert result.stdout.strip() == want, (key, result.stdout)
+        result = subprocess.run(command + ['get', 'network.br_lan.ports'],
+                                capture_output=True, text=True)
+        assert result.returncode != 0, 'Static wireless bridge ports can capture a STA uplink'
         # Exercise the shipped MAC pin with the shipped parser, isolated from
         # host/device sysfs. Initial boot may see the PHY only after defaults.
         address = temp / 'wlan0-address'

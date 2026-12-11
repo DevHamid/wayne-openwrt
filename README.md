@@ -397,9 +397,9 @@ AP → br-lan (192.168.3.1/24) → DHCP → legacy iptables NAT/forward
 
 This end-to-end client path is working and reboot-persistent on the tested installed system. The kernel includes legacy netfilter/iptables support but lacks nftables, so this image uses `firewall3`/legacy `iptables` rather than nftables-only `firewall4`.
 
-A **fresh flash currently fails earlier**: its WLAN PHY never registers because the image's kernel lacks the in-kernel QRTR service registry. In that state, no AP interface, LAN bridge, or Wi-Fi DHCP service can appear. The fix is to build from `debug/wayne-wlan-sfr-v2` with registry commit `3086e402`, inspect the reused kernel artifact for `qrtr_registry=present`, then re-flash and retest.
+A PHY that does not register is an earlier firmware/ICNSS bring-up failure, not a DHCP failure. The [source audit](docs/wifi-bringup-source-audit.md) traces the selected legacy ICNSS path, WLFW helper packaging and capability gates. QRTR registry presence alone is not a diagnosis: the current baseline can use userspace `qrtr-ns`, and an older missing-helper artifact is not proof of the current image's failure. Fresh-flash operation of each new image requires verification.
 
-The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz operation is intentionally skipped because the qualified runtime reports no usable dual-band concurrency. See the [dual-band safety assessment](docs/wayne-dbs-safety-assessment.md) for its evidence and limits.
+The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz operation is intentionally skipped because the qualified runtime reports no usable dual-band concurrency. See the [dual-band safety assessment](docs/wayne-dbs-safety-assessment.md) for its evidence and limits, and the [source bring-up audit](docs/wifi-bringup-source-audit.md) for ICNSS/WLFW, AP/STA routing, source fixes and the hardware verification matrix.
 
 ## 6. LuCI / WebUI
 
