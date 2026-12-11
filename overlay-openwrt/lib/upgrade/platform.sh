@@ -76,7 +76,8 @@ wayup_read_u32() {
     fi
     set -- $bytes
     [ "$#" -eq 4 ] || return 1
-    printf '%s\n' "$(( $1 + ($2 << 8) + ($3 << 16) + ($4 << 24) ))"
+    # Normalize od's row to one byte per line; hexdump %d emits signed bytes.
+    printf '%s\n' "$@" | awk 'BEGIN{v=0;s=0} {b=($1<0)?$1+256:$1; v+=b*2^s; s+=8} END{printf "%u\n", v}'
 }
 
 # wayup_check_image <image>: validate the WAYNEUP1 header WITHOUT writing

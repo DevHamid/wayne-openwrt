@@ -1106,6 +1106,9 @@ def main():
         link = root / f'etc/rc.d/S19{svc}'
         if not link.exists() and not link.is_symlink():
             link.symlink_to('../init.d/' + svc)
+    # Apply OTA overrides AFTER all packages, shared with the 25 APK assembler.
+    subprocess.run([sys.executable, str(repo / 'scripts/wayne-upgrade.py'),
+                    str(root), '--install'], check=True)
     subprocess.run([sys.executable, str(repo / 'scripts/check-router-rootfs.py'),
                     str(root)], check=True)
     provenance = {

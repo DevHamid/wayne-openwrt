@@ -94,6 +94,18 @@ log "backing up current boot to $OTA_DIR/boot.prev"
 dd if="$BOOT_DEV" of="$OTA_DIR/boot.prev" bs=1M 2>/dev/null || die "boot backup failed"
 [ "$(wc -c < "$OTA_DIR/boot.prev")" -eq "$BOOT_PART_BYTES" ] || die "boot backup is short"
 
+# Stage the native sysupgrade backup before touching boot.
+PRESERVE_CONFIG=${WAYNE_SAVE_CONFIG:-1}
+case "$PRESERVE_CONFIG" in 0|1) ;; *) die "invalid config preservation policy" ;; esac
+CONFIG_SHA=
+rm -f "$OTA_DIR/config.tgz"
+if [ "$PRESERVE_CONFIG" = 1 ] && [ -n "${WAYNE_CONFIG_ARCHIVE:-}" ]; then
+    tar -tzf "$WAYNE_CONFIG_ARCHIVE" >/dev/null 2>&1 || die "config archive unreadable"
+    cp "$WAYNE_CONFIG_ARCHIVE" "$OTA_DIR/config.tgz" || die "config staging failed"
+    chmod 600 "$OTA_DIR/config.tgz"
+    CONFIG_SHA=$(sha256sum "$OTA_DIR/config.tgz" | cut -d' ' -f1)
+fi
+
 log "writing new boot image"
 dd if="$OTA_DIR/boot.img.new" of="$BOOT_DEV" bs=1M conv=fsync 2>/dev/null || die "boot write failed"
 sync
@@ -104,6 +116,8 @@ log "boot image written and verified"
 mv -f "$OTA_DIR/rootfs.tar.gz.new" "$OTA_DIR/rootfs.tar.gz"
 printf 'version=%s\nrootfs_sha256=%s\nboot_sha256=%s\n' \
     "$VERSION" "$ROOT_SHA" "$BOOT_SHA" > "$OTA_DIR/install.flag"
+printf 'preserve_config=%s\nconfig_sha256=%s\n' \
+    "$PRESERVE_CONFIG" "$CONFIG_SHA" >> "$OTA_DIR/install.flag"
 sync
 
 log "staged $VERSION; rebooting to install"

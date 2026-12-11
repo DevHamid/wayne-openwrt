@@ -104,10 +104,24 @@ if [ -f "$OTA_FLAG" ]; then
     if [ -f "$MNT/wayne-ota/boot.prev" ]; then
         cp "$MNT/wayne-ota/boot.prev" /tmp/boot.prev
     fi
+    # Restore sysupgrade's full -c/keep.d archive, not only UCI files.
+    preserve_config=$(sed -n 's/^preserve_config=//p' "$OTA_FLAG" | head -n 1)
+    config_sha256=$(sed -n 's/^config_sha256=//p' "$OTA_FLAG" | head -n 1)
+    sysupgrade_config_saved=0
+    if [ -n "$config_sha256" ]; then
+        cp "$MNT/wayne-ota/config.tgz" /tmp/sysupgrade-config.tgz || \
+            bootstrap_fatal "OTA: cannot copy sysupgrade config; old system left intact"
+        got=$(sha256sum /tmp/sysupgrade-config.tgz | cut -d' ' -f1)
+        [ "$got" = "$config_sha256" ] || \
+            bootstrap_fatal "OTA: config checksum mismatch; old system left intact"
+        tar -tzf /tmp/sysupgrade-config.tgz >/dev/null 2>&1 || \
+            bootstrap_fatal "OTA: config archive unreadable; old system left intact"
+        sysupgrade_config_saved=1
+    fi
     # SYSTEM is the writable root, not a userdata-backed overlay. Save config
     # separately so user settings overwrite shipped defaults after extraction.
     config_saved=0
-    if [ -d "$MNT/etc/config" ]; then
+    if [ "$preserve_config" != 0 ] && [ -d "$MNT/etc/config" ]; then
         tar -czf /tmp/config.prev.tar.gz -C "$MNT" etc/config 2>/dev/null || \
             bootstrap_fatal "OTA: config backup failed; old system left intact"
         config_saved=1
@@ -116,7 +130,8 @@ if [ -f "$OTA_FLAG" ]; then
     echo "bootstrap: OTA replacing system tree" > /dev/console
     rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
     if ! tar -xzf /tmp/rootfs.tar.gz -C "$MNT" ||
-       ! { [ "$config_saved" = 0 ] || tar -xzpf /tmp/config.prev.tar.gz -C "$MNT"; }; then
+       ! { [ "$config_saved" = 0 ] || tar -xzpf /tmp/config.prev.tar.gz -C "$MNT"; } ||
+       ! { [ "$sysupgrade_config_saved" = 0 ] || tar -xzpf /tmp/sysupgrade-config.tgz -C "$MNT"; }; then
         echo "bootstrap: OTA extraction or config restore failed, rolling back" > /dev/console
         rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
         tar -xzf /tmp/prev-rootfs.tar.gz -C "$MNT" 2>/dev/null
@@ -142,7 +157,7 @@ if [ -f "$OTA_FLAG" ]; then
         bootstrap_fatal "OTA tree invalid; previous system and boot restored, reboot required"
     fi
 
-    rm -rf "$MNT/wayne-ota" /tmp/rootfs.tar.gz /tmp/prev-rootfs.tar.gz /tmp/config.prev.tar.gz /tmp/ota.list /tmp/boot.prev
+    rm -rf "$MNT/wayne-ota" /tmp/rootfs.tar.gz /tmp/prev-rootfs.tar.gz /tmp/config.prev.tar.gz /tmp/sysupgrade-config.tgz /tmp/ota.list /tmp/boot.prev
     /bin/busybox-static sync
     echo "bootstrap: OTA $version installed" > /dev/console
 fi
