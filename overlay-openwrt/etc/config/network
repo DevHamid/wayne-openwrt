@@ -15,8 +15,8 @@ config device 'br_lan'
 	option name 'br-lan'
 	option type 'bridge'
 	option bridge_empty '1'
-	list ports 'phy0-ap0'
-	list ports 'wlan0'
+	# Wireless ports are attached by netifd from wifi-iface.network. Do not
+	# statically enslave wlan0: the same name can be used for a STA uplink.
 
 config interface 'lan'
 	option device 'br-lan'

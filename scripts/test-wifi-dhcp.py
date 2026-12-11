@@ -31,6 +31,17 @@ class LateApDhcpTests(unittest.TestCase):
             'sleep': ':',
             'ip': 'printf "ip %s\\n" "$*" >> "$CALLS"; exit 0',
             'logger': 'printf "logger %s\\n" "$*" >> "$CALLS"',
+            'uci': '''[ "$1" = -q ] && shift
+case "$1:$2" in
+show:wireless) echo wireless.default_radio0=wifi-iface ;;
+get:wireless.default_radio0.ifname) echo "${AP_IFNAME:-wlan0}" ;;
+get:wireless.default_radio0.mode) echo "${WIFI_MODE:-ap}" ;;
+get:wireless.default_radio0.network) echo "${AP_NETWORK:-lan}" ;;
+get:wireless.default_radio0.disabled) echo "${AP_DISABLED:-0}" ;;
+get:wireless.default_radio0.device) echo radio0 ;;
+get:wireless.radio0.disabled) echo "${RADIO_DISABLED:-0}" ;;
+*) exit 1 ;;
+esac''',
         }.items():
             file = self.bin / name
             file.write_text('#!/bin/sh\n' + command + '\n')
@@ -62,6 +73,7 @@ class LateApDhcpTests(unittest.TestCase):
         instances = [section for section in config if section['type'] == 'dnsmasq']
         self.assertEqual(len(instances), 1)
         confdir = instances[0]['options'].get('confdir', '/tmp/dnsmasq.cfg000000.d')
+        self.env['AP_IFNAME'] = 'phy0-ap0'
         self.assertEqual(self.run_hook('phy0-ap0').returncode, 0)
         consumed = self.root / confdir.lstrip('/') / 'br-lan.conf'
         self.assertTrue(consumed.is_file(),
@@ -71,12 +83,31 @@ class LateApDhcpTests(unittest.TestCase):
 
     def test_both_interface_names_attach_without_restarting_twice(self):
         for interface in ('wlan0', 'phy0-ap0'):
+            self.env['AP_IFNAME'] = interface
             result = self.run_hook(interface)
             self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls.read_text().splitlines()
         self.assertIn('ip link set wlan0 master br-lan', calls)
         self.assertIn('ip link set phy0-ap0 master br-lan', calls)
         self.assertEqual(calls.count('dnsmasq restart'), 1)
+
+    def test_station_disabled_and_non_lan_interfaces_are_never_bridged(self):
+        for values in ({'WIFI_MODE': 'sta'}, {'AP_DISABLED': '1'},
+                       {'RADIO_DISABLED': '1'}, {'AP_NETWORK': 'wifiwan'}):
+            with self.subTest(values=values):
+                old = dict(self.env)
+                self.env.update(values)
+                result = self.run_hook('wlan0')
+                self.env = old
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.calls.read_text(), '')
+                self.assertFalse(self.fallback().exists())
+
+    def test_custom_lan_ap_name_is_attached(self):
+        self.env['AP_IFNAME'] = 'ap_lan'
+        result = self.run_hook('ap_lan')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('ip link set ap_lan master br-lan', self.calls.read_text())
 
     def test_non_ap_and_remove_events_do_not_change_dhcp(self):
         for interface, action in [('usb0', 'add'), ('wlan0', 'remove')]:

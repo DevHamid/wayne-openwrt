@@ -1,5 +1,7 @@
 # ICNSS is registered late; netifd remains the only AP/hostapd owner.
 # mac80211 selects the nl80211 userspace handler for the vendor qcacld driver.
+# One physical dual-band PHY: select 2g/HT20 or 5g/VHT*, not duplicate radios.
+# See docs/wifi-bringup-source-audit.md for STA routing and concurrency limits.
 config wifi-device 'radio0'
 	option type 'mac80211'
 	option path 'platform/soc/18800000.qcom,icnss'

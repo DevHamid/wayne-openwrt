@@ -69,12 +69,33 @@ ap_radio() {
 ap_up() {
     # A running hostapd is not proof of a broadcasting AP. The qcacld driver
     # creates wlan0 as a MANAGED (STA) vif at registration; netifd/hostapd
-    # must still reclaim it as an AP. Only 'type AP' means it is beaconing.
+    # must still reclaim it as an AP. 'type AP' proves interface mode only,
+    # not hostapd ENABLED, an over-the-air beacon, or client connectivity.
     local iface
     iface=$(ap_iface)
     iw dev "$iface" info 2>/dev/null | grep -q 'type AP'
 }
+stock_ap_enabled() {
+    [ "$(uci -q get wireless.default_radio0)" = wifi-iface ] || return 1
+    [ "$(uci -q get wireless.default_radio0.mode)" = ap ] || return 1
+    [ "$(uci -q get wireless.default_radio0.disabled)" != 1 ] || return 1
+    local radio
+    radio=$(uci -q get wireless.default_radio0.device)
+    [ -n "$radio" ] || return 1
+    [ "$(uci -q get "wireless.$radio.disabled")" != 1 ]
+}
+radio_has_sta() {
+    local section radio="$1"
+    for section in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+        [ "$(uci -q get "wireless.$section.device")" = "$radio" ] || continue
+        [ "$(uci -q get "wireless.$section.disabled")" != 1 ] || continue
+        [ "$(uci -q get "wireless.$section.mode")" = sta ] && return 0
+    done
+    return 1
+}
 force_ap_up() {
+    # The recovery is for the stock AP only, never an implicit STA controller.
+    stock_ap_enabled || { say 'stock AP absent/disabled/non-AP; skipping AP recovery'; return 0; }
     # netifd probes radio0 during early boot, long before ICNSS registers the
     # PHY (~65s). It exhausts its retry budget ("setup failed, retry=0") and
     # marks the radio down for good; it never revisits a PHY that appears
@@ -87,7 +108,11 @@ force_ap_up() {
     radio=$(ap_radio)
     iface=$(ap_iface)
     while [ "$i" -lt 15 ] && ! ap_up; do sleep 1; i=$((i+1)); done
-    ap_up && { say "AP $iface already in AP mode after reload (${i}s)"; return 0; }
+    ap_up && { say "AP $iface is in AP interface mode after reload (${i}s); beacon/client checks remain external"; return 0; }
+    if radio_has_sta "$radio"; then
+        say "RESULT AP $iface not ready; preserving configured STA on $radio instead of forcing radio cycles"
+        return 1
+    fi
     say "AP $iface stuck as non-AP (netifd gave up on the late PHY); forcing radio cycle"
     local attempt=0 n=0
     while [ "$attempt" -lt "$MAX_ATTEMPTS" ] && ! ap_up; do
@@ -100,7 +125,7 @@ force_ap_up() {
         while [ "$n" -lt 10 ] && ! ap_up; do sleep 1; n=$((n+1)); done
     done
     if ap_up; then
-        say "RESULT AP $iface recovered to AP mode (broadcasting)"
+        say "RESULT AP $iface recovered to AP interface mode; beacon/client checks remain external"
         return 0
     fi
     say 'RESULT AP bring-up failed; run /root/wifi-diag.sh'
@@ -108,6 +133,7 @@ force_ap_up() {
 }
 pin_ap_mac() {
     local mac i=0
+    stock_ap_enabled || return 0
     # qcacld already owns wlan0. Avoid netifd inventing a different BSSID;
     # capture the real netdev address only once and preserve user-set pins.
     [ "$(uci -q get wireless.default_radio0.device)" = radio0 ] || return 0
@@ -212,9 +238,8 @@ main() {
         return 1
     fi
     say "RESULT phy=$(ls /sys/class/ieee80211)"
-    configure_wireless
-    # Configuration alone is not enough: netifd gave up on radio0 while the
-    # PHY was still absent, so guarantee the AP is actually beaconing.
+    configure_wireless || return 1
+    # Retry only the enabled stock AP after successful native configuration.
     force_ap_up
 }
 

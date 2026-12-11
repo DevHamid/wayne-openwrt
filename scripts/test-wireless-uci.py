@@ -137,6 +137,7 @@ class NativeUciTests(unittest.TestCase):
         harness = '''uci() { "$UCI_BIN" -c "$TEST_CONFIG" -t "$TEST_STATE" "$@"; }
 sleep() { :; }
 wifi() { [ "$1" != up ] || uci get wireless.default_radio0.macaddr > "$RELOAD_MAC"; }
+iw() { echo 'type AP'; }
 '''
         result = subprocess.run(['sh', '-c', harness + source], capture_output=True,
                                 text=True, timeout=5, env=dict(os.environ,
@@ -172,6 +173,15 @@ wifi() { [ "$1" != up ] || uci get wireless.default_radio0.macaddr > "$RELOAD_MA
         self.assertEqual(reload_mac.read_text().strip(), '02:11:22:33:44:55')
         self.assertEqual(self.uci('changes'), '')
 
+    def test_defaults_preserve_stock_named_station_interface(self):
+        self.uci('set', 'wireless.default_radio0.mode=sta')
+        self.uci('set', 'wireless.default_radio0.ifname=phy0-ap0')
+        self.uci('commit', 'wireless')
+        before = self.snapshot()
+        result = self.defaults('92-wifi-network')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.snapshot(), before)
+
     def test_defaults_migrate_only_the_stock_ap_interface(self):
         self.uci('set', 'wireless.default_radio0.ifname=phy0-ap0')
         self.uci('commit', 'wireless')
@@ -194,7 +204,7 @@ wifi() { [ "$1" != up ] || uci get wireless.default_radio0.macaddr > "$RELOAD_MA
                 self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.uci('get', 'network.br_lan.type'), 'bridge')
-        self.assertEqual(self.uci('get', 'network.br_lan.ports'), 'phy0-ap0 wlan0')
+        self.assertNotIn('network.br_lan.ports=', self.uci('show', 'network'))
         self.assertEqual(self.uci('get', 'network.lan.ipaddr'), '192.168.3.1')
         self.assertEqual(self.uci('get', 'dhcp.lan.interface'), 'lan')
         self.assertEqual(self.uci('get', 'dhcp.@dnsmasq[0].confdir'), '/tmp/etc/dnsmasq.d')

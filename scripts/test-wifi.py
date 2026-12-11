@@ -15,7 +15,9 @@ DIAG = BASE / 'scripts/wifi-diag.sh'
 class LoaderTests(unittest.TestCase):
     def run_loader(self, *, phy_after=8, existing=False, module_failure=False,
                    config_failure=False, configured=False, modem_online=True,
-                   builtin=False, module_present=True):
+                   builtin=False, module_present=True, stock_mode='ap',
+                   radio_disabled=False, iface_disabled=False, native_up_failure=False,
+                   ap_recovers=True, concurrent_sta=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             phy = root / 'sys/class/ieee80211'
@@ -47,6 +49,9 @@ class LoaderTests(unittest.TestCase):
             (root / 'tick').write_text('0')
             (root / 'calls').touch()
             (root / 'radios').write_text('wireless.saved=wifi-device\nwireless.other=wifi-device\n' if configured else '')
+            if concurrent_sta:
+                with (root / 'radios').open('a') as radios:
+                    radios.write('wireless.uplink=wifi-iface\n')
             (root / 'settings').write_text('saved.disabled=0\nsaved.ssid=private\n')
             bin_dir = root / 'bin'
             bin_dir.mkdir()
@@ -71,6 +76,8 @@ config)
     fi
     ;;
 up)
+    [ "$NATIVE_UP_FAILURE" = 1 ] && exit 1
+    [ "$AP_RECOVERS" = 1 ] || exit 0
     # A native 'wifi up' (down/reload/up) re-arms netifd so hostapd reclaims
     # wlan0 as an AP. Model that recovery: once an up has run, iw reports the
     # interface as 'type AP'. Tests that fail before reaching 'wifi up' never
@@ -89,6 +96,21 @@ fi''',
 [ "$1" = -q ] && shift
 case "$1" in
 show) cat "$FIXTURE/radios" ;;
+get)
+    case "$2" in
+        wireless.default_radio0) echo wifi-iface ;;
+        wireless.default_radio0.device) echo radio0 ;;
+        wireless.default_radio0.mode) echo "$STOCK_MODE" ;;
+        wireless.default_radio0.ifname) echo wlan0 ;;
+        wireless.default_radio0.macaddr) echo 02:11:22:33:44:55 ;;
+        wireless.default_radio0.disabled) echo "$IFACE_DISABLED" ;;
+        wireless.radio0.disabled) echo "$RADIO_DISABLED" ;;
+        wireless.uplink.device) echo radio0 ;;
+        wireless.uplink.mode) echo sta ;;
+        wireless.uplink.disabled) echo 0 ;;
+        *) exit 1 ;;
+    esac
+    ;;
 set) echo "$2" >> "$FIXTURE/settings" ;;
 commit) : ;;
 *) exit 93 ;;
@@ -112,7 +134,11 @@ esac''',
             env = dict(os.environ, FIXTURE=str(root), PHY_AFTER=str(phy_after),
                        MODULE_FAILURE=str(int(module_failure)),
                        CONFIG_FAILURE=str(int(config_failure)),
-                       BUILTIN=str(int(builtin)),
+                       BUILTIN=str(int(builtin)), STOCK_MODE=stock_mode,
+                       RADIO_DISABLED=str(int(radio_disabled)),
+                       IFACE_DISABLED=str(int(iface_disabled)),
+                       NATIVE_UP_FAILURE=str(int(native_up_failure)),
+                       AP_RECOVERS=str(int(ap_recovers)),
                        PATH=str(bin_dir) + ':' + os.environ['PATH'])
             result = subprocess.run(['sh', str(script)], env=env,
                                     text=True, capture_output=True, timeout=10)
@@ -202,17 +228,36 @@ esac''',
         self.assertNotEqual(result.returncode, 0, log)
         self.assertNotIn('wifi config', calls)
 
-    def test_failed_native_detection_does_not_reload(self):
-        # 'wifi config' failing must NOT fall back to the old 'wifi reload'
-        # (which leaves retry_setup_failed latched). The loader instead runs a
-        # forced down/up radio cycle, which recovers the AP to broadcasting —
-        # so the run now succeeds (exit 0). Assert both: no reload, and the AP
-        # is recovered rather than left down.
+    def test_failed_native_detection_is_not_masked_by_ap_recovery(self):
         result, calls, settings, log = self.run_loader(existing=True, config_failure=True)
-        self.assertEqual(result.returncode, 0, log)
+        self.assertNotEqual(result.returncode, 0, log)
         self.assertNotIn('wifi reload', calls)
-        self.assertIn('wifi down', calls)
-        self.assertIn('recovered to AP mode', log)
+        self.assertNotIn('wifi down', calls)
+        self.assertNotIn('wifi up', calls)
+
+    def test_failed_native_up_is_not_masked_by_ap_recovery(self):
+        result, calls, settings, log = self.run_loader(existing=True, native_up_failure=True)
+        self.assertNotEqual(result.returncode, 0, log)
+        self.assertNotIn('wifi down', calls)
+
+    def test_disabled_or_sta_only_profile_has_no_ap_recovery(self):
+        for radio_disabled, iface_disabled, stock_mode in (
+                (True, False, 'ap'), (False, True, 'ap'), (False, False, 'sta')):
+            with self.subTest(radio_disabled=radio_disabled,
+                              iface_disabled=iface_disabled, stock_mode=stock_mode):
+                result, calls, settings, log = self.run_loader(
+                    existing=True, configured=True, ap_recovers=False,
+                    radio_disabled=radio_disabled, iface_disabled=iface_disabled,
+                    stock_mode=stock_mode)
+                self.assertEqual(result.returncode, 0, log)
+                self.assertNotIn('wifi down', calls)
+
+    def test_concurrent_sta_is_not_disconnected_by_ap_recovery(self):
+        result, calls, settings, log = self.run_loader(
+            existing=True, configured=True, ap_recovers=False, concurrent_sta=True)
+        self.assertNotEqual(result.returncode, 0, log)
+        self.assertNotIn('wifi down', calls)
+        self.assertIn('STA', log)
 
 
 class NativeDefaultsTests(unittest.TestCase):
