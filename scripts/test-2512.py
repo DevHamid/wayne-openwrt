@@ -72,6 +72,78 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("subprocess.run(['fakeroot', 'sh', '-ec', shell], check=True)",
                       (BASE / 'scripts/assemble-2512.py').read_text())
 
+    def test_theme_feed_is_pinned_and_shipped_with_its_public_key(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            other = root / 'etc/apk/repositories.d/other.list'
+            other.parent.mkdir(parents=True)
+            other.write_text('https://example.invalid/unchanged/packages.adb\n')
+            packages = assembly.ApkPackages(root, Path('/not/executed'), Path('/not/executed'))
+            packages.configure_theme_feed()
+            self.assertEqual((other.parent / 'wayne-themes.list').read_text(), assembly.THEME_FEED + '\n')
+            self.assertEqual(other.read_text(), 'https://example.invalid/unchanged/packages.adb\n')
+            self.assertRegex(assembly.THEME_FEED_COMMIT, r'^[0-9a-f]{40}$')
+            self.assertIn('/' + assembly.THEME_FEED_COMMIT + '/apk/25.12/noarch/', assembly.THEME_FEED)
+            self.assertEqual((root / 'etc/apk/keys/wayne-themes.pem').read_bytes(),
+                             (BASE / 'scripts/keys/wayne-themes.pem').read_bytes())
+            for name, version in assembly.THEME_PACKAGES.items():
+                self.assertNotIn(name, assembly.OMITTED)
+                self.assertIn(name + '=' + version, assembly.REQUESTED)
+            # The shared installer supplies the same first-boot shadcn selection
+            # as 24, after the upstream 30_luci-theme-* defaults.
+            assembly.a.install_wayne_dashboard(BASE, root)
+            defaults = (root / 'etc/uci-defaults/99-wayne-dashboard').read_text()
+            self.assertIn("uci -q set luci.main.mediaurlbase='/luci-static/shadcn'", defaults)
+
+    def test_prepare_adds_signed_theme_feed_before_refresh_without_touching_mm(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for directory in ('lib/apk/db', 'lib/apk/packages', 'etc/apk/repositories.d'):
+                (root / directory).mkdir(parents=True)
+            db = root / 'lib/apk/db/installed'
+            db.write_text('P:kernel\nV:6.12\n\nP:modemmanager\nV:1.22.0-r2512\n\n')
+            (root / 'etc/apk/world').write_text('kernel\nmodemmanager=1.22.0-r2512\n')
+            packages = assembly.ApkPackages(root, Path('/not/executed'), Path('/not/executed'))
+            def refreshed(*args):
+                self.assertEqual(args, ('--force-refresh', 'update'))
+                self.assertTrue((root / 'etc/apk/keys/wayne-themes.pem').is_file())
+                self.assertEqual((root / 'etc/apk/repositories.d/wayne-themes.list').read_text(),
+                                 assembly.THEME_FEED + '\n')
+            with patch.object(packages, 'command', side_effect=refreshed) as command:
+                packages.prepare()
+            command.assert_called_once()
+            self.assertNotIn('P:kernel', db.read_text())
+            self.assertIn('P:modemmanager\nV:1.22.0-r2512', db.read_text())
+            self.assertEqual((root / 'etc/apk/world').read_text(), 'modemmanager=1.22.0-r2512\n')
+
+    def test_theme_gate_requires_native_noarch_records_and_real_assets(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            db = root / 'lib/apk/db/installed'
+            db.parent.mkdir(parents=True)
+            records = '\n\n'.join('P:' + name + '\nV:' + version + '\nA:noarch'
+                                  for name, version in assembly.THEME_PACKAGES.items()) + '\n\n'
+            db.write_text(records)
+            packages = assembly.ApkPackages(root, Path('/not/executed'), Path('/not/executed'))
+            with self.assertRaisesRegex(ValueError, 'Missing theme asset'):
+                packages.verify_themes()
+            for theme in ('aurora', 'shadcn'):
+                for asset in ('www/luci-static/' + theme + '/main.css',
+                              'usr/share/ucode/luci/template/themes/' + theme + '/header.ut'):
+                    path = root / asset
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text('test asset')
+            packages.verify_themes()
+            for invalid in (records.replace('A:noarch', 'A:aarch64_generic', 1),
+                            records.replace('V:1.4.4-r20261209', 'V:0-r0'), ''):
+                db.write_text(invalid)
+                with self.assertRaisesRegex(ValueError, 'Missing or unexpected 25 noarch theme APK'):
+                    packages.verify_themes()
+
     def test_apk_repository_indexes_are_refreshed_before_install(self):
         import tempfile
         from unittest.mock import patch

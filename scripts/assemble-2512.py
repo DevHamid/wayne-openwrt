@@ -26,9 +26,16 @@ ROOTFS_SHA256 = '55945c8ef456e1b1dfc0d9d3f5456e5ba65d653c47a1fcc24a8c028c81626f9
 FEEDS = [RELEASE + 'targets/armsr/armv8/packages/'] + [
     RELEASE + 'packages/aarch64_generic/' + feed + '/'
     for feed in ('base', 'packages', 'luci')]
-# No 25 SDK builds exist for these optional 24-only packages. Do not import IPKs.
-OMITTED = ['luci-theme-aurora', 'luci-app-aurora-config', 'luci-theme-shadcn',
-           'luci-app-sms-manager', 'luci-app-guest-wifi', 'luci-app-store',
+# Only native, data-only APKs from the self-hosted feed belong in the 25 lane.
+# Pin the snapshot so future feed changes cannot silently change a ROM build.
+THEME_FEED_COMMIT = '4d01417c1c2f044952c4ad676fabdfbdc8eaf43a'
+THEME_FEED = ('https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/' +
+              THEME_FEED_COMMIT + '/apk/25.12/noarch/packages.adb')
+THEME_PACKAGES = {'luci-theme-aurora': '1.4.4-r20261209',
+                  'luci-app-aurora-config': '1.2.5-r20260920',
+                  'luci-theme-shadcn': '0.6.4-r20261209'}
+# These optional community apps still have only 24 SDK IPKs. Never import them.
+OMITTED = ['luci-app-sms-manager', 'luci-app-guest-wifi', 'luci-app-store',
            'luci-app-advanced', 'luci-app-tailscale-community',
            'luci-app-mini-diskmanager']
 # The feed's newer stock MM must not supersede the local managed 25 SDK APK.
@@ -38,7 +45,8 @@ REQUESTED = ['iw', 'iwinfo', 'wpad-basic-mbedtls', 'wifi-scripts', 'wireless-reg
              'luci-proto-modemmanager', 'qmi-utils', 'openssh-sftp-server', 'curl',
              'tcpdump', 'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
              'ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'flock', 'rpcd-mod-file',
-             'sms-tool', 'adguardhome', 'luci-app-dockerman']
+             'sms-tool', 'adguardhome', 'luci-app-dockerman'] + [
+                 name + '=' + version for name, version in THEME_PACKAGES.items()]
 
 
 def apk_records(text):
@@ -131,7 +139,28 @@ class ApkPackages:
                                    if dep_name(line) not in remove) + '\n')
         repositories = self.root / 'etc/apk/repositories.d/distfeeds.list'
         repositories.write_text('\n'.join(base + 'packages.adb' for base in FEEDS) + '\n')
+        self.configure_theme_feed()
         self.refresh_repository_indexes()
+
+    def configure_theme_feed(self):
+        keys = self.root / 'etc/apk/keys'
+        keys.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(HERE / 'keys/wayne-themes.pem', keys / 'wayne-themes.pem')
+        repositories = self.root / 'etc/apk/repositories.d'
+        repositories.mkdir(parents=True, exist_ok=True)
+        (repositories / 'wayne-themes.list').write_text(THEME_FEED + '\n')
+
+    def verify_themes(self):
+        records = apk_records((self.root / 'lib/apk/db/installed').read_text())
+        for name, expected in THEME_PACKAGES.items():
+            fields = records.get(name, ({}, ''))[0]
+            if fields.get('V') != expected or fields.get('A') != 'noarch':
+                raise ValueError('Missing or unexpected 25 noarch theme APK: ' + name)
+        for theme in ('aurora', 'shadcn'):
+            for asset in ('www/luci-static/' + theme + '/main.css',
+                          'usr/share/ucode/luci/template/themes/' + theme + '/header.ut'):
+                if not (self.root / asset).is_file():
+                    raise ValueError('Missing theme asset: ' + asset)
 
     def refresh_repository_indexes(self):
         # The upstream feeds can republish ADB indexes in place. Never resolve
@@ -192,6 +221,7 @@ class ApkPackages:
             self.command('add', '--simulate', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *REQUESTED)
             self.command('add', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *REQUESTED)
             (self.root / 'etc/wayne-apk-adaptations.json').write_text(json.dumps(adaptations, indent=2) + '\n')
+        self.verify_themes()
         current = apk_records((self.root / 'lib/apk/db/installed').read_text())
         if any(name == 'kernel' or name.startswith('kmod-') for name in current):
             raise ValueError('Foreign kernel package installed in APK image')
@@ -317,6 +347,8 @@ def main():
     data = json.loads(provenance.read_text())
     data.update(testbuild=True, package_manager='apk', omitted_24_sdk_packages=OMITTED,
                 managed_mm_sha256=a.digest(args.managed_mm.read_bytes()),
+                theme_feed=THEME_FEED, theme_feed_commit=THEME_FEED_COMMIT,
+                theme_packages=THEME_PACKAGES, default_theme='shadcn',
                 package_adaptations=json.loads((args.out / 'etc/wayne-apk-adaptations.json').read_text()))
     provenance.write_text(json.dumps(data, indent=2) + '\n')
     print(json.dumps(data, indent=2))
