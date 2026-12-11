@@ -10,9 +10,10 @@ var canWrite = rpc.declare({ object: 'session', method: 'access', params: ['scop
 return baseclass.extend({
 	title: _('Battery charge limit'),
 	load: function() {
+		var generation = this.generation || 0;
 		return Promise.all([getCharge(), canWrite('ubus', 'wayne.charge', 'control')]).catch(function(error) {
 			return [{ ok: false, detail: String(error) }, false];
-		});
+		}).then(function(result) { return [result[0], result[1], generation]; });
 	},
 	apply: function() {
 		var self = this, limit = Number(this.limit.value), enabled = this.enabled.checked;
@@ -22,10 +23,14 @@ return baseclass.extend({
 			return Promise.resolve();
 		}
 		if (!window.confirm(enabled ? _('Enable charge-current inhibition at the selected percentage? Charging resumes five percentage points below it. This is not battery bypass; the battery remains connected.') : _('Disable the charge limit and release its restriction vote? Native charger safety controls remain active.'))) return Promise.resolve();
+		this.generation = (this.generation || 0) + 1;
 		this.busy = true; this.button.disabled = this.enabled.disabled = this.limit.disabled = true;
 		this.message.textContent = _('Applying charge policy…');
 		return setCharge(enabled, limit, 5, 'confirm-charge-limit').then(function(result) {
 			if (!result.ok) throw new Error(result.detail || _('Charge policy failed'));
+			if (result.enabled !== enabled || result.limit !== limit || result.hysteresis !== 5)
+				throw new Error(_('Saved charge policy did not match the request. Check the current state before retrying.'));
+			self.generation++;
 			self.dirty = false;
 			self.render([result, self.allowed]);
 			self.message.textContent = result.enabled ? _('Charge limit saved. Live inhibition state is shown below.') : _('Charge limit disabled; its vote was released.');
@@ -36,6 +41,8 @@ return baseclass.extend({
 		}).then(function() { self.busy = false; self.render([self.data, self.allowed]); });
 	},
 	render: function(result) {
+		// A status request started before Apply must not reset the saved opt-in.
+		if (result[2] != null && result[2] !== (this.generation || 0)) return null;
 		var first = !this.root;
 		this.data = result[0] || {}; this.allowed = result[1];
 		if (first) {

@@ -29,6 +29,10 @@ files[B+'capacity'] = '79\n';
 check(!tick().owned, 'released policy waits for the upper threshold before re-engaging');
 files[B+'capacity'] = '80\n';
 check(tick().inhibited, '80 percent policy re-engages at 80');
+control(params(false,80));
+check(control(params(true,80)).inhibited && text(Q+'restrict_chg') == '1' && text(Q+'restrict_cur') == '0', 'explicit enable at exactly 80 casts both SMB2 votes');
+for (let sample = 0; sample < 3; sample++)
+ check(tick().inhibited && owner().original_current == 1000000, 'repeated daemon samples hold the vote and original journal');
 files[B+'capacity'] = '101\n';
 check(!tick().owned, 'capacity above 100 releases rather than guessing SOC');
 files[B+'capacity'] = '100\n'; tick();
@@ -39,6 +43,12 @@ files['/sys/class/power_supply/usb/present'] = '0\n';
 check(!tick().owned, 'USB detach releases owned vote');
 files['/sys/class/power_supply/usb/present'] = '1\n';
 check(control(params(false,80)).enabled == false, 'disable persists and releases');
+drop_enable = true;
+let silent = false; try { control(params(true,80)); } catch (e) { silent = true; }
+check(silent && config.enabled == '0' && !owner() && text(Q+'restrict_chg') == '0', 'enable request that fails to persist is rejected without claiming the vote');
+drop_enable = false;
+check(control(params(true,80)).inhibited && config.enabled == '1', 'enable retries cleanly after a persistence mismatch');
+control(params(false,80));
 files[Q+'restrict_chg'] = '1\n';
 reject(params(true,80), 'external restriction not stolen');
 files[Q+'restrict_chg'] = '0\n'; fail_fcc = true;

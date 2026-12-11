@@ -8,7 +8,7 @@ let files = {
  '/sys/class/power_supply/main/constant_charge_current_max': '3000000\n',
  '/sys/class/power_supply/parallel/input_suspend': '1\n'
 };
-let config = { enabled: '0', limit: '80', hysteresis: '5' }, writes = [], fail_fcc = false;
+let config = { enabled: '0', limit: '80', hysteresis: '5' }, writes = [], fail_fcc = false, drop_enable = false;
 function readfile(path) { return files[path]; };
 function readlink(path) { return '../../devices/qcom,qpnp-smb2/power_supply/battery'; };
 function writefile(path, value) {
@@ -20,6 +20,6 @@ function writefile(path, value) {
 function unlink(path) { delete files[path]; return true; };
 function cursor() { return {
  get: function(pkg, section, key) { return config[key]; },
- set: function(pkg, section, key, value) { config[key] = value; },
+ set: function(pkg, section, key, value) { config[key] = key == 'enabled' && drop_enable && value == '1' ? '0' : value; },
  commit: function(pkg) { return true; }
 }; };
