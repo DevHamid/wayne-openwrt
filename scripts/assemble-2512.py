@@ -131,7 +131,15 @@ class ApkPackages:
                                    if dep_name(line) not in remove) + '\n')
         repositories = self.root / 'etc/apk/repositories.d/distfeeds.list'
         repositories.write_text('\n'.join(base + 'packages.adb' for base in FEEDS) + '\n')
-        self.command('update')
+        self.refresh_repository_indexes()
+
+    def refresh_repository_indexes(self):
+        # The upstream feeds can republish ADB indexes in place. Never resolve
+        # packages using stale indexes carried in the pinned rootfs archive.
+        cache = self.root / 'var/cache/apk'
+        for index in cache.glob('*.adb'):
+            index.unlink()
+        self.command('--force-refresh', 'update')
 
     def install(self):
         self.prepare()

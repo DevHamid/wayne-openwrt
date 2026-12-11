@@ -72,6 +72,24 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("subprocess.run(['fakeroot', 'sh', '-ec', shell], check=True)",
                       (BASE / 'scripts/assemble-2512.py').read_text())
 
+    def test_apk_repository_indexes_are_refreshed_before_install(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cache = root / 'var/cache/apk'
+            cache.mkdir(parents=True)
+            stale = cache / 'packages.adb'
+            stale.write_bytes(b'stale index')
+            package = cache / 'preserved.apk'
+            package.write_bytes(b'package cache')
+            packages = assembly.ApkPackages(root, Path('/not/executed'), Path('/not/executed'))
+            with patch.object(packages, 'command') as command:
+                packages.refresh_repository_indexes()
+            self.assertFalse(stale.exists())
+            self.assertTrue(package.exists())
+            command.assert_called_once_with('--force-refresh', 'update')
+
     def test_accounts_group_only_and_alternatives_are_applied_idempotently(self):
         import tempfile
         with tempfile.TemporaryDirectory() as temp:
