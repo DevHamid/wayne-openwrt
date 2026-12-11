@@ -1,8 +1,55 @@
 # OpenWrt on Xiaomi Mi 6X (wayne) — Technical Reference
 
-> **Plain-English status:** [PROGRESS.md](PROGRESS.md) · **All project documentation:** [docs/README.md](docs/README.md) · **Reusable device bring-up:** [Porting guide](docs/guides/porting-new-device.md)
+> **Plain-English status:** [PROGRESS.md](PROGRESS.md) · [beta run log](BETA-PROGRESS.md) · **All project documentation:** [docs/README.md](docs/README.md) · **Reusable device bring-up:** [Porting guide](docs/guides/porting-new-device.md)
 
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
+
+## Beta run changelog (11 December 2026)
+
+This beta run is being kept as a safe, branch-first checkpoint because the phone is currently offline while electricity is down. The source and documentation work can be backed up, but no new build, flash, reboot, modem, Wi-Fi, charging, or upgrade result can be claimed from the device until power returns.
+
+- **Kernel selection:** commit [`7362c41`](https://github.com/DevHamid/wayne-openwrt/commit/7362c41aefedbddca3e63ba285b6ce0043b039e6) changes the build default from `adios-wayne`/the previous WLAN ref to `feat/le9uo-switch-zstd`. This is a build-input change, not kernel or warm-reboot qualification.
+- **QMI-proxy lifecycle:** [`17675f1`](https://github.com/DevHamid/wayne-openwrt/commit/17675f184c38cabfcac722e5a07396c550582110), on `fix/modem-boot-qmi-persistence`, owns a persistent proxy under procd before ModemManager probes. The three lifecycle tests pass; `test-2410.py` reports 37 passed and one ARM64-specific skip. Earlier intermediate harness failures were corrected by the worker. This is offline source evidence, not a proven fix for every reboot.
+- **Charge limit:** [`b53ea74`](https://github.com/DevHamid/wayne-openwrt/commit/b53ea748318a8334fdcd3601692538e304a7ef77) on `fix/charge-limit-enable` rejects stale status polls after Apply and verifies persisted UCI settings with a fresh cursor before changing the live vote. The production-JS fixture passes; the worker records 95 native in-memory charge assertions in [its evidence](https://github.com/DevHamid/wayne-openwrt/blob/fix/charge-limit-enable/docs/evidence/charge-limit-tc5ecaba2.md). Native ucode is not on the default host PATH, so this checkpoint's default power/storage invocation passes two tests and skips that native fixture. Physical 80/75% charging behavior is still unobserved.
+- **Wi-Fi:** the worker is narrowing AP/bridge recovery to enabled LAN access points while preserving disabled/STA profiles and custom interface names. Latest offline checks pass 22 Wi-Fi tests and seven DHCP tests, with one real-dnsmasq parser skip. Its in-flight edits must be committed and pushed before calling that work backed up; clean-install and client traffic gates remain open.
+- **Dashboard:** responsive layout and earlier ROM CI evidence remain in the sections below. The additional thermal/GPU redesign is backed up on `feat/wayne-dashboard-thermal-panels` at [`2f6950f`](https://github.com/DevHamid/wayne-openwrt/commit/2f6950f85a93bfde9dd50bb772543ecb6c741a3a), not merged into this docs checkpoint or device-qualified.
+- **Sysupgrade comparison:** [`7e70436`](https://github.com/DevHamid/wayne-openwrt/commit/7e70436870c36419c5e50d48963339bc3b66bae4) publishes the [Wayne-vs-stock armsr guide](https://github.com/DevHamid/wayne-openwrt/blob/docs/sysupgrade-stock-comparison-t-f850affb/docs/sysupgrade-stock-comparison.md) on its worker branch. The native command is shared; the `WAYNEUP1` format and updater differ. `sysupgrade --test` checks the header, not payload hashes or reboot/install safety; updates are not A/B or power-loss atomic.
+- **lk2nd USB boot:** [`c3c574a`](https://github.com/DevHamid/wayne-openwrt/commit/c3c574a153c0f05424715961d281e625a138f129) backs up [offline feasibility research](https://github.com/DevHamid/wayne-openwrt/blob/docs/wayne-usb-boot-emmc-readonly-t_04f503d1/docs/wayne-usb-boot-feasibility.md). It distinguishes host-sent `fastboot boot` from booting a USB thumb drive; no ready-made SDM660/Wayne lk2nd USB-storage boot or working hardware path is claimed.
+- **Dual releases:** GitHub readback confirms earlier 24.10.4 and 25.12.1 prereleases contain both recovery ZIP and custom update bundle. Those are baselines, not new beta-run artifacts; 24.10.4 remains the production baseline and 25.12.1 remains hardware-unqualified.
+
+### Upgrade guidance: use the newest hooks contract
+
+Historical entries below predate the Wayne platform override. A Wayne image
+containing that override can accept the custom bundle through the native
+command; a stock armsr image or an older Wayne installation without it cannot.
+The offline check is not installation or power-loss-safety evidence. Follow the
+[new comparison](https://github.com/DevHamid/wayne-openwrt/blob/docs/sysupgrade-stock-comparison-t-f850affb/docs/sysupgrade-stock-comparison.md)
+and README rather than treating an older blanket warning as current guidance.
+
+### Beta checkpoint discipline
+
+At each progress checkpoint, update this technical changelog/roadmap and
+[BETA-PROGRESS.md](BETA-PROGRESS.md) together. Preserve the established broader
+`PROGRESS.md` history. Fetch the current default branch before a docs update;
+never replace newer entries with an old worker copy. Put exact evidence here,
+plain-language outcomes there, and distinguish source, offline tests, CI,
+publication, installation and live hardware behavior.
+
+Set **repository-local** commit identity to `shifu <shifu@hermes.local>` before
+committing; do not use a real GitHub profile or rewrite old published authors.
+Stage explicit project files only, excluding secrets, raw private modem logs,
+images and scratch. Commit coherent milestones and push promptly to the named
+worker branch without force. WIP backups must say which checks remain open;
+pushing is not merge approval. Never force-push `main`.
+
+Run `python3 scripts/beta-safety.py --push` for a repeatable beta-branch sweep.
+It pushes existing committed tips without staging, committing, merging or
+force; reads back exact remote SHAs; and fails if any registered beta worker
+still has uncommitted files. Rerun after a new worker commit, not as an idle
+polling loop. Add any newly named beta worker branch to its explicit inventory.
+This is a manual checkpoint, not an installed background watcher or automatic
+future-commit capture. Unfinished concurrent edits are not backed up by pushing
+only their previous commit. No device contact is permitted during this outage.
 
 ## LTE boot readiness gate (8 December 2026)
 
@@ -261,7 +308,7 @@ The current image is not yet a finished release: a fresh flash was observed to b
 
 ### System updates
 
-Wayne ships a working native `/sbin/sysupgrade` and LuCI manual firmware-upload path. `/lib/upgrade/platform.sh` is a Wayne-specific override that accepts ONLY the project's custom `WAYNEUP1` `wayne-sysupgrade.bin`, then delegates to `/usr/lib/wayne/wayne-sysupgrade` and `wayne-ota`; stock OpenWrt/sysupgrade and LuCI auto-upgrade images are rejected by magic. The bundle is distinct from the full recovery ZIP.
+Wayne supplies native `/sbin/sysupgrade` and LuCI manual firmware-upload integration in source, verified by offline fixtures; the installed-device path is not qualified by this beta run. `/lib/upgrade/platform.sh` is a Wayne-specific override that accepts ONLY the project's custom `WAYNEUP1` `wayne-sysupgrade.bin`, then delegates to `/usr/lib/wayne/wayne-sysupgrade` and `wayne-ota`; stock armsr and attended-upgrade images are rejected by magic. The bundle is distinct from the full recovery ZIP.
 
 So the on-device update flow is: copy `wayne-sysupgrade.bin` to the phone, then `sysupgrade --test /path/wayne-sysupgrade.bin` to validate, and `sysupgrade -c /path/wayne-sysupgrade.bin` to install config-preserving (boot + system only, warm reboot, no recovery flash). `/usr/lib/wayne/wayne-sysupgrade <file>` remains the direct equivalent. LuCI → System → Custom Commands / firmware upload reaches the same hooks.
 
@@ -680,7 +727,8 @@ release assets. No 25 hardware qualification or flash is claimed;
 **Flashing either line:** back up boot, SYSTEM/userdata and configuration and
 preserve a recovery route first. Install the chosen line's full
 `wayne-openwrt-rom.zip` through TWRP/OrangeFox (or `adb sideload` while recovery
-is explicitly waiting); the recovery installer wipes system + userdata.
+is explicitly waiting); the current recovery installer formats SYSTEM and
+writes boot, not userdata. Preserve independent backups in all cases.
 25 is an opt-in test, not an automatic OTA upgrade from 24. For an existing
 Wayne install, copy that release's `wayne-sysupgrade.bin` to the phone and run
 `sysupgrade --test /path/to/wayne-sysupgrade.bin` (validate) then
@@ -725,7 +773,7 @@ Confirm the image contains the current `wayne-diagd` buffer fix and kernel SSR n
 
 ### Update bundle is rejected or recovery is needed
 
-Use the recovery ZIP for a full baseline install. The custom bundle is accepted only by the Wayne updater; native `/sbin/sysupgrade` and LuCI firmware upload are unsupported for it. See the [upgrade audit](docs/upgrade-release-audit.md) before relying on its rollback behavior.
+Use the recovery ZIP for a full baseline install. The custom bundle requires Wayne's updater; native `/sbin/sysupgrade` and LuCI manual upload can delegate to it only when the image includes the Wayne-specific platform override. Stock armsr and older Wayne hooks cannot install it. This integration is offline-tested, not an on-device upgrade or rollback qualification. See the [upgrade audit](docs/upgrade-release-audit.md).
 
 ## 8. Evidence and topic records
 

@@ -1,6 +1,11 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 10 December 2026**
+**Project history through 10 December 2026 · beta checkpoint 11 December 2026**
+
+> **Current beta run:** [BETA-PROGRESS.md](BETA-PROGRESS.md). The phone is offline
+> because electricity is down. Earlier working-device entries below are dated
+> observations, not proof that the current beta passes reboot, radios, charging
+> or upgrade checks. README remains the engineering status and roadmap source.
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
