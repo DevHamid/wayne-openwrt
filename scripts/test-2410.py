@@ -435,7 +435,9 @@ class LuCIAppTests(unittest.TestCase):
     def test_view_targets_helpers_and_polls(self):
         view = self.overlay('www/luci-static/resources/view/wayne-modem/status.js').read_text()
         self.assertIn('/usr/lib/wayne/wayne-modem-status.sh', view)
-        self.assertIn('/usr/lib/wayne/wayne-modem-ctl.sh', view)
+        self.assertIn("object: 'wayne.dashboard', method: 'control'", view)
+        self.assertIn('/usr/lib/wayne/wayne-radio-status', view)
+        self.assertIn("object: 'wayne.charge', method: 'status'", view)
         self.assertIn('fs.exec', view)
 
     def test_assembly_ships_luci_app_files(self):

@@ -802,6 +802,7 @@ def install_wayne_dashboard(repo, root):
         'www/luci-static/resources/view/status/include/00_wayne.js',
         'www/luci-static/resources/view/status/include/10_system.js',
         'www/luci-static/resources/view/wayne-modem/dashboard.css',
+        'www/luci-static/resources/view/wayne-modem/netsync-house.svg',
         'etc/uci-defaults/99-wayne-dashboard',
     ]
     for path in paths:

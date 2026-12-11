@@ -167,7 +167,7 @@ function status() {
 function metrics() {
 	let info = text('/proc/cpuinfo') || '', board = call('system', 'board') || {};
 	let machine = text('/sys/devices/soc0/machine') || '';
-	let model = replace(readfile('/sys/firmware/devicetree/base/model') || '', /\x00/g, '');
+	let model = join('', split(readfile('/sys/firmware/devicetree/base/model') || '', chr(0)));
 	let wayne = match(lc(model + ' ' + (board.board_name || '')), /wayne/);
 	let sdm660 = match(info + ' ' + machine + ' ' + model, /SDM[ _-]?660/i);
 	let sensors = [], peak = null;
@@ -203,6 +203,7 @@ function metrics() {
 		let top = number(text(path + '/cpufreq/cpuinfo_max_freq'));
 		let freq = number(text(path + '/cpufreq/scaling_cur_freq'));
 		let limit = number(text(path + '/cpufreq/scaling_max_freq'));
+		let cluster = text(path + '/topology/cluster_id');
 		let key = (cluster || '') + ':' + (top || '');
 		if (!groups[key]) groups[key] = { role: 'CPU', cores: 0, max_mhz: top == null ? null : top / 1000.0 };
 		groups[key].cores++;
@@ -377,6 +378,7 @@ function control(p) {
 	// own explicit confirmation, stronger than the generic dashboard token.
 	if (p.action == 'sim') {
 		if (p.confirmation != SIM_CONFIRM) die('Explicit SIM-switch confirmation required');
+		if (cursor().get('wayne-radio', 'main', 'allow_changes') != '1') die('Radio writes are disarmed');
 		return switch_sim();
 	}
 	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight', 'flashlight_front'], p.action) >= 0 && type(p.enabled) != 'bool') die('enabled must be boolean');

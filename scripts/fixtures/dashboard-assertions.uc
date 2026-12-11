@@ -23,6 +23,12 @@ files['/var/run/wayne-radio/status.json'] = '{"sample_uptime":1500,"rf":{"band":
 let stale = radio(null);
 check(stale.cache_stale && stale.band == null && stale.signal.rsrp == null, 'cache from another boot cannot become live LTE');
 reject(request('sim', true), 'unsupported SIM refuses all modem writes');
+reject({action:'sim', enabled:false, confirmation:'confirm-sim-switch'}, 'disarmed SIM refuses writes even with the dedicated confirmation');
+allow_radio_writes = true;
+let armed_sim_checked = false;
+try { control({action:'sim', enabled:false, confirmation:'confirm-sim-switch'}); } catch (e) { armed_sim_checked = index('' + e, 'second USIM must be present') >= 0; }
+check(armed_sim_checked && length(filter(commands, c => index(c, 'qmicli') >= 0 && index(c, 'uim-get-card-status') >= 0)) > 0, 'armed SIM continues to fresh hardware qualification after passing the write gate');
+allow_radio_writes = false;
 reject(request('reboot;touch /etc/pwned', true), 'arbitrary action rejected before execution');
 reject({action:'data', enabled:true, confirmation:'wrong'}, 'missing confirmation rejected before execution');
 reject(request('data', 'true'), 'string boolean is refused');
@@ -73,7 +79,7 @@ files['/sys/class/thermal/thermal_zone1/type'] = 'battery';
 files['/sys/class/thermal/thermal_zone1/temp'] = '99000';
 let met = metrics();
 check(met.identity.model == 'MI 6X / wayne' && met.identity.soc == 'Qualcomm Snapdragon 660', 'identity normalized only from detected hardware');
-check(met.cpu.count == 2 && met.cpu.clusters.some(c => c.role == 'Efficiency' && c.max_mhz == 1843.2) && met.cpu.clusters.some(c => c.role == 'Performance' && c.max_mhz == 2208) && met.cpu.max_mhz == 2208, 'actual discovered topology and sysfs maxima, never fabricated eight cores or clock');
+check(met.cpu.count == 2 && length(filter(met.cpu.clusters, c => c.role == 'Efficiency' && c.max_mhz == 1843.2)) > 0 && length(filter(met.cpu.clusters, c => c.role == 'Performance' && c.max_mhz == 2208)) > 0 && met.cpu.max_mhz == 2208, 'actual discovered topology and sysfs maxima, never fabricated eight cores or clock');
 check(met.cpu.ticks.total == 353 && met.cpu.ticks.idle == 304, 'CPU ticks exclude guest fields and include iowait in idle');
 check(met.cpu.temperature_c == 43.5 && length(met.cpu.sensors) == 1, 'CPU thermal peak excludes unrelated battery sensors');
 check(met.memory.used_bytes == 256000 && met.storage.used_bytes == 2048000, 'memory availability and real root df units converted');
