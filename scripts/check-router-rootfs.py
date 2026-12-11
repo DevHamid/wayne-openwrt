@@ -45,6 +45,88 @@ def config_sections(path):
     return sections
 
 
+def check_modem_services(root):
+    """Gate the installed dbus override and the complete LuCI menu/view/ACL chain."""
+    repo = Path(__file__).resolve().parents[1]
+    init = root / 'etc/init.d/dbus'
+    assert init.read_bytes() == (repo / 'overlay-openwrt/etc/init.d/dbus').read_bytes(), \
+        'Wayne dbus no-jail override not shipped'
+    assert os.access(init, os.X_OK), 'dbus init is not executable'
+    subprocess.run(['sh', '-n', str(init)], check=True)
+    assert os.readlink(root / 'etc/rc.d/S60dbus') == '../init.d/dbus'
+    assert (root / 'usr/bin/dbus-daemon').is_file(), 'dbus daemon missing'
+    menus = {}
+    for path in (root / 'usr/share/luci/menu.d').glob('*.json'):
+        menus.update(json.loads(path.read_text()))
+    assert 'admin/network' in menus, 'luci-mod-network parent missing'
+    entry = menus['admin/network/wayne-modem']
+    assert entry['action'] == {'type': 'view', 'path': 'wayne-modem/status'}
+    assert entry['depends']['acl'] == ['luci-app-wayne-modem']
+    assert (root / 'www/luci-static/resources/view/wayne-modem/status.js').is_file()
+    acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-modem.json').read_text())
+    grants = acl['luci-app-wayne-modem']
+    assert 'exec' in grants['read']['file']['/usr/lib/wayne/wayne-modem-status.sh']
+    assert 'exec' in grants['write']['file']['/usr/lib/wayne/wayne-modem-ctl.sh']
+
+
+def native_dbus_check(root, qemu):
+    """Run the installed init's registered daemon in a disposable PRoot runtime.
+
+    This exercises the shipped daemon/config/socket, not target procd or ujail.
+    The init's ownership calls are omitted: assembly already creates the dbus
+    account, and a rootless PRoot cannot change real host ownership.
+    """
+    import signal
+    import socket
+    import time
+    proot = shutil.which('proot')
+    if not proot:
+        raise RuntimeError('dbus runtime gate requires proot')
+    with tempfile.TemporaryDirectory(prefix='wayne-dbus-') as temporary:
+        temp = Path(temporary)
+        for name in ('tmp', 'run', 'lib'):
+            (temp / name).mkdir()
+        command = [proot, '-0', '-r', str(root.resolve()), '-w', '/',
+                   '-b', f'{temp / "tmp"}:/tmp', '-b', f'{temp / "run"}:/run',
+                   '-b', f'{temp / "run"}:/var/run',
+                   '-b', f'{temp / "lib"}:/var/lib/dbus', '-b', '/dev/null:/dev/null']
+        if qemu is not None:
+            command += ['-q', str(qemu.resolve())]
+        harness = '''
+chown() { :; }
+procd_open_instance() { :; }
+procd_set_param() { if [ "$1" = command ]; then shift; command="$*"; fi; }
+procd_append_param() { if [ "$1" = command ]; then shift; command="$command $*"; fi; }
+procd_close_instance() { exec $command; }
+. /etc/init.d/dbus
+start_service
+'''
+        with (temp / 'log').open('w+') as log:
+            process = subprocess.Popen(command + ['/bin/sh', '-c', harness],
+                                       stdout=log, stderr=log, start_new_session=True,
+                                       env=dict(os.environ, PATH='/usr/sbin:/usr/bin:/sbin:/bin'))
+            try:
+                address = temp / 'run/dbus/system_bus_socket'
+                deadline = time.monotonic() + 15
+                while not address.exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                log.seek(0)
+                assert address.exists() and process.poll() is None, \
+                    'shipped dbus failed to open system bus socket: ' + log.read()
+                with socket.socket(socket.AF_UNIX) as bus:
+                    bus.settimeout(2)
+                    bus.connect(str(address))
+                return 'PASS: shipped init command + daemon/config create system_bus_socket (PRoot)'
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
+
+
 def check_power_storage(root):
     required = ('etc/config/wayne-charge', 'etc/init.d/wayne-charge',
                 'etc/init.d/wayne-sdcard', 'usr/lib/wayne/charge.uc',
@@ -90,6 +172,7 @@ def check_upgrade_validation(root):
 
 
 def check(root):
+    check_modem_services(root)
     check_power_storage(root)
     check_upgrade_validation(root)
     assembly = load_assembly()
@@ -353,6 +436,7 @@ def main():
     result = check(args.rootfs)
     if args.qemu:
         result.update(native_check(args.rootfs, args.qemu))
+        result['dbus_system_bus'] = native_dbus_check(args.rootfs, args.qemu)
     print(json.dumps(result, indent=2))
 
 

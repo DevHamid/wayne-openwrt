@@ -429,8 +429,12 @@ class LuCIAppTests(unittest.TestCase):
         import json
         menu = json.loads(self.overlay(
             'usr/share/luci/menu.d/luci-app-wayne-modem.json').read_text())
-        self.assertIn('admin/modem/wayne-modem', menu)
-        self.assertEqual(menu['admin/modem/wayne-modem']['action']['path'], 'wayne-modem/status')
+        # luci-mod-network supplies this parent on both 24 and 25; admin/modem
+        # has no definition, so LuCI silently hides a child placed there.
+        self.assertIn('admin/network/wayne-modem', menu)
+        entry = menu['admin/network/wayne-modem']
+        self.assertEqual(entry['action'], {'type': 'view', 'path': 'wayne-modem/status'})
+        self.assertEqual(entry['depends']['acl'], ['luci-app-wayne-modem'])
         acl = json.loads(self.overlay(
             'usr/share/rpcd/acl.d/luci-app-wayne-modem.json').read_text())
         grants = acl['luci-app-wayne-modem']

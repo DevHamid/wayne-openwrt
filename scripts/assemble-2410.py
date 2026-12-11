@@ -771,6 +771,11 @@ def copy(repo, root, source, target, executable=True):
     path.chmod(0o755 if executable else 0o644)
 
 
+def install_wayne_dbus(repo, root):
+    """Replace the package init after installation on both opkg and APK lanes."""
+    copy(repo, root, 'overlay-openwrt/etc/init.d/dbus', 'etc/init.d/dbus')
+
+
 def install_wayne_power_storage(repo, root):
     """Ship opt-in charge inhibition and non-destructive Android media exposure."""
     paths = (
@@ -1071,6 +1076,7 @@ def main():
     packages += install_legacy_firewall(root)
     install_wayne_router(root, repo)
     packages += install_modem(root)
+    install_wayne_dbus(repo, root)
     # ModemManager's package init script is installed, but it must not be
     # boot-enabled independently of DPM. Remove inherited/package-generated
     # enable links; wayne-dpm-open starts it after the confirmed endpoint open.

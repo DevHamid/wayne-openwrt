@@ -1,5 +1,5 @@
 {
-	"admin/modem/wayne-modem": {
+	"admin/network/wayne-modem": {
 		"title": "Wayne Modem",
 		"order": 5,
 		"action": {
