@@ -5,15 +5,16 @@ import { cursor } from 'uci';
 const Q = '/sys/class/qcom-battery/';
 const B = '/sys/class/power_supply/battery/';
 const STATE = '/var/run/wayne-charge-owner.json';
-const c = cursor();
+let c = cursor();
 function text(path) { let s = readfile(path); return s == null ? null : trim(s); };
 function number(s) { return s != null && match('' + s, /^[0-9]+$/) ? +s : null; };
 function decode(s) { try { return json(s); } catch (e) { return null; } };
 function owner() { return decode(readfile(STATE)); };
-function settings() {
-	return { enabled: c.get('wayne-charge', 'main', 'enabled') == '1',
-		limit: number(c.get('wayne-charge', 'main', 'limit')),
-		hysteresis: number(c.get('wayne-charge', 'main', 'hysteresis')) };
+function settings(db) {
+	db = db || c;
+	return { enabled: db.get('wayne-charge', 'main', 'enabled') == '1',
+		limit: number(db.get('wayne-charge', 'main', 'limit')),
+		hysteresis: number(db.get('wayne-charge', 'main', 'hysteresis')) };
 };
 function valid(p) {
 	return p.limit != null && p.limit >= 50 && p.limit <= 100 &&
@@ -96,6 +97,11 @@ function control(p) {
 	c.set('wayne-charge', 'main', 'limit', '' + p.limit);
 	c.set('wayne-charge', 'main', 'hysteresis', '' + p.hysteresis);
 	if (!c.commit('wayne-charge')) die('Cannot persist charge settings');
+	let verify = cursor();
+	let saved = settings(verify);
+	if (saved.enabled != p.enabled || saved.limit != p.limit || saved.hysteresis != p.hysteresis)
+		die('Charge settings readback mismatch; cannot confirm saved policy');
+	c = verify;
 	return tick();
 };
 let output;
