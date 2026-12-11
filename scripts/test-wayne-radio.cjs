@@ -390,13 +390,14 @@ test('rendered control tree attaches band/mode selects and buttons without strin
   }
   tests++; console.log('PASS denied, malformed and failed access checks never send a SIM action');
 
-  for (const gate of ['stale', 'missing-age', 'absent', 'unsupported', 'read-only', 'busy']) {
+  for (const gate of ['stale', 'missing-age', 'absent', 'unsupported', 'read-only', 'busy', 'disarmed']) {
     const {page, calls} = radioHarness(true, {writable:gate !== 'read-only'});
     const data = await page.load();
     if (gate === 'stale') data.cache_stale = true;
     if (gate === 'missing-age') delete data.age_seconds;
     if (gate === 'absent') data.present = false;
     if (gate === 'unsupported') data.capabilities.sim_switch = false;
+    if (gate === 'disarmed') data.write_enabled = false;
     page.render(data);
     if (gate === 'busy') { page.busy = true; page.updateButtons(); }
     assert.equal(page.simButton.disabled, true, gate + ' must still disable SIM switching');

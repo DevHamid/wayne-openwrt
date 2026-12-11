@@ -1,0 +1,154 @@
+<svg viewBox="0 0 560 500" xmlns="http://www.w3.org/2000/svg" width="560" height="500" role="img" aria-label="Illustrative pocket modem home gateway">
+                                    <defs>
+                                        <linearGradient id="grassGrad" x1="0" y1="0" x2="1" y2="1">
+                                            <stop offset="0%" stop-color="#86EFAC" />
+                                            <stop offset="50%" stop-color="#4ADE80" />
+                                            <stop offset="100%" stop-color="#15803D" />
+                                        </linearGradient>
+                                        <linearGradient id="warmGlass" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stop-color="#FEF3C7" />
+                                            <stop offset="55%" stop-color="#FDBA74" />
+                                            <stop offset="100%" stop-color="#F97316" />
+                                        </linearGradient>
+                                        <linearGradient id="wallLeft" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stop-color="#FFFFFF" />
+                                            <stop offset="100%" stop-color="#E2E8F0" />
+                                        </linearGradient>
+                                        <linearGradient id="wallRight" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stop-color="#F1F5F9" />
+                                            <stop offset="100%" stop-color="#CBD5E1" />
+                                        </linearGradient>
+                                        <linearGradient id="mimoPanel" x1="0" y1="0" x2="1" y2="1">
+                                            <stop offset="0%" stop-color="#1E3A8A" />
+                                            <stop offset="50%" stop-color="#2563EB" />
+                                            <stop offset="100%" stop-color="#0F172A" />
+                                        </linearGradient>
+                                    </defs>
+
+
+                                    <circle cx="285" cy="245" r="175" fill="#FF8A4C" opacity="0.11" />
+
+
+                                    <ellipse cx="285" cy="424" rx="205" ry="52" fill="rgba(15, 23, 42, 0.11)" />
+
+
+                                    <polygon points="280,260 485,355 280,445 75,355" fill="url(#grassGrad)" />
+
+                                    <polygon points="155,342 235,378 195,398 115,360" fill="#F1F5F9" opacity="0.9" />
+                                    <polygon points="75,355 280,445 280,462 75,372" fill="#E2E8F0" />
+                                    <polygon points="280,445 485,355 485,372 280,462" fill="#CBD5E1" />
+
+
+                                    <g transform="translate(62, 40)">
+                                        <line x1="25" y1="125" x2="35" y2="25" stroke="#64748B" stroke-width="2.5" />
+                                        <line x1="45" y1="125" x2="35" y2="25" stroke="#64748B" stroke-width="2.5" />
+                                        <line x1="28" y1="95" x2="42" y2="95" stroke="#94A3B8" stroke-width="1.5" />
+                                        <line x1="30" y1="68" x2="40" y2="68" stroke="#94A3B8" stroke-width="1.5" />
+                                        <line x1="32" y1="45" x2="38" y2="45" stroke="#94A3B8" stroke-width="1.5" />
+                                        <rect x="22" y="18" width="8" height="22" rx="2" fill="#F8FAFC" stroke="#475569" stroke-width="1.2" />
+                                        <rect x="40" y="18" width="8" height="22" rx="2" fill="#F8FAFC" stroke="#475569" stroke-width="1.2" />
+                                        <circle cx="35" cy="14" r="3.5" fill="#FF5A1F" />
+
+                                        <circle cx="35" cy="24" r="22" fill="none" stroke="#FF5A1F" stroke-width="1.6" />
+                                        <circle cx="35" cy="24" r="22" fill="none" stroke="#10B981" stroke-width="1.4" />
+                                    </g>
+
+
+                                    <g>
+                                        <rect x="132" y="245" width="7" height="35" fill="#78350F" />
+                                        <circle cx="135" cy="222" r="28" fill="#D97706" />
+                                        <circle cx="120" cy="235" r="22" fill="#F59E0B" />
+                                        <circle cx="150" cy="234" r="21" fill="#B45309" />
+                                    </g>
+                                    <g>
+                                        <rect x="215" y="170" width="9" height="45" fill="#451A03" />
+                                        <circle cx="218" cy="138" r="36" fill="#15803D" />
+                                        <circle cx="195" cy="158" r="28" fill="#16A34A" />
+                                        <circle cx="242" cy="154" r="30" fill="#166534" />
+                                    </g>
+                                    <g>
+                                        <rect x="368" y="182" width="9" height="45" fill="#451A03" />
+                                        <circle cx="372" cy="146" r="34" fill="#15803D" />
+                                        <circle cx="395" cy="166" r="26" fill="#22C55E" />
+                                        <circle cx="350" cy="168" r="25" fill="#166534" />
+                                    </g>
+
+
+                                    <g>
+
+                                        <polygon points="180,295 280,340 280,405 180,360" fill="#D97706" />
+                                        <polygon points="280,340 385,292 385,358 280,405" fill="#B45309" />
+
+                                        <polygon points="195,312 265,344 265,392 195,360" fill="url(#warmGlass)" />
+                                        <line x1="230" y1="328" x2="230" y2="376" stroke="#78350F" stroke-width="2" />
+
+
+                                        <polygon points="168,200 280,250 280,340 168,290" fill="url(#wallLeft)" />
+                                        <polygon points="280,250 398,198 398,288 280,340" fill="url(#wallRight)" />
+                                        <polygon points="280,152 398,198 280,250 168,200" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5" />
+
+
+                                        <polygon points="182,216 268,255 268,325 182,286" fill="url(#warmGlass)" />
+                                        <line x1="210" y1="229" x2="210" y2="299" stroke="#92400E" stroke-width="1.8" />
+                                        <line x1="239" y1="242" x2="239" y2="312" stroke="#92400E" stroke-width="1.8" />
+
+                                        <polygon points="215,288 242,300 242,311 215,299" fill="#EA580C" opacity="0.9" />
+                                        <circle cx="196" cy="252" r="5" fill="#FEF9C3" opacity="0.95" />
+
+
+                                        <polygon points="295,256 382,217 382,248 295,287" fill="#FEF3C7" />
+
+
+                                        <g>
+                                            <polygon points="278,162 365,198 292,232 205,195" fill="url(#mimoPanel)" stroke="#60A5FA" stroke-width="1.5" />
+                                            <line x1="242" y1="178" x2="328" y2="215" stroke="#3B82F6" stroke-width="1" opacity="0.7" />
+                                            <line x1="260" y1="170" x2="346" y2="207" stroke="#3B82F6" stroke-width="1" opacity="0.7" />
+                                            <line x1="235" y1="208" x2="320" y2="172" stroke="#3B82F6" stroke-width="1" opacity="0.7" />
+                                            <line x1="264" y1="220" x2="348" y2="184" stroke="#3B82F6" stroke-width="1" opacity="0.7" />
+
+                                            <line x1="222" y1="188" x2="222" y2="154" stroke="#334155" stroke-width="2.5" stroke-linecap="round" />
+                                            <circle cx="222" cy="152" r="3.2" fill="#10B981" />
+                                            <line x1="348" y1="188" x2="348" y2="154" stroke="#334155" stroke-width="2.5" stroke-linecap="round" />
+                                            <circle cx="348" cy="152" r="3.2" fill="#FF5A1F" />
+                                        </g>
+                                    </g>
+
+
+                                    <line x1="106" y1="66" x2="275" y2="188" stroke="#FF5A1F" stroke-width="2.8" stroke-linecap="round" />
+                                    <line x1="106" y1="73" x2="270" y2="195" stroke="#10B981" stroke-width="2" stroke-linecap="round" />
+
+                                    <circle r="3.8" fill="#FF5A1F">
+                                        </circle>
+
+
+                                    <g>
+                                        <circle cx="145" cy="335" r="24" fill="#16A34A" />
+                                        <circle cx="168" cy="348" r="19" fill="#22C55E" />
+                                        <circle cx="122" cy="346" r="18" fill="#15803D" />
+                                    </g>
+                                    <g>
+                                        <rect x="415" y="295" width="8" height="42" fill="#451A03" />
+                                        <circle cx="418" cy="265" r="32" fill="#15803D" />
+                                        <circle cx="440" cy="282" r="24" fill="#16A34A" />
+                                        <circle cx="395" cy="285" r="22" fill="#22C55E" />
+                                    </g>
+                                    <g>
+                                        <circle cx="335" cy="378" r="20" fill="#16A34A" />
+                                        <circle cx="358" cy="370" r="17" fill="#EAB308" />
+                                        <circle cx="312" cy="386" r="16" fill="#15803D" />
+                                    </g>
+
+
+                                    <g>
+                                        <circle cx="105" cy="64" r="13" fill="#FF5A1F" />
+                                        <circle cx="105" cy="64" r="6" fill="#FF5A1F" stroke="#FFFFFF" stroke-width="2" />
+                                    </g>
+                                    <g>
+                                        <circle cx="285" cy="192" r="14" fill="#10B981" />
+                                        <circle cx="285" cy="192" r="6.5" fill="#10B981" stroke="#FFFFFF" stroke-width="2" />
+                                    </g>
+                                    <g>
+                                        <circle cx="228" cy="272" r="13" fill="#FF5A1F" />
+                                        <circle cx="228" cy="272" r="6" fill="#FF5A1F" stroke="#FFFFFF" stroke-width="2" />
+                                    </g>
+                                </svg>

@@ -127,7 +127,7 @@ return view.extend({
 			this.armButton.disabled = !permitted;
 			this.armButton.textContent = d.write_enabled ? _('Disarm radio writes') : _('Arm radio writes');
 		}
-		if (this.simButton) this.simButton.disabled = !permitted || !caps.sim_switch || d.dashboard_write_allowed !== true;
+		if (this.simButton) this.simButton.disabled = !permitted || !d.write_enabled || !caps.sim_switch || d.dashboard_write_allowed !== true;
 		if (this.bandButton) this.bandButton.disabled = !safe || !caps.bands;
 		if (this.modeButton) this.modeButton.disabled = !safe || !caps.modes;
 		if (this.persistButton) {
@@ -177,7 +177,7 @@ return view.extend({
 			return self.runAction('clear', '');
 		}}, _('Clear saved policy'));
 		return E('div', {}, [
-			E('p', { 'class': 'alert-message warning' }, _('Band and mode changes are disarmed by default. Disconnect the data bearer explicitly before applying. SIM switching has its own confirmation and reconnects mobile data.')),
+			E('p', { 'class': 'alert-message warning' }, _('Band, mode and SIM changes require armed radio writes. Disconnect the data bearer before applying band or mode policy. SIM switching has its own confirmation and reconnects mobile data.')),
 			this.armButton,
 			section(_('Persistence across reboot'), [
 				E('p', {}, this.savedPolicyText(d)),

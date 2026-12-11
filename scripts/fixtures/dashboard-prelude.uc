@@ -17,7 +17,7 @@ let files = {
 	'/sys/class/leds/flashlight/brightness': '0\n',
 	'/var/run/wayne-radio/status.json': '{"sample_uptime":990,"signal":{"lte":{"rsrp":"--"}},"serving":{"rsrp":-105,"rsrq":-11},"rf":{"band":"eutran-1"},"sim":{"primary_gw_slot":1}}'
 };
-let commands = [], calls = [], state = 'connected', wifi_up = true, fail_data = false, absent = false;
+let commands = [], calls = [], state = 'connected', wifi_up = true, fail_data = false, absent = false, allow_radio_writes = false;
 function readfile(path) { return files[path]; };
 function writefile(path, data) { files[path] = data; return length(data); };
 function unlink(path) { delete files[path]; return true; };
@@ -29,7 +29,7 @@ function glob(path) {
 	if (path == '/sys/class/thermal/thermal_zone*') return ['/sys/class/thermal/thermal_zone0', '/sys/class/thermal/thermal_zone1'];
 	return [];
 };
-function cursor() { return {}; };
+function cursor() { return { get: function() { return allow_radio_writes ? '1' : '0'; } }; };
 function connect(path, timeout) {
 	return { error: function() { return null; }, call: function(object, method, args) {
 		push(calls, [object, method, args]);
