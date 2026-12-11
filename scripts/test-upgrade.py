@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Offline upgrade contracts; all device entrypoints are fixture-isolated."""
 import hashlib
+import importlib.util
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -246,7 +248,26 @@ class PlatformHookTests(unittest.TestCase):
                         str(self.boot), str(self.rootfs), str(self.image)],
                        check=True, capture_output=True)
 
-    def run_hook(self, function, *args):
+    def byte_reader_tools(self, od=False, hexdump=True):
+        """Isolated PATH: do not accidentally use the host's missing applet."""
+        tools = Path(tempfile.mkdtemp(dir=self.root))
+        for name in ('dd', 'wc') + (('od',) if od else ()):
+            target = shutil.which(name)
+            self.assertIsNotNone(target, f'host test prerequisite missing: {name}')
+            assert target is not None
+            (tools / name).symlink_to(target)
+        if hexdump:
+            decoder = tools / 'hexdump'
+            # Hosts need not ship hexdump. Model only its decimal-byte CLI;
+            # device/rootfs checks use the actual BusyBox applet.
+            decoder.write_text('#!' + sys.executable + '\n'
+                               'import sys\n'
+                               'assert sys.argv[1:] == ["-v", "-e", \'1/1 "%d\\\\n"\']\n'
+                               'for byte in sys.stdin.buffer.read(): print(byte)\n')
+            decoder.chmod(0o755)
+        return tools
+
+    def run_hook(self, function, *args, tools=None):
         """Source the real platform.sh and call one hook; report rc + output."""
         source = (BASE / 'overlay-openwrt/lib/upgrade/platform.sh').read_text()
         # Re-point the wrapper at a sentinel so platform_do_upgrade can be
@@ -260,10 +281,56 @@ class PlatformHookTests(unittest.TestCase):
         script = self.root / 'hook.sh'
         script.write_text(source + '\n' + function + ' "$@"\n')
         env = dict(os.environ, WRAPPER_CALLS=str(calls))
-        result = subprocess.run(['sh', str(script), *args], env=env,
+        if tools is not None:
+            env['PATH'] = str(tools)
+        result = subprocess.run(['/bin/sh', str(script), *args], env=env,
                                 capture_output=True, text=True, timeout=10)
         seen = calls.read_text() if calls.exists() else ''
         return result, seen
+
+    def test_image_check_without_od_uses_hexdump(self):
+        tools = self.byte_reader_tools()
+        result, seen = self.run_hook('platform_check_image', str(self.image), tools=tools)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(seen, '')
+        # The same reader is sourced by /usr/libexec/validate_firmware_image.
+        for offset, value, message in ((8, 2, 'version'), (20, 1, 'reserved'),
+                                       (12, 4096, 'length mismatch')):
+            with self.subTest(offset=offset):
+                bad = bytearray(self.image.read_bytes())
+                struct.pack_into('<I', bad, offset, value)
+                path = self.root / f'bad-hexdump-{offset}.bin'
+                path.write_bytes(bad)
+                result, seen = self.run_hook('platform_check_image', str(path), tools=tools)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(seen, '')
+
+    def test_u32_hexdump_composes_all_four_little_endian_bytes(self):
+        tools = self.byte_reader_tools()
+        data = self.root / 'u32'
+        for value in (0, 1, 0x12345678, 0xFFFFFFFF):
+            with self.subTest(value=value):
+                data.write_bytes(b'prefix' + struct.pack('<I', value))
+                result, _ = self.run_hook('wayup_read_u32', str(data), '6', tools=tools)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), str(value))
+        data.write_bytes(b'prefix' + b'\x01\x00\x00')
+        result, _ = self.run_hook('wayup_read_u32', str(data), '6', tools=tools)
+        self.assertNotEqual(result.returncode, 0, 'incomplete u32 accepted')
+
+    def test_u32_prefers_od_when_both_decoders_are_present(self):
+        tools = self.byte_reader_tools(od=True)
+        (tools / 'hexdump').write_text('#!/bin/sh\nexit 99\n')
+        result, _ = self.run_hook('wayup_read_u32', str(self.image), '8', tools=tools)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), '1')
+
+    def test_u32_fails_when_no_byte_decoder_is_present(self):
+        result, _ = self.run_hook('wayup_read_u32', str(self.image), '8',
+                                  tools=self.byte_reader_tools(hexdump=False))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, '')
 
     def test_valid_wayneup1_container_passes_image_check(self):
         result, _ = self.run_hook('platform_check_image', str(self.image))
@@ -332,6 +399,29 @@ class PlatformHookTests(unittest.TestCase):
     def test_copy_config_is_a_safe_noop(self):
         result, _ = self.run_hook('platform_copy_config')
         self.assertEqual(result.returncode, 0)
+
+
+class UpgradeRootfsGateTests(unittest.TestCase):
+    def test_validator_uses_shared_hooks_and_a_shipped_byte_decoder(self):
+        spec = importlib.util.spec_from_file_location('router_gate', BASE / 'scripts/check-router-rootfs.py')
+        assert spec is not None and spec.loader is not None
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            validator = root / 'usr/libexec/validate_firmware_image'
+            validator.parent.mkdir(parents=True)
+            validator.write_text('#!/bin/sh\ninclude /lib/upgrade\nplatform_check_image "$1"\n')
+            with self.assertRaisesRegex(AssertionError, 'od or hexdump'):
+                gate.check_upgrade_validation(root)
+            tool = root / 'usr/bin/hexdump'
+            tool.parent.mkdir(parents=True)
+            tool.write_text('fixture decoder')
+            tool.chmod(0o755)
+            gate.check_upgrade_validation(root)
+            validator.write_text(validator.read_text() + 'dd if="$1" | od -An -tu1\n')
+            with self.assertRaisesRegex(AssertionError, 'unconditional od'):
+                gate.check_upgrade_validation(root)
 
 
 class WorkflowTests(unittest.TestCase):
