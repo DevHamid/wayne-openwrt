@@ -287,6 +287,8 @@ jobs:
           test -x build/openwrt/usr/lib/wayne/wayne-wlfw
           if [ "$USERLAND_RELEASE" = '24.10.4' ]; then python3 scripts/check-luci-apps.py build/openwrt; fi
           R=build/openwrt
+          WAYNE_SYSUPGRADE_SOURCE="$R/sbin/sysupgrade" python3 scripts/test-wayne-sysupgrade.py -v
+          python3 scripts/test-upgrade-native.py "$R" "$(command -v qemu-aarch64-static)"
           python3 scripts/check-router-rootfs.py "$R" --qemu "$(command -v qemu-aarch64-static)"
           python3 scripts/test-power-storage.py --emit-ucode | \
             qemu-aarch64-static -L "$R" "$R/usr/bin/ucode" -
@@ -364,6 +366,12 @@ jobs:
             --exclude=./mnt --exclude=./init --exclude=./rom --exclude=./usb-gadget.sh \
             -C build/openwrt .
           T=build/rom/system/rootfs.tar.gz
+          # Verify the actual archive, not only its source overlay/staging tree.
+          G=build/packed-upgrade-gate
+          mkdir -p "$G"
+          tar -xzf "$T" -C "$G" ./sbin/sysupgrade ./lib/upgrade/platform.sh \
+            ./usr/lib/wayne/wayne-sysupgrade ./usr/sbin/wayne-ota
+          python3 scripts/wayne-upgrade.py "$G"
           tar -tzf "$T" > build/rom-rootfs.list
           for entry in ./sbin/init ./usr/lib/wayne/usb-gadget.sh ./root/screen.sh ./usr/sbin/wayne-ota \
                        ./usr/lib/wayne/wayne-wlfw ./etc/init.d/wayne-wlfw ./etc/rc.d/S98wayne-wlfw \

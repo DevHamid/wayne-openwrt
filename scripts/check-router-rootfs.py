@@ -16,6 +16,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 
 
@@ -175,6 +176,8 @@ def check(root):
     check_modem_services(root)
     check_power_storage(root)
     check_upgrade_validation(root)
+    subprocess.run([sys.executable, str(Path(__file__).with_name('wayne-upgrade.py')),
+                    str(root)], check=True)
     assembly = load_assembly()
     configs = {name: config_sections(root / 'etc/config' / name)
                for name in ('network', 'dhcp', 'wireless', 'firewall')}

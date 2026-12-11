@@ -120,6 +120,36 @@ class OtaTests(unittest.TestCase):
             self.assertEqual((root / 'boot.prev').stat().st_size, len(original), 'old boot backup truncated to NEW image length')
             self.assertEqual((root / 'boot.prev').read_bytes(), original)
 
+    def test_config_archive_is_staged_privately_before_boot_write(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'etc').mkdir()
+            (root / 'etc/custom').write_text('keep-me')
+            archive = root / 'backup.tgz'
+            with tarfile.open(archive, 'w:gz') as tf:
+                tf.add(root / 'etc', arcname='etc')
+            stage = root / 'stage'
+            stage.mkdir()
+            source = (BASE / 'overlay-openwrt/usr/sbin/wayne-ota').read_text()
+            block = source[source.index('# Stage the native sysupgrade'):source.index('log "writing new boot image"')]
+            env = dict(os.environ, OTA_DIR=str(stage), WAYNE_SAVE_CONFIG='1', WAYNE_CONFIG_ARCHIVE=str(archive))
+            def run():
+                return subprocess.run(['sh', '-ec', 'die() { echo "$*" >&2; exit 1; };\n' + block],
+                                      env=env, capture_output=True, text=True)
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((stage / 'config.tgz').read_bytes(), archive.read_bytes())
+            self.assertEqual((stage / 'config.tgz').stat().st_mode & 0o777, 0o600)
+            archive.write_bytes(b'corrupt')
+            result = run()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('config archive unreadable', result.stderr)
+            env['WAYNE_SAVE_CONFIG'] = '0'
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((stage / 'config.tgz').exists())
+
     def test_missing_loader_is_rejected_before_boot_write(self):
         import tarfile
         with tempfile.TemporaryDirectory() as temp:
@@ -176,7 +206,8 @@ class BootstrapOtaTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(dir=str(BASE))
         self.addCleanup(self.temp.cleanup)
 
-    def run_block(self, root, flag, valid=False):
+    def run_block(self, root, flag, valid=False, config_archive=False,
+                  corrupt_config=False, save_config=True):
         import tarfile
         source = (BASE / 'overlay-system/init').read_text()
         block = source[source.index('# --- 3b.'):source.index('[ -x "$MNT/sbin/init" ]')]
@@ -195,6 +226,22 @@ class BootstrapOtaTests(unittest.TestCase):
             with tarfile.open(archive, 'w:gz') as tf:
                 tf.add(payload, arcname='.')
             flag = 'version=test\nrootfs_sha256=' + hashlib.sha256(archive.read_bytes()).hexdigest() + '\n'
+        if config_archive:
+            config = root / 'config'
+            (config / 'etc/dropbear').mkdir(parents=True)
+            (config / 'etc/dropbear/host-key').write_text('user-host-key')
+            (config / 'etc/custom').write_text('user-custom')
+            (config / 'etc/custom').chmod(0o600)
+            archive = mnt / 'wayne-ota/config.tgz'
+            with tarfile.open(archive, 'w:gz') as tf:
+                tf.add(config / 'etc', arcname='etc')
+            flag += 'config_sha256=' + hashlib.sha256(archive.read_bytes()).hexdigest() + '\n'
+            if corrupt_config:
+                archive.write_bytes(b'corrupt')
+        if not save_config:
+            (mnt / 'etc/config').mkdir(parents=True)
+            (mnt / 'etc/config/old').write_text('old')
+            flag += 'preserve_config=0\n'
         (mnt / 'wayne-ota/install.flag').write_text(flag)
         tools = root / 'tools'
         tools.mkdir()
@@ -210,6 +257,28 @@ class BootstrapOtaTests(unittest.TestCase):
                               env=dict(os.environ, MNT=str(mnt), STATIC_CALLS=str(root / 'sync-calls'),
                                        PATH=str(tools) + ':' + os.environ['PATH']),
                               capture_output=True, text=True, timeout=5)
+
+    def test_staged_archive_restores_non_uci_config(self):
+        root = Path(self.temp.name)
+        result = self.run_block(root, '', valid=True, config_archive=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((root / 'system/etc/dropbear/host-key').read_text(), 'user-host-key')
+        self.assertEqual((root / 'system/etc/custom').read_text(), 'user-custom')
+        self.assertEqual((root / 'system/etc/custom').stat().st_mode & 0o777, 0o600)
+        self.assertFalse((root / 'ram/sysupgrade-config.tgz').exists())
+
+    def test_corrupt_staged_config_aborts_before_tree_replacement(self):
+        root = Path(self.temp.name)
+        result = self.run_block(root, '', valid=True, config_archive=True, corrupt_config=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('config checksum', result.stderr)
+        self.assertTrue((root / 'system/wayne-ota/install.flag').exists())
+
+    def test_no_config_request_does_not_restore_old_uci(self):
+        root = Path(self.temp.name)
+        result = self.run_block(root, '', valid=True, save_config=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((root / 'system/etc/config/old').exists())
 
     def test_install_syncs_with_the_bundled_static_busybox(self):
         root = Path(self.temp.name)
@@ -251,7 +320,7 @@ class PlatformHookTests(unittest.TestCase):
     def byte_reader_tools(self, od=False, hexdump=True):
         """Isolated PATH: do not accidentally use the host's missing applet."""
         tools = Path(tempfile.mkdtemp(dir=self.root))
-        for name in ('dd', 'wc') + (('od',) if od else ()):
+        for name in ('dd', 'wc', 'awk') + (('od',) if od else ()):
             target = shutil.which(name)
             self.assertIsNotNone(target, f'host test prerequisite missing: {name}')
             assert target is not None
@@ -263,7 +332,7 @@ class PlatformHookTests(unittest.TestCase):
             decoder.write_text('#!' + sys.executable + '\n'
                                'import sys\n'
                                'assert sys.argv[1:] == ["-v", "-e", \'1/1 "%d\\\\n"\']\n'
-                               'for byte in sys.stdin.buffer.read(): print(byte)\n')
+                               'for byte in sys.stdin.buffer.read(): print(byte if byte < 128 else byte - 256)\n')
             decoder.chmod(0o755)
         return tools
 
@@ -309,7 +378,7 @@ class PlatformHookTests(unittest.TestCase):
     def test_u32_hexdump_composes_all_four_little_endian_bytes(self):
         tools = self.byte_reader_tools()
         data = self.root / 'u32'
-        for value in (0, 1, 0x12345678, 0xFFFFFFFF):
+        for value in (0, 1, 0x12345678, 15540224, 197610460, 0x80ED80FF, 0xFFFFFFFF):
             with self.subTest(value=value):
                 data.write_bytes(b'prefix' + struct.pack('<I', value))
                 result, _ = self.run_hook('wayup_read_u32', str(data), '6', tools=tools)
