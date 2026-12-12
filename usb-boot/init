@@ -1,0 +1,64 @@
+#!/bin/busybox-static sh
+# USB-only PID 1. Never fall back to internal storage or an installer.
+export PATH=/bin
+B=/bin/busybox-static
+$B --install -s /bin
+mkdir -p /dev /proc /sys /tmp /mnt/lower /mnt/root /mnt/ram
+mount -t devtmpfs devtmpfs /dev || exit 1
+[ -e /dev/console ] || mknod -m 600 /dev/console c 5 1
+[ -e /dev/null ] || mknod -m 666 /dev/null c 1 3
+exec </dev/console >/dev/console 2>&1
+fatal() {
+    echo "USBROOT FATAL: $*; RAM rescue shell (UART/console only)"
+    while :; do $B sh; sleep 1; done
+}
+mount -t proc proc /proc || fatal 'proc mount'
+mount -t sysfs sysfs /sys || fatal 'sysfs mount'
+mount -t tmpfs -o mode=1777 tmpfs /tmp || fatal 'tmpfs mount'
+. /usb-root.sh
+usbroot_defaults
+usbroot_parse "$(cat /proc/cmdline)" || fatal 'invalid usbroot.* argument'
+echo "USBROOT: disconnect PC, attach OTG stick; delay=$USBROOT_DELAY timeout=$USBROOT_TIMEOUT"
+# Block normal userspace block writes to eMMC. This is not a hardware write blocker.
+for disk in /dev/mmcblk*; do
+    [ -b "$disk" ] || continue
+    blockdev --setro "$disk" || fatal "cannot protect $disk"
+done
+# Fastboot used gadget mode. Do not build an ACM/ECM gadget in this initramfs.
+sleep "$USBROOT_DELAY"
+usbroot_host || fatal 'host role control unavailable'
+TARGET=
+elapsed=0
+while [ "$elapsed" -lt "$USBROOT_TIMEOUT" ]; do
+    usbroot_find && break
+    rc=$?
+    [ "$rc" -ne 2 ] || fatal 'multiple USB roots match; attach only one image'
+    sleep 1
+    elapsed=$((elapsed + 1))
+done
+[ -n "$TARGET" ] || fatal 'USB root not found; check VBUS, OTG, label and dmesg'
+echo "USBROOT: selected $TARGET"
+mount -t ext4 -o ro,noload "$TARGET" /mnt/lower || fatal 'ext4 mount (no journal replay)'
+[ -f /mnt/lower/etc/wayne-usb-root ] || fatal 'not a Wayne USB root'
+[ -x /mnt/lower/sbin/init ] || fatal 'missing /sbin/init'
+if [ "$USBROOT_MODE" = rw ]; then
+    umount /mnt/lower || fatal 'unmount for rw'
+    mount -t ext4 -o rw,noatime "$TARGET" /mnt/root || fatal 'rw USB mount'
+else
+    mount -t tmpfs -o mode=0755,size=256m tmpfs /mnt/ram || fatal 'overlay RAM'
+    mkdir -p /mnt/ram/upper /mnt/ram/work
+    mount -t overlay overlay -o lowerdir=/mnt/lower,upperdir=/mnt/ram/upper,workdir=/mnt/ram/work /mnt/root || fatal 'overlay mount'
+fi
+mkdir -p /mnt/root/dev /mnt/root/proc /mnt/root/sys /mnt/root/tmp
+mkdir -p /mnt/root/mnt/usb-lower /mnt/root/mnt/usb-ram
+if [ "$USBROOT_MODE" = ro ]; then
+    mount --move /mnt/lower /mnt/root/mnt/usb-lower || fatal 'move lower'
+    mount --move /mnt/ram /mnt/root/mnt/usb-ram || fatal 'move overlay RAM'
+fi
+printf 'device=%s\nmode=%s\n' "$TARGET" "$USBROOT_MODE" > /tmp/usb-root-status
+for fs in proc sys tmp; do
+    mount --move "/$fs" "/mnt/root/$fs" || fatal "move $fs"
+done
+mount --move /dev /mnt/root/dev || fatal 'move dev'
+echo 'USBROOT: switch_root -> OpenWrt procd'
+exec switch_root /mnt/root /sbin/init

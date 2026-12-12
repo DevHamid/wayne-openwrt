@@ -1,0 +1,156 @@
+name: Build Wayne USB rescue track
+
+on:
+  push:
+    branches: ['feat/wayne-usb-*']
+    paths: ['usb-boot/**', 'scripts/*usb-*', 'docs/wayne-usb-boot*', '.github/workflows/build-usb.yml']
+  workflow_dispatch:
+    inputs:
+      source_release:
+        description: Existing normal 24.10/25.12 release to reuse (kernel and matching rootfs)
+        default: testbuild-24.10.4-beta7
+        required: true
+      image_size_mib:
+        description: Whole USB image size in MiB (64..16384)
+        default: '1024'
+        required: true
+      publish:
+        description: Attach USB assets to the SAME existing source release (never replace normal assets)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: usb-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  usb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RELEASE: ${{ inputs.source_release || 'testbuild-24.10.4-beta7' }}
+      IMAGE_SIZE_MIB: ${{ inputs.image_size_mib || '1024' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install image tools (no local or normal-workflow build)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cpio e2fsprogs qemu-user-static binutils
+      - name: USB unit and real raw-image tests
+        env:
+          USB_IMAGE_TEST: '1'
+        run: |
+          python3 scripts/test-usb-boot.py -v
+          sh -n usb-boot/init usb-boot/usb-root.sh
+      - name: Fetch exact normal release pair and verify server digests
+        run: |
+          set -euo pipefail
+          mkdir -p source out
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$SOURCE_RELEASE" > source/release.json
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          r = json.load(open('source/release.json'))
+          assert r['tag_name'] == os.environ['SOURCE_RELEASE']
+          assets = {a['name']: a for a in r['assets']}
+          required = ['rom-boot.img', 'rootfs.tar.gz', 'wayne-openwrt-rom.zip']
+          assert all(n in assets for n in required), 'not a complete normal ROM release'
+          for name in required[:2]:
+              a = assets[name]
+              digest = a.get('digest') or ''
+              assert digest.startswith('sha256:') and len(digest) == 71, 'release has no SHA256 digest'
+              subprocess.run(['gh', 'release', 'download', r['tag_name'], '--repo', os.environ['GITHUB_REPOSITORY'], '--pattern', name, '--dir', 'source'], check=True)
+              import hashlib
+              assert hashlib.file_digest(open('source/' + name, 'rb'), 'sha256').hexdigest() == digest[7:], name
+          PY
+          git clone --depth=1 --branch master-kernel-build-2022 https://android.googlesource.com/platform/system/tools/mkbootimg mkboot
+          sudo mkdir -p source/root
+          sudo tar -xzf source/rootfs.tar.gz --numeric-owner -C source/root
+          test -f source/root/bin/busybox-static
+          qemu-aarch64-static source/root/bin/busybox-static --list > source/applets
+          for a in sh mount umount switch_root blkid readlink blockdev mknod sleep; do
+            grep -Fxq "$a" source/applets
+          done
+          # readelf must find no dynamic interpreter in the pre-root shell.
+          if readelf -l source/root/bin/busybox-static | grep -q INTERP; then exit 1; fi
+      - name: Build boot-usb.img (release kernel + USB-root initramfs)
+        run: |
+          python3 scripts/pack-usb-boot.py --mkboot mkboot --source-boot source/rom-boot.img \
+            --busybox source/root/bin/busybox-static --out out
+      - name: Build flashable rootfs-usb.img (whole-disk MBR + ext4)
+        run: |
+          sudo --preserve-env=TMPDIR python3 scripts/pack-usb-rootfs.py source/root out/rootfs-usb.img --size-mib "$IMAGE_SIZE_MIB"
+          sudo chown -R "$(id -u):$(id -g)" out
+          cp docs/wayne-usb-boot.md out/USB-BOOT.md
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          p = pathlib.Path('out')
+          r = json.load(open('source/release.json'))
+          manifest = {'track': 'USB rescue EXPERIMENTAL, NOT DEVICE TESTED',
+                      'usb_commit': os.environ['GITHUB_SHA'], 'run_id': os.environ['GITHUB_RUN_ID'],
+                      'normal_release': r['tag_name'], 'normal_release_id': r['id'],
+                      'source_assets': {a['name']: a['digest'] for a in r['assets'] if a['name'] in ('rom-boot.img','rootfs.tar.gz')},
+                      'mkbootimg_commit': subprocess.check_output(['git','-C','mkboot','rev-parse','HEAD'], text=True).strip(),
+                      'default_mode': 'ro,noload lower + tmpfs overlay; no persisted config',
+                      'radio_autostart': False, 'gadget_autostart': False}
+          (p/'USB-PROVENANCE.json').write_text(json.dumps(manifest, indent=2)+'\n')
+          files = sorted(f for f in p.iterdir() if f.is_file())
+          (p/'USB-SHA256SUMS').write_text(''.join(hashlib.file_digest(f.open('rb'),'sha256').hexdigest()+'  '+f.name+'\n' for f in files))
+          PY
+          (cd out && sha256sum -c USB-SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wayne-usb-rescue
+          if-no-files-found: error
+          path: out/
+      - name: Upload CI logs/config on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayne-usb-diagnostics
+          if-no-files-found: ignore
+          path: |
+            out/usb-kernel.config
+            source/applets
+            source/release.json
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: usb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RELEASE: ${{ inputs.source_release }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wayne-usb-rescue
+          path: out
+      - name: Attach only new USB assets to existing normal release and read back
+        run: |
+          set -euo pipefail
+          (cd out && sha256sum -c USB-SHA256SUMS)
+          # No --clobber, no release creation, no tag push, no changes to normal assets/body.
+          gh release upload "$SOURCE_RELEASE" --repo "$GITHUB_REPOSITORY" \
+            out/boot-usb.img out/rootfs-usb.img out/USB-SHA256SUMS out/USB-PROVENANCE.json \
+            out/USB-BOOT.md out/rootfs-usb.layout.json out/usb-kernel.config out/usb-initramfs.cpio.gz
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$SOURCE_RELEASE" > release-after.json
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          r=json.load(open('release-after.json'))
+          assets={a['name']:a for a in r['assets']}
+          for p in pathlib.Path('out').iterdir():
+              if not p.is_file(): continue
+              a=assets[p.name]
+              assert a['state']=='uploaded' and a['size']==p.stat().st_size
+              assert a['digest']=='sha256:'+hashlib.file_digest(p.open('rb'),'sha256').hexdigest()
+              print(a['browser_download_url'])
+          PY
