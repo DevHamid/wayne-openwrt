@@ -4,7 +4,6 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
-<<<<<<< HEAD
 ## 25.12 app-set parity — offline install gate (12 Dec)
 
 The 24.10.4 inventory has 22 user-facing package identities and 19 app routes.
@@ -22,15 +21,18 @@ identities, 19 routes); five parity tests and 17 assembler tests passed. Tailsca
 No ROM/rootfs build, release, or device action was performed. This verifies the
 APK installation and app surfaces in the fixture, not a rebuilt or flashed 25.12
 image; normal CI assembly remains the next image-level check.
-=======
+
 ## Modem restart teardown — root cause and fix prepared (12 Dec)
 
 Read-only logs captured an active LTE bearer at teardown. netifd connected `rmnet_data0`; 0.5 s later the IPA parent close on `rmnet_ipa0` tried to deregister that different name and got `-EINVAL`. On service stop, ModemManager received TERM before netifd attempted to disconnect; netifd then could not reach MM's ObjectManager or retrieve the bearer path. Source confirms the return is a lookup miss: the IPA table stores mux-channel names, while `__ipa_wwan_close()` passed the parent netdev name.
 
 The kernel fix removes that invalid close-time deregistration and preserves the named mux entry until existing driver-removal cleanup. The OpenWrt startup patch now drains the active `wwan` bearer before procd kills MM and refuses the stop if netifd/MM cannot confirm teardown. The existing fail-closed `ipa-failed` latch is unchanged. Details and the captured sequence: [restart-stability evidence](docs/evidence/wayne-ipa-restart-stability-t_2791da59.md).
 
+<<<<<<< HEAD
 Offline regression tests pass; kernel CI and branch publication are pending. The phone remains in the previously observed latched state. No image was flashed and no reboot was issued. Deployment of a matched 25.12.1 image and the required two restart cycles still need explicit operator authorization; do not merge before that device gate passes.
->>>>>>> f0b6778 (fix(modem): stop bearer before ModemManager teardown)
+=======
+Offline regression tests pass. Kernel_Action CI is running (run `48930764512`; source-clone log still needs confirmation); kernel PR #6 targets the device's `feat/le9uo-switch-zstd` line, and OpenWrt PR #35 targets `main` with its offline-modem check green. Neither PR is merged. The phone remains in the previously observed latched state. No image was flashed and no reboot was issued. Deployment of a matched 25.12.1 image and the required two restart cycles still need explicit operator authorization; do not merge before that device gate passes.
+>>>>>>> 84bae7c (docs(modem): record restart CI and device gate)
 
 ## Warm-reboot hang — root cause of the missing crash logs pinned (10 Dec)
 
