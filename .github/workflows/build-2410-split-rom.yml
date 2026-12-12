@@ -103,6 +103,8 @@ jobs:
 
       - name: Install archive tools
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+            /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -qq
           sudo apt-get install -y -qq cpio zip unzip qemu-user-static proot
 
