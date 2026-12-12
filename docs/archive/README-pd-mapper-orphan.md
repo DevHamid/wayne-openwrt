@@ -5,8 +5,9 @@ wayne-openwrt build references it.
 
 ## What this is
 
-`modem/registry/mapper/source` in the repo root is an **embedded git repository**
-tracked as a gitlink (mode `160000`, pinned `5ecd2fe`) with:
+At recovery time, `modem/registry/mapper/source` in the repo root was an
+**embedded git repository** tracked as a gitlink (mode `160000`, pinned
+`5ecd2fe`) with:
 
 - **No `.gitmodules` mapping** — it is not a real, wired-up submodule.
 - **A dead remote** — `origin` points at a scratch path
@@ -36,10 +37,17 @@ The pd-mapper is a standalone QMI service-registry mapper project (its own
 `Makefile`, `Android.bp`, systemd unit template). It was never integrated into
 the wayne-openwrt build and no makefile/cmake references it.
 
-## Decision still pending (human)
+## Decision: import as plain tracked source
 
-This archive removes the data-loss risk but does **not** decide the open
-question: should this source be (a) imported into the main tree as normal
-tracked files, or (b) set up as a real submodule with a live remote? That needs
-an owner decision. Until then the gitlink at `modem/registry/mapper/source` is
-left untouched.
+The owner chose to import the archived working tree into
+`modem/registry/mapper/source/` as normal tracked files, not a submodule. The
+orphan gitlink and embedded `.git` metadata have been removed. All 13 source
+files are copied verbatim from this snapshot, including the recovered
+`pd-mapper.c` and `json.c` edits. This import does not wire the source into the
+build.
+
+The snapshot and exact uncommitted patch are retained as historical recovery
+records: they preserve the original recovered bytes and explain the edits
+relative to the orphan repository's index without depending on its broken
+history. Future source changes belong in `modem/registry/mapper/source/`; this
+archive is not a second development copy.
