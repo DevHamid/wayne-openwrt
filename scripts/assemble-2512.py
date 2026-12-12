@@ -40,7 +40,7 @@ OMITTED = ['luci-app-sms-manager', 'luci-app-guest-wifi', 'luci-app-store',
            'luci-app-mini-diskmanager']
 # The feed's newer stock MM must not supersede the local managed 25 SDK APK.
 MANAGED_MM_VERSION = '1.22.0-r2512'
-REQUESTED = ['iw', 'iwinfo', 'wpad-basic-mbedtls', 'wifi-scripts', 'wireless-regdb',
+REQUESTED = ['iw', 'iwinfo', 'wpad-mbedtls', 'wifi-scripts', 'wireless-regdb',
              'firewall', 'iptables-zz-legacy', 'dnsmasq', 'modemmanager=' + MANAGED_MM_VERSION,
              'luci-proto-modemmanager', 'qmi-utils', 'openssh-sftp-server', 'curl',
              'tcpdump', 'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
@@ -120,7 +120,7 @@ class ApkPackages:
             'ntfs3-mount', 'automount', 'luci-app-attendedsysupgrade',
             'attendedsysupgrade-common', 'owut', 'luci', 'luci-light'}
         remove |= REMOVE_FROM_BASE
-        remove |= {name for name in records if name.startswith('kmod-')}
+        remove |= {name for name in records if name.startswith('kmod-') or name.startswith('wpad-basic')}
         for name in remove:
             manifest = self.root / 'lib/apk/packages' / (name + '.list')
             if manifest.exists():

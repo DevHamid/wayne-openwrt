@@ -1,16 +1,49 @@
 #!/bin/sh
-# Never format, repair, replay a journal, remount an overlay, or mount userdata RW.
+# Android media only: never format, repair, or reuse userdata as an overlay.
 set -eu
 BASE=/mnt/wayne-userdata
 DEST=/mnt/sdcard
+SDCARD=/sdcard
+EMULATED=/emulated
 STATE=/var/run/wayne-sdcard-owned
 fail() { logger -t wayne-sdcard "$*"; echo "$*" >&2; exit 1; }
 mounted() { awk -v p="$1" '$2 == p { found=1 } END { exit !found }' /proc/mounts; }
 owned_mount() { awk -v d="$1" -v p="$2" '$1==d && $2==p && $3=="ext4" {ok=1} END {exit !ok}' /proc/mounts; }
+writable_mount() {
+ awk -v p="$1" '$2==p && ("," $4 ",") ~ /,rw,/ {ok=1} END {exit !ok}' /proc/mounts
+}
+alias_safe() {
+ if [ -L "$1" ]; then
+  [ "$(readlink "$1")" = "$DEST" ] || fail 'storage alias points elsewhere'
+ else
+  [ ! -e "$1" ] || fail 'storage alias path already in use'
+ fi
+}
+aliases() {
+ [ ! -L "$EMULATED" ] || fail 'emulated parent must not be a symlink'
+ mkdir -p "$EMULATED"
+ alias_safe "$SDCARD"
+ alias_safe "$EMULATED/0"
+ [ -L "$SDCARD" ] || ln -s "$DEST" "$SDCARD"
+ [ -L "$EMULATED/0" ] || ln -s "$DEST" "$EMULATED/0"
+}
+check_rw() {
+ writable_mount "$BASE" && writable_mount "$DEST" || fail 'userdata or media mount is not rw'
+ [ "$(readlink "$SDCARD")" = "$DEST" ] && [ "$(readlink "$EMULATED/0")" = "$DEST" ] || fail 'emulated aliases missing'
+ # Unique, bounded create/read/remove probes, never touch an existing media file.
+ for view in "$BASE/media/0" "$DEST" "$SDCARD" "$EMULATED/0"; do
+  probe=$(mktemp "$view/.wayne-rw-check.XXXXXX") || fail 'media view is not writable'
+  if ! printf 'wayne-rw\n' > "$probe" || [ "$(cat "$probe")" != wayne-rw ]; then
+   rm -f "$probe"
+   fail 'media write/read check failed'
+  fi
+  rm -f "$probe" || fail 'media write cleanup failed'
+ done
+}
 case "${1:-start}" in
+ check) check_rw; exit 0 ;;
  stop)
   [ -f "$STATE" ] || exit 0
-  # Refuse to unmount unexpected mounts, even when the journal exists.
   dev=$(cat "$STATE")
   owned_mount "$dev" "$DEST" && owned_mount "$dev" "$BASE" || fail 'userdata mount changed externally'
   umount "$DEST"
@@ -20,10 +53,23 @@ case "${1:-start}" in
  start) ;;
  *) exit 1 ;;
 esac
+# Refuse alias collisions before any mount is changed.
+[ ! -L "$EMULATED" ] || fail 'emulated parent must not be a symlink'
+alias_safe "$SDCARD"
+alias_safe "$EMULATED/0"
 if [ -f "$STATE" ]; then
-  DEV=$(cat "$STATE")
-  owned_mount "$DEV" "$BASE" && owned_mount "$DEV" "$DEST" && exit 0
-  fail 'owned userdata mount missing; inspect mounts before retrying'
+ DEV=$(cat "$STATE")
+ owned_mount "$DEV" "$BASE" && owned_mount "$DEV" "$DEST" || fail 'owned userdata mount missing; inspect mounts before retrying'
+ if writable_mount "$BASE" && writable_mount "$DEST"; then
+  aliases
+  check_rw
+  exit 0
+ fi
+ # Old images mounted with noload/norecovery, which cannot safely be promoted
+ # by a bind-only remount. Release only our views, then mount ext4 normally.
+ umount "$DEST"
+ umount "$BASE"
+ rm -f "$STATE"
 fi
 mounted "$BASE" && fail 'userdata mountpoint already in use'
 mounted "$DEST" && fail 'sdcard mountpoint already in use'
@@ -35,22 +81,27 @@ for p in /sys/class/block/mmcblk*p*; do
  DEV=/dev/${p##*/}
 done
 [ -n "$DEV" ] && [ -b "$DEV" ] || fail 'userdata partition unavailable'
-# Do not make a second mount of an active extroot/overlay or other user's mount.
-# Match major:minor via mountinfo, not just a device pathname alias.
+# Match major:minor, not just a device pathname alias, to protect extroot.
 MM=$(cat "/sys/class/block/${DEV##*/}/dev")
 awk -v mm="$MM" '$3==mm {found=1} END {exit !found}' /proc/self/mountinfo && fail 'userdata already mounted; no changes made'
-[ "$(blkid -s TYPE -o value "$DEV")" = ext4 ] || fail 'only audited ext4 userdata supported; encrypted/F2FS data untouched'
+if command -v blkid >/dev/null 2>&1; then
+ TYPE=$(blkid -s TYPE -o value "$DEV")
+else
+ TYPE=$(block info "$DEV" | sed -n 's/.* TYPE="\([^"]*\)".*/\1/p')
+fi
+[ "$TYPE" = ext4 ] || fail 'only audited ext4 userdata supported; encrypted/F2FS data untouched'
 mkdir -p "$BASE" "$DEST"
 [ -z "$(ls -A "$BASE")" ] && [ -z "$(ls -A "$DEST")" ] || fail 'refusing to cover existing files'
-mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$DEV" "$BASE"
+mount -t ext4 -o rw,noatime,nodev,nosuid,noexec "$DEV" "$BASE"
 cleanup() { umount "$DEST" 2>/dev/null || true; umount "$BASE" 2>/dev/null || true; }
 trap cleanup EXIT HUP INT TERM
-[ -d "$BASE/media/0" ] && [ ! -L "$BASE/media" ] && [ ! -L "$BASE/media/0" ] || fail 'no safe Android media/0 directory; volume left untouched'
+[ -d "$BASE/media/0" ] && [ ! -L "$BASE/media" ] && [ ! -L "$BASE/media/0" ] || fail 'no safe Android media/0 directory'
+# Preserve Android's media UID/GID and modes; root can access it without a
+# recursive chown/chmod that would break the next Android/recovery session.
 mount -o bind "$BASE/media/0" "$DEST"
-if ! mount -o remount,bind,ro,nodev,nosuid,noexec "$DEST"; then
- umount "$DEST"
- fail 'cannot enforce read-only media view'
-fi
+mount -o remount,bind,rw,nodev,nosuid,noexec "$DEST"
+aliases
+check_rw
 printf '%s\n' "$DEV" > "$STATE"
 trap - EXIT HUP INT TERM
-logger -t wayne-sdcard 'Android media/0 exposed read-only at /mnt/sdcard; userdata is not an OpenWrt overlay'
+logger -t wayne-sdcard 'Android media/0 is rw at /mnt/sdcard, /sdcard and /emulated/0; not an OpenWrt overlay'

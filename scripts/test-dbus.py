@@ -77,7 +77,9 @@ procd_close_instance() { :; }
             (root / 'usr/bin/dbus-daemon').touch()
             (root / 'etc/rc.d/S60dbus').symlink_to('../init.d/dbus')
             for rel in ('usr/share/luci/menu.d/luci-app-wayne-modem.json',
+                        'usr/share/luci/menu.d/luci-proto-modemmanager.json',
                         'usr/share/rpcd/acl.d/luci-app-wayne-modem.json',
+                        'www/luci-static/resources/view/modemmanager/status.js',
                         'www/luci-static/resources/view/wayne-modem/status.js'):
                 assembly.copy(BASE, root, 'overlay-openwrt/' + rel, rel, False)
             parent = root / 'usr/share/luci/menu.d/luci-mod-network.json'
@@ -85,6 +87,12 @@ procd_close_instance() { :; }
                 checker.check_modem_services(root)
             parent.write_text('{"admin/network": {"title": "Network"}}')
             checker.check_modem_services(root)
+            cellular = root / 'www/luci-static/resources/view/modemmanager/status.js'
+            saved = cellular.read_bytes()
+            cellular.write_text('stock modem-dependent view')
+            with self.assertRaisesRegex(AssertionError, 'resilient Cellular Network view not shipped'):
+                checker.check_modem_services(root)
+            cellular.write_bytes(saved)
             (root / 'etc/init.d/dbus').write_text('stock jailed init')
             with self.assertRaisesRegex(AssertionError, 'no-jail override not shipped'):
                 checker.check_modem_services(root)

@@ -1112,7 +1112,9 @@ def main():
          'www/luci-static/resources/tools/wayne-wireless.js', executable=False)
     subprocess.run([sys.executable, str(repo / 'scripts/patch-luci-wireless.py'),
                     str(root)], check=True)
-    for path in ('usr/share/luci/menu.d/zz-wayne-community.json',
+    for path in ('www/luci-static/resources/view/modemmanager/status.js',
+                 'usr/share/luci/menu.d/luci-proto-modemmanager.json',
+                 'usr/share/luci/menu.d/zz-wayne-community.json',
                  'usr/share/rpcd/acl.d/luci-app-wayne-adguardhome.json',
                  'www/luci-static/resources/view/wayne-modem/adguardhome.js'):
         copy(repo, root, 'overlay-openwrt/' + path, path, executable=False)

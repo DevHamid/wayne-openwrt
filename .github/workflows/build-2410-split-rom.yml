@@ -209,6 +209,8 @@ jobs:
           python3 scripts/test-luci-wireless.py -v
           python3 scripts/test-dashboard.py -v
           python3 scripts/test-power-storage.py -v
+          python3 scripts/test-storage-rw.py -v
+          node scripts/test-cellular-menu.js
           node scripts/test-charge-ui.cjs
           python3 scripts/test-upgrade.py -v
           sh scripts/test-ota.sh

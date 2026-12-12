@@ -109,7 +109,26 @@ connected, may supply load transients/deficits, and small gauge current is not
 proof of zero battery flow. True battery isolation/USB-only bypass is **not
 exposed or qualified**. Do not advertise it as bypass or batteryless operation.
 
-## Internal storage: existing Android media exposed read-only
+## Internal storage: writable Android emulated media
+
+The read-only policy from the initial audit below is superseded by the owner's
+explicit RW request. `wayne-sdcard` still discovers PARTNAME, protects existing
+mounts by major:minor, refuses unsafe paths, and never formats or repairs data.
+It mounts ext4 `rw,noatime,nodev,nosuid,noexec`, binds `media/0` at `/mnt/sdcard`,
+and creates `/sdcard` and `/emulated/0` aliases to that view. Android media
+UID/GID/modes stay unchanged. A normal ext4 mount can replay the journal; do not
+use `noload` for the writable mount. Owned legacy RO mounts are released and
+mounted normally, not promoted with a bind-only remount. F2FS/encrypted volumes
+remain unsupported and are left untouched. `/etc/config/fstab` still disables
+automount; S12 owns this mapping rather than a second fstab entry.
+
+`/usr/lib/wayne/sdcard-mount check` requires both rw mount flags and real
+create/read/remove probes through backing media and all three public paths.
+`start` runs that gate and is idempotent. Root access was verified on the 25
+running device; this does not grant non-root users broader Android-media access.
+See [three-fix verification](cellular-storage-mesh.md) for the current evidence.
+
+### Historical read-only audit (superseded mount policy)
 
 Observed layout differs from old project assumptions:
 
