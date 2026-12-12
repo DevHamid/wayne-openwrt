@@ -752,6 +752,7 @@ Use the recovery ZIP for a full baseline install. The custom bundle is accepted 
 - [Upgrade/release audit](docs/upgrade-release-audit.md)
 - [Deployment diagram source](docs/data/deployment.json) · [rendered diagram](docs/diagrams/deploy.svg)
 - [Generated roadmap](docs/diagrams/roadmap.svg) · [activity](docs/diagrams/activity.svg) · [release timeline](docs/diagrams/timeline.svg)
+- [Orphaned pd-mapper source recovery snapshot](docs/archive/README-pd-mapper-orphan.md) (safety archive; not a build component — see note on the pending import-vs-submodule decision)
 
 Dated investigations preserve what was observed at the time. Use this reference and `PROGRESS.md` for current status; retain the limits and scope stated by each evidence note.
 
