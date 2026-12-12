@@ -1,6 +1,12 @@
 {
   "luci-app-wayne-adguardhome": {
-    "description": "Read AdGuard Home package configuration (service remains opt-in)",
-    "read": { "uci": [ "adguardhome" ] }
+    "description": "View and intentionally start AdGuard Home setup without changing DNS",
+    "read": {
+      "uci": [ "adguardhome" ],
+      "ubus": { "service": [ "list" ] }
+    },
+    "write": {
+      "file": { "/usr/lib/wayne/wayne-adguardhome start": [ "exec" ] }
+    }
   }
 }

@@ -59,8 +59,18 @@ The Status overview includes a small native LuCI charge form; no arbitrary
 exec/sysfs/UCI permission is granted to the browser. It uses existing theme/form
 styles, a visible label for each input, native confirmation and explicit errors.
 
-Default: **disabled**, recommended 80%, hysteresis 5 percentage points. A procd
-worker samples every 30 seconds. At or above the chosen limit it journals the
+Default: **enabled at 90%**, hysteresis 5 percentage points (resume at 85%).
+This shipped `/etc/config/wayne-charge` default applies to fresh flashes and
+recovery-zip flashes, which rewrite the system. Already-flashed devices retain
+their existing `/etc/config` across config-preserving sysupgrade; this change
+does not overwrite their saved charge policy.
+
+Assembly installs `S90wayne-charge`, which starts the procd charge loop. Its
+first sample runs immediately, then every 30 seconds. Each `charge.uc tick`
+reads UCI `enabled == '1'`, `limit`, and `hysteresis`; no control RPC or per-flash
+setup is required for the shipped policy. The supported charger ABI, valid
+capacity, USB presence and existing ownership checks still apply.
+At or above the chosen limit it journals the
 original restriction-current value in RAM, sets restricted FCC to zero, enables
 the restriction, and checks main FCC=0, parallel suspended and battery input not
 suspended. At or below `limit - hysteresis`, on USB detachment, invalid capacity,
@@ -99,7 +109,26 @@ connected, may supply load transients/deficits, and small gauge current is not
 proof of zero battery flow. True battery isolation/USB-only bypass is **not
 exposed or qualified**. Do not advertise it as bypass or batteryless operation.
 
-## Internal storage: existing Android media exposed read-only
+## Internal storage: writable Android emulated media
+
+The read-only policy from the initial audit below is superseded by the owner's
+explicit RW request. `wayne-sdcard` still discovers PARTNAME, protects existing
+mounts by major:minor, refuses unsafe paths, and never formats or repairs data.
+It mounts ext4 `rw,noatime,nodev,nosuid,noexec`, binds `media/0` at `/mnt/sdcard`,
+and creates `/sdcard` and `/emulated/0` aliases to that view. Android media
+UID/GID/modes stay unchanged. A normal ext4 mount can replay the journal; do not
+use `noload` for the writable mount. Owned legacy RO mounts are released and
+mounted normally, not promoted with a bind-only remount. F2FS/encrypted volumes
+remain unsupported and are left untouched. `/etc/config/fstab` still disables
+automount; S12 owns this mapping rather than a second fstab entry.
+
+`/usr/lib/wayne/sdcard-mount check` requires both rw mount flags and real
+create/read/remove probes through backing media and all three public paths.
+`start` runs that gate and is idempotent. Root access was verified on the 25
+running device; this does not grant non-root users broader Android-media access.
+See [three-fix verification](cellular-storage-mesh.md) for the current evidence.
+
+### Historical read-only audit (superseded mount policy)
 
 Observed layout differs from old project assumptions:
 

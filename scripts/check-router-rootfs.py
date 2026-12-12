@@ -46,6 +46,23 @@ def config_sections(path):
     return sections
 
 
+def check_community_services(root):
+    """Require the actual installed init/config, not just optional-app menus."""
+    repo = Path(__file__).resolve().parents[1]
+    for path in ('etc/init.d/adguardhome', 'etc/config/adguardhome',
+                 'usr/lib/wayne/wayne-adguardhome',
+                 'etc/uci-defaults/98-wayne-dockerd'):
+        installed = root / path
+        assert installed.read_bytes() == (repo / 'overlay-openwrt' / path).read_bytes(), \
+            'Community service overlay not shipped: ' + path
+        if not path.startswith('etc/config/'):
+            assert os.access(installed, os.X_OK), 'Not executable: ' + path
+            subprocess.run(['sh', '-n', str(installed)], check=True)
+    for path in ('etc/init.d/dockerd', 'usr/bin/dockerd', 'usr/bin/AdGuardHome'):
+        assert os.access(root / path, os.X_OK), 'Missing packaged service: ' + path
+    assert os.readlink(root / 'etc/rc.d/S99dockerd') == '../init.d/dockerd'
+
+
 def check_modem_services(root):
     """Gate the installed dbus override and the complete LuCI menu/view/ACL chain."""
     repo = Path(__file__).resolve().parents[1]
@@ -75,6 +92,16 @@ def check_modem_services(root):
     grants = acl['luci-app-wayne-modem']
     assert 'exec' in grants['read']['file']['/usr/lib/wayne/wayne-modem-status.sh']
     assert 'exec' in grants['write']['file']['/usr/lib/wayne/wayne-modem-ctl.sh']
+    check_cellular_menu(root)
+
+
+def check_cellular_menu(root):
+    menu = json.loads((root / 'usr/share/luci/menu.d/luci-proto-modemmanager.json').read_text())
+    entry = menu['admin/status/modemmanager']
+    assert entry['action'] == {'type': 'view', 'path': 'modemmanager/status'}
+    assert entry['depends'] == {'acl': ['luci-proto-modemmanager']}, 'Cellular route must not depend on a live modem'
+    view = 'www/luci-static/resources/view/modemmanager/status.js'
+    assert (root / view).read_bytes() == (Path(__file__).resolve().parents[1] / 'overlay-openwrt' / view).read_bytes(), 'resilient Cellular Network view not shipped'
 
 
 def native_dbus_check(root, qemu):
@@ -146,7 +173,7 @@ def check_power_storage(root):
         assert (root / path).is_file(), f'Missing power/storage file {path}'
     settings = config_sections(root / 'etc/config/wayne-charge')
     assert len(settings) == 1 and settings[0]['type'] == 'charge'
-    assert settings[0]['options'] == {'enabled': '0', 'limit': '80', 'hysteresis': '5'}
+    assert settings[0]['options'] == {'enabled': '1', 'limit': '90', 'hysteresis': '5'}
     acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-charge.json').read_text())
     assert acl['luci-app-wayne-charge']['read'] == {'ubus': {'wayne.charge': ['status']}}
     assert acl['luci-app-wayne-charge']['write'] == {'ubus': {'wayne.charge': ['control']}}
@@ -156,7 +183,12 @@ def check_power_storage(root):
     daemon = (root / 'usr/lib/wayne/charge-loop').read_text()
     assert 'sleep 30' in daemon and 'charge.uc tick' in daemon
     mount = (root / 'usr/lib/wayne/sdcard-mount').read_text()
-    assert 'ro,noload,nodev,nosuid,noexec' in mount
+    assert 'rw,noatime,nodev,nosuid,noexec' in mount
+    assert 'remount,bind,rw,nodev,nosuid,noexec' in mount
+    assert 'SDCARD=/sdcard' in mount and 'EMULATED=/emulated' in mount
+    assert 'check) check_rw; exit 0' in mount
+    assert 'ro,noload' not in mount
+    assert mount == (Path(__file__).resolve().parents[1] / 'overlay-openwrt/usr/lib/wayne/sdcard-mount').read_text()
     assert 'e2fsck' not in mount and 'mkfs' not in mount
     ui = (root / 'www/luci-static/resources/view/status/include/01_wayne_charge.js').read_text()
     assert 'wayne.charge' in ui and 'confirm-charge-limit' in ui
@@ -180,6 +212,7 @@ def check_upgrade_validation(root):
 
 
 def check(root):
+    check_community_services(root)
     check_modem_services(root)
     check_power_storage(root)
     check_upgrade_validation(root)
@@ -267,7 +300,12 @@ def check(root):
     assert not (assembly.NFT_PACKAGES & packages.keys()), 'nft backend still installed'
     required = {'firewall', 'iptables-zz-legacy', 'xtables-legacy', 'libip4tc2', 'libip6tc2',
                 'libiptext0', 'libiptext6-0', 'libxtables12', 'dnsmasq', 'modemmanager',
-                'wpad-basic-mbedtls', 'wifi-scripts'}
+                'wifi-scripts'}
+    if status.exists():
+        assert 'wpad-basic-mbedtls' in packages, '24 Wi-Fi package missing'
+    else:
+        assert 'wpad-mbedtls' in packages, '25 image requires full mesh-capable wpad'
+        assert not any(name.startswith('wpad-basic') for name in packages), 'basic wpad still installed'
     assert required <= packages.keys(), sorted(required - packages.keys())
     providers = dict(packages)
     for p in packages.values():
@@ -434,7 +472,10 @@ def native_check(root, qemu):
         version = subprocess.run(runner + [str(root / 'usr/sbin/iptables-legacy'), '--version'],
                                  capture_output=True, text=True, check=True).stdout.strip()
         assert '(legacy)' in version, version
+        if (root / 'lib/apk/db/installed').exists():
+            subprocess.run(runner + [str(root / 'usr/sbin/wpa_supplicant'), '-vmesh'], check=True)
         return {'native_uci': 'PASS: shipped parser + first-boot defaults preserve router configs',
+                'mesh_wpad': 'PASS: shipped 25 wpa_supplicant mesh feature probe' if (root / 'lib/apk/db/installed').exists() else '24 package policy unchanged',
                 'iptables_version': version}
 
 

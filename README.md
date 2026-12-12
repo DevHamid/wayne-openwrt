@@ -163,12 +163,13 @@ provide an opt-in 50–100% ceiling with hysteresis (default disabled, recommend
 it never suspends USB input or disables thermal/JEITA protection. Enable at 100%
 and release were verified through real ubus + independent sysfs readback.
 
-Existing userdata `media/0` is now available **read-only at `/mnt/sdcard`**,
-without journal replay. LuCI's native mount inventory sees it. Contrary to old
-layout assumptions, this device currently stores `/etc/config` on read-write
-SYSTEM; userdata is not its active overlay. No userdata format, repair, raw write,
-RW mount or SMB exposure was performed. Writable storage requires a verified
-backup and a separate policy decision.
+Existing userdata `media/0` is available **read-write at `/mnt/sdcard`, `/sdcard`
+and `/emulated/0`**. The S12 `wayne-sdcard` service mounts ext4 normally and
+binds only the media directory; Android UID/GID and permissions are preserved.
+Its `check` action verifies rw flags and create/read/remove access through all
+views. LuCI's native mount inventory sees it. `/etc/config` remains on SYSTEM;
+userdata is not an active overlay. No formatting, repair, raw partition writes
+or SMB exposure is performed. Normal ext4 journal recovery is allowed.
 
 See [charging/storage capability audit, controls, evidence and rollback](docs/wayne-power-storage-capabilities.md).
 The new overlay code is live-tested and wired into assembly; a new ROM clean
@@ -216,7 +217,7 @@ SYSTEM (ext4)
   └─ ImmortalWrt root filesystem, services, packages, and firmware
 
 userdata
-  └─ existing media/0 exposed read-only at /mnt/sdcard (not active extroot)
+  └─ existing media/0 exposed read-write at /mnt/sdcard (/sdcard, /emulated/0; not extroot)
 ```
 
 The bootstrap locates partitions by their `PARTNAME` metadata rather than assuming a partition number. The full initramfs image is useful for tests but does not validate the product's SYSTEM-partition handoff. Live mount/fstab inspection confirms SYSTEM is currently the read-write root and config store; userdata is not mounted as `/overlay`. A future userdata extroot design must account for existing Android media and must not repurpose it without a backup. Comprehensive persistence and final recovery behavior remain acceptance items.
@@ -745,12 +746,14 @@ Use the recovery ZIP for a full baseline install. The custom bundle is accepted 
 - [Documentation map](docs/README.md)
 - [LTE r24 startup/recovery evidence](docs/lte-r24-startup-recovery.md)
 - [Crash and SSR analysis](docs/crash-analysis-20261126.md)
+- [Warm-reboot hang: DWC3/ECM source analysis](docs/warm-reboot-hang-dwc3-ecm.md) ([patch](docs/warm-reboot-hang-dwc3-ecm.patch) · [Wayne hard-reset workaround](docs/warm-reboot-hang-wayne-hard-reset-workaround.patch))
 - [LuCI Wireless design/evidence](docs/luci-wireless.md)
 - [Wi-Fi native integration audit](docs/wifi-native-audit.md)
 - [Dual-band safety assessment](docs/wayne-dbs-safety-assessment.md)
 - [Upgrade/release audit](docs/upgrade-release-audit.md)
 - [Deployment diagram source](docs/data/deployment.json) · [rendered diagram](docs/diagrams/deploy.svg)
 - [Generated roadmap](docs/diagrams/roadmap.svg) · [activity](docs/diagrams/activity.svg) · [release timeline](docs/diagrams/timeline.svg)
+- [Orphaned pd-mapper source recovery snapshot](docs/archive/README-pd-mapper-orphan.md) (safety archive; not a build component — see note on the pending import-vs-submodule decision)
 
 Dated investigations preserve what was observed at the time. Use this reference and `PROGRESS.md` for current status; retain the limits and scope stated by each evidence note.
 

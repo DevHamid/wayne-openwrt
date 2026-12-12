@@ -1,0 +1,252 @@
+diff --git a/json.c b/json.c
+index 3bc1e68..bb6a91a 100644
+--- a/json.c
++++ b/json.c
+@@ -324,7 +324,7 @@ struct json_value *json_parse_file(const char *file)
+ 	int ret;
+ 	int fd;
+ 
+-	if ((strlen(file) > 3) && !strcmp(&file[strlen(file)-3], ".xz"))
++	if ((strlen(file) > 3) && !strcasecmp(&file[strlen(file)-3], ".xz"))
+ 	        fd = lzma_decomp(file);
+ 	else
+ 	        fd = open(file, O_RDONLY);
+diff --git a/pd-mapper.c b/pd-mapper.c
+index 1167e02..48c3975 100644
+--- a/pd-mapper.c
++++ b/pd-mapper.c
+@@ -41,6 +41,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
++#include <time.h>
+ 
+ #include "assoc.h"
+ #include "json.h"
+@@ -53,6 +54,47 @@ struct pd_map {
+ };
+ 
+ static struct pd_map *pd_maps;
++static int trace_queries;
++static unsigned int trace_count;
++
++/* Fixed labels only: never export an arbitrary request or response body. */
++static void trace_query(const struct qrtr_packet *pkt, const char *label,
++                        unsigned int domains, unsigned int result,
++                        unsigned int error, const char *status)
++{
++	struct timespec now;
++	if (!trace_queries) return;
++	if (trace_count >= 64) {
++		if (trace_count == 64) {
++			fputs("mapper_trace limit=64 further_records=suppressed\n", stderr);
++			trace_count++;
++		}
++		return;
++	}
++	trace_count++;
++	if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
++		fprintf(stderr, "mapper_trace seq=%u clock=error\n", trace_count);
++		return;
++	}
++	fprintf(stderr, "mapper_trace seq=%u mono_s=%lld mono_ns=%ld "
++	        "service=%s src_node=%u src_port=%u domains=%u "
++	        "result=%u error=%u send=%s\n", trace_count,
++	        (long long)now.tv_sec, now.tv_nsec, label, pkt->node, pkt->port,
++	        domains, result, error, status);
++}
++
++static int valid_component(const char *value)
++{
++	const unsigned char *p = (const unsigned char *)value;
++
++	if (!p || !*p)
++		return 0;
++	for (; *p; p++)
++		if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
++		      (*p >= '0' && *p <= '9') || *p == '_' || *p == '-' || *p == '.'))
++			return 0;
++	return 1;
++}
+ 
+ static void handle_get_domain_list(int sock, const struct qrtr_packet *pkt)
+ {
+@@ -61,7 +103,8 @@ static void handle_get_domain_list(int sock, const struct qrtr_packet *pkt)
+ 	struct servreg_loc_domain_list_entry *entry;
+ 	DEFINE_QRTR_PACKET(resp_buf, 256);
+ 	const struct pd_map *pd_map = pd_maps;
+-	unsigned int txn;
++	unsigned int txn = 0;
++	const char *trace_label = "malformed";
+ 	ssize_t len;
+ 	int ret;
+ 
+@@ -75,6 +118,9 @@ static void handle_get_domain_list(int sock, const struct qrtr_packet *pkt)
+ 	}
+ 
+ 	req.name[sizeof(req.name)-1] = '\0';
++	trace_label = !strcmp(req.name, "kernel/elf_loader") ? "kernel_elf_loader" :
++	              !strcmp(req.name, "wlan/fw") ? "wlan_fw" :
++	              !strcmp(req.name, "tms/servreg") ? "tms_servreg" : "other";
+ 
+ 	resp.result.result = QMI_RESULT_SUCCESS;
+ 	resp.db_revision_valid = 1;
+@@ -107,11 +153,16 @@ respond:
+ 		fprintf(stderr,
+ 			"[PD-MAPPER] failed to encode get_domain_list response: %s\n",
+ 			strerror(-len));
++		trace_query(pkt, trace_label, resp.domain_list_len,
++		            resp.result.result, resp.result.error, "encode_error");
+ 		return;
+ 	}
+ 
+ 	ret = qrtr_sendto(sock, pkt->node, pkt->port,
+ 			  resp_buf.data, resp_buf.data_len);
++	trace_query(pkt, trace_label, resp.domain_list_len,
++	            resp.result.result, resp.result.error,
++	            ret < 0 ? "error" : "ok");
+ 	if (ret < 0) {
+ 		fprintf(stderr,
+ 			"[PD-MAPPER] failed to send get_domain_list response: %s\n",
+@@ -149,7 +200,10 @@ static int pd_load_map(const char *file)
+ 	if (ret)
+ 		return ret;
+ 
+-	if (!soc || !domain || !subdomain) {
++	if (!valid_component(soc) || !valid_component(domain) ||
++	    !valid_component(subdomain) || number < 0 || number > INT_MAX ||
++	    number != (int)number ||
++	    strlen(soc) + strlen(domain) + strlen(subdomain) + 2 >= 256) {
+ 		fprintf(stderr, "failed to parse sr_domain\n");
+ 		return -1;
+ 	}
+@@ -168,7 +222,8 @@ static int pd_load_map(const char *file)
+ 		provider = json_get_string(it, "provider");
+ 		service = json_get_string(it, "service");
+ 
+-		if (!provider || !service) {
++		if (!valid_component(provider) || !valid_component(service) ||
++		    strlen(provider) + strlen(service) + 1 >= 256) {
+ 			fprintf(stderr,
+ 				"failed to parse provdider or service from %s\n",
+ 				file);
+@@ -178,9 +233,13 @@ static int pd_load_map(const char *file)
+ 		map = &pd_maps[num_pd_maps++];
+ 
+ 		map->service = malloc(strlen(provider) + strlen(service) + 2);
++		if (!map->service)
++			return -1;
+ 		sprintf((char *)map->service, "%s/%s", provider, service);
+ 
+ 		map->domain = malloc(strlen(soc) + strlen(domain) + strlen(subdomain) + 3);
++		if (!map->domain)
++			return -1;
+ 		sprintf((char *)map->domain, "%s/%s/%s", soc, domain, subdomain);
+ 
+ 		map->instance = number;
+@@ -372,7 +431,40 @@ close_class:
+ 	return 0;
+ }
+ 
+-static int pd_load_maps(void)
++static int pd_enumerate_directory(struct assoc *json_set, const char *directory)
++{
++	struct dirent *entry;
++	struct stat st;
++	char path[PATH_MAX];
++	DIR *dir;
++	size_t len;
++	int ret = 0;
++	int count = 0;
++
++	dir = opendir(directory);
++	if (!dir) {
++		warn("cannot open explicit map directory");
++		return -1;
++	}
++	while ((entry = readdir(dir))) {
++		len = strlen(entry->d_name);
++		if (!((len > 4 && !strcasecmp(entry->d_name + len - 4, ".jsn")) ||
++		      (len > 7 && !strcasecmp(entry->d_name + len - 7, ".jsn.xz"))))
++			continue;
++		if (++count > 128 ||
++		    fstatat(dirfd(dir), entry->d_name, &st, AT_SYMLINK_NOFOLLOW) ||
++		    !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 1048576 ||
++		    snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name) >= sizeof(path)) {
++			ret = -1;
++			break;
++		}
++		assoc_set(json_set, path, NULL);
++	}
++	closedir(dir);
++	return ret;
++}
++
++static int pd_load_maps(const char *directory)
+ {
+ 	struct assoc json_set;
+ 	unsigned long it;
+@@ -381,7 +473,10 @@ static int pd_load_maps(void)
+ 
+ 	assoc_init(&json_set, 20);
+ 
+-	pd_enumerate_jsons(&json_set);
++	ret = directory ? pd_enumerate_directory(&json_set, directory) :
++		pd_enumerate_jsons(&json_set);
++	if (ret)
++		goto out;
+ 
+ 	assoc_foreach(jsn, NULL, &json_set, it) {
+ 		ret = pd_load_map(jsn);
+@@ -389,6 +484,7 @@ static int pd_load_maps(void)
+ 			break;
+ 	}
+ 
++out:
+ 	assoc_destroy(&json_set);
+ 
+ 	return ret;
+@@ -403,8 +499,28 @@ int main(int argc, char **argv)
+ 	char buf[4096];
+ 	int ret;
+ 	int fd;
++	const char *directory = NULL;
++	int check_only = 0;
++	int option;
++	int count = 0;
++	const struct pd_map *map;
++
++	while ((option = getopt(argc, argv, "d:nth")) != -1) {
++		switch (option) {
++		case 'd': directory = optarg; break;
++		case 'n': check_only = 1; break;
++		case 't': trace_queries = 1; break;
++		case 'h':
++			fprintf(stdout, "Usage: %s [-d map-directory] [-n] [-t]\n", argv[0]);
++			return 0;
++		default:
++			return 2;
++		}
++	}
++	if (optind != argc || ((check_only || trace_queries) && !directory))
++		return 2;
+ 
+-	ret = pd_load_maps();
++	ret = pd_load_maps(directory);
+ 	if (ret)
+ 		exit(1);
+ 
+@@ -412,6 +528,13 @@ int main(int argc, char **argv)
+ 		fprintf(stderr, "no pd maps available\n");
+ 		exit(1);
+ 	}
++	if (check_only) {
++		for (map = pd_maps; map->service; map++, count++)
++			printf("map service=%s domain=%s instance=%d\n",
++			       map->service, map->domain, map->instance);
++		printf("maps_validated=%d\n", count);
++		return count ? 0 : 1;
++	}
+ 
+ 	fd = qrtr_open(0);
+ 	if (fd < 0) {

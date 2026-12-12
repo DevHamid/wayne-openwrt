@@ -81,6 +81,10 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(unrelated, ['kmod-ipt-extra'])
         self.assertEqual(dropped, [])
 
+    def test_mesh_capable_full_wpad_requested(self):
+        self.assertIn('wpad-mbedtls', assembly.REQUESTED)
+        self.assertFalse(any(name.startswith('wpad-basic') for name in assembly.REQUESTED))
+
     def test_managed_modemmanager_is_version_pinned_for_apk_solver(self):
         # A local APK plus an unversioned request lets the newer stock feed win.
         requests = [dep for dep in assembly.REQUESTED
@@ -129,8 +133,8 @@ class ReleaseTests(unittest.TestCase):
             for directory in ('lib/apk/db', 'lib/apk/packages', 'etc/apk/repositories.d'):
                 (root / directory).mkdir(parents=True)
             db = root / 'lib/apk/db/installed'
-            db.write_text('P:kernel\nV:6.12\n\nP:modemmanager\nV:1.22.0-r2512\n\n')
-            (root / 'etc/apk/world').write_text('kernel\nmodemmanager=1.22.0-r2512\n')
+            db.write_text('P:kernel\nV:6.12\n\nP:wpad-basic-mbedtls\nV:1\n\nP:modemmanager\nV:1.22.0-r2512\n\n')
+            (root / 'etc/apk/world').write_text('kernel\nwpad-basic-mbedtls\nmodemmanager=1.22.0-r2512\n')
             packages = assembly.ApkPackages(root, Path('/not/executed'), Path('/not/executed'))
             def refreshed(*args):
                 self.assertEqual(args, ('--force-refresh', 'update'))
@@ -141,6 +145,7 @@ class ReleaseTests(unittest.TestCase):
                 packages.prepare()
             command.assert_called_once()
             self.assertNotIn('P:kernel', db.read_text())
+            self.assertNotIn('P:wpad-basic', db.read_text())
             self.assertIn('P:modemmanager\nV:1.22.0-r2512', db.read_text())
             self.assertEqual((root / 'etc/apk/world').read_text(), 'modemmanager=1.22.0-r2512\n')
 

@@ -59,8 +59,12 @@ while [ "$i" -lt "$READY_POLLS" ]; do
     if [ "$phase" = prepare ]; then
         # DMS alone is not readiness. Require NAS, UIM and WDA too; no QMI
         # setters and no MM modem object exist during this settling window.
+        # Vendor IPA-v2 WDA GET requires the same embedded/1 endpoint used by
+        # DPM and managed MM. Endpoint-less GET returns InvalidArgument forever,
+        # blocking daemon launch and therefore every NET replay on respawn.
         if qmi_read --dms-get-operating-mode && qmi_read --nas-get-serving-system &&
-           qmi_read --uim-get-card-status && qmi_read --wda-get-data-format; then
+           qmi_read --uim-get-card-status &&
+           qmi_read --wda-get-data-format=ep-type=embedded,ep-iface-number=1; then
             if [ "$previous" = "$ifindex" ]; then stable=$((stable + 1)); else stable=1; fi
             previous=$ifindex
             ipa_ready; rc=$?

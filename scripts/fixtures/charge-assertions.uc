@@ -6,7 +6,22 @@ function reject(p, label) {
  try { control(p); } catch (e) { refused = true; }
  check(refused && length(writes) == before, label);
 };
-check(status().supported && !status().enabled && !status().bypass, 'audited ABI is available, opt-in default, no bypass claim');
+check(status().supported && status().enabled && status().limit == 90 && status().hysteresis == 5 && !status().bypass, 'shipped policy is enabled at 90 with hysteresis 5, no bypass claim');
+files[B+'capacity'] = '89\n';
+check(!tick().owned, 'boot sample below 90 waits without a control RPC');
+files[B+'capacity'] = '90\n';
+check(tick().inhibited, 'boot sample at 90 enforces shipped policy without a control RPC');
+files[B+'capacity'] = '89\n';
+check(tick().inhibited, '90 percent policy holds at 89');
+files[B+'capacity'] = '86\n';
+check(tick().inhibited, '90 percent policy holds at 86');
+files[B+'capacity'] = '85\n';
+check(!tick().owned && text(Q+'restrict_cur') == '1000000', '90 percent policy resumes at 85 and restores current');
+files[B+'capacity'] = '90\n';
+check(tick().inhibited, '90 percent policy re-engages at 90');
+config.enabled = '0';
+check(!tick().owned && !status().enabled, 'disabled UCI setting releases the default policy');
+files[B+'capacity'] = '100\n';
 reject({enabled:true, limit:80, hysteresis:5}, 'confirmation required');
 reject(params(true, 101), 'limit above 100 refused');
 reject(params(true, 49), 'limit below 50 refused');

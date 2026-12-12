@@ -25,6 +25,30 @@ needs either a source-level fix to the warm reset path, or a `pstore` backend th
 hard reset (e.g. a dedicated MTD/PMEM `pstore` partition instead of DRAM). This is tracked on
 the board; see the technical reference for the full evidence.
 
+## Warm-reboot hang — DWC3/ECM source analysis supersedes the IPA theory (10 Dec)
+
+A source-level review of the warm-reboot USB path (kernel `feat/le9uo-switch-zstd` @
+`a6b1b95e`, OpenWrt @ `6a1879e`) replaces the earlier IPA-first explanation. The device
+experiment had already built, flashed and tested the IPA-v2 cleanup notifier and it did
+**not** restore ECM, so no repeat IPA experiment is proposed.
+
+- The analysis identifies a concrete **ECM error-handling defect** and several ways for the
+  ACM serial port to enumerate while the ECM network stays unusable. It does **not** prove a
+  single warm-only root cause: no observed register value, USB trace or blocked stack selects
+  one, and "DWC3 never resets on the new boot" is contradicted by the vendor init sequence.
+- Most targeted proposal: [`warm-reboot-hang-dwc3-ecm.patch`](docs/warm-reboot-hang-dwc3-ecm.patch)
+  — check the previously ignored ECM notification-endpoint enable result, report data-endpoint
+  activation failures, and log interface/alt-setting transitions. This is a small
+  **diagnostic/correctness patch, not a verified warm-reboot repair**.
+- An independent Wayne-only workaround,
+  [`warm-reboot-hang-wayne-hard-reset-workaround.patch`](docs/warm-reboot-hang-wayne-hard-reset-workaround.patch),
+  drops the forced-warm property for this board so ordinary reboots take the hard-reset path.
+  That avoids the suspect reset class but **does not repair warm reboot** and sacrifices
+  ordinary-reboot `ramoops` retention.
+
+No device was contacted and no kernel was built, flashed or rebooted for this analysis.
+Full evidence and limits: [DWC3/ECM source analysis](docs/warm-reboot-hang-dwc3-ecm.md).
+
 ## sysupgrade.bin support — platform hooks added (10 Dec)
 
 `sysupgrade` previously refused every image with
@@ -619,3 +643,44 @@ The phone's kernel has the legacy iptables support used by this image, but not n
 - [Technical reference and troubleshooting](README.md)
 - [Documentation index](docs/README.md)
 - [Reusable guide for porting another phone](docs/guides/porting-new-device.md)
+
+
+---
+
+# Beta polish cycle (2026-12-12)
+
+We reached the original goal — wayne boots OpenWrt as a pocket modem. This cycle is polish, optimization, and bug-fixing, tracked on the `wayne-openwrt-beta` board.
+
+## What landed in the beta7 builds
+
+Both 24.10.4 and 25.12.1 now carry:
+
+- **Modem can start again.** The real blocker was the system D-Bus being blocked by a security sandbox (procd ujail), so ModemManager could never start. We now run D-Bus un-jailed. With D-Bus up, ModemManager reaches the modem.
+- **Wayne Modem menu is back.** It had no parent menu so LuCI hid it; it now sits under the network section.
+- **sysupgrade OTA works.** Fixed the image header reader (it mis-read bytes on the phone) and the config-preserving upgrade path, so future updates can be installed over SSH without the recovery zip.
+- **Config is preserved.** Recovery flashes back up `/etc/config` and restore it; the new sysupgrade path stages and restores config too.
+
+## What we're fixing right now (polish cycle)
+
+1. **Modem still crash-loops at startup.** D-Bus is fixed, and manually nudging the modem's data port makes it work — so the hardware and kernel are fine. The bug is in the *startup ordering*: the data-port event isn't reaching ModemManager in time during a normal boot. Root-causing and fixing that now.
+2. **Modem menu polish** — keep a dedicated modem menu (Wayne Modem, Wayne Radio, SMS Manager), restore the missing SMS Manager, and make the dashboard **interactive/animated** again (it renders static right now).
+3. **AdGuard Home + Docker** — both installed but not actually running on 25. Getting them started and reachable.
+4. **Package parity (24 vs 25)** — everything that installed fine on 24 should work on 25.
+5. **Cellular menu, SD-card/emulated storage read-write, wireless mesh (802.11s).**
+6. **USB-boot track** — boot a wayne with a broken (read-only) eMMC from a USB flash drive: a special `boot-usb.img` + a flashable `rootfs-usb.img`, built in parallel.
+
+## Honest status
+
+- Modem is **not** fully working yet — it crash-loops at boot. The fix is in progress at the startup layer (not the kernel).
+- Everything else is in active polish. We publish both a 24 and a 25 build with a flashable zip **and** a sysupgrade image on every release.
+
+## Housekeeping (2026-12-12): saved an at-risk source snapshot
+
+We found some modem-mapper source code (`pd-mapper.c`) sitting in a folder that
+was never hooked into the build and had nowhere safe to be saved — its history
+was corrupted and it pointed at a dead folder, so the edits could have been lost.
+Nothing in the router build uses this code, so this is purely a backup, not a
+feature. We copied the exact files and the uncommitted changes into
+`docs/archive/` and pushed them to GitHub so they can't disappear. No router
+behaviour changes. Whether to properly fold this code into the project (or wire
+it up as a real submodule) is still an open decision.
