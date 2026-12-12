@@ -73,7 +73,7 @@ jobs:
           sudo tar -xzf source/rootfs.tar.gz --numeric-owner -C source/root
           test -f source/root/bin/busybox-static
           qemu-aarch64-static source/root/bin/busybox-static --list > source/applets
-          for a in sh mount umount switch_root blkid readlink blockdev mknod sleep; do
+          for a in sh mount umount switch_root blkid readlink blockdev mdev mknod sleep; do
             grep -Fxq "$a" source/applets
           done
           # readelf must find no dynamic interpreter in the pre-root shell.

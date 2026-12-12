@@ -4,7 +4,8 @@ export PATH=/bin
 B=/bin/busybox-static
 $B --install -s /bin
 mkdir -p /dev /proc /sys /tmp /mnt/lower /mnt/root /mnt/ram
-mount -t devtmpfs devtmpfs /dev || exit 1
+. /usb-root.sh
+usbroot_devfs || { echo 'USBROOT: cannot mount /dev'; while :; do $B sh; sleep 1; done; }
 [ -e /dev/console ] || mknod -m 600 /dev/console c 5 1
 [ -e /dev/null ] || mknod -m 666 /dev/null c 1 3
 exec </dev/console >/dev/console 2>&1
@@ -15,21 +16,26 @@ fatal() {
 mount -t proc proc /proc || fatal 'proc mount'
 mount -t sysfs sysfs /sys || fatal 'sysfs mount'
 mount -t tmpfs -o mode=1777 tmpfs /tmp || fatal 'tmpfs mount'
-. /usb-root.sh
+mdev -s || fatal 'initial device-node discovery'
 usbroot_defaults
 usbroot_parse "$(cat /proc/cmdline)" || fatal 'invalid usbroot.* argument'
 echo "USBROOT: disconnect PC, attach OTG stick; delay=$USBROOT_DELAY timeout=$USBROOT_TIMEOUT"
 # Block normal userspace block writes to eMMC. This is not a hardware write blocker.
-for disk in /dev/mmcblk*; do
-    [ -b "$disk" ] || continue
-    blockdev --setro "$disk" || fatal "cannot protect $disk"
-done
+protect_emmc() {
+    for disk in /dev/mmcblk*; do
+        [ -b "$disk" ] || continue
+        blockdev --setro "$disk" || fatal "cannot protect $disk"
+    done
+}
+protect_emmc
 # Fastboot used gadget mode. Do not build an ACM/ECM gadget in this initramfs.
 sleep "$USBROOT_DELAY"
 usbroot_host || fatal 'host role control unavailable'
 TARGET=
 elapsed=0
 while [ "$elapsed" -lt "$USBROOT_TIMEOUT" ]; do
+    mdev -s || fatal 'device-node discovery'
+    protect_emmc
     usbroot_find && break
     rc=$?
     [ "$rc" -ne 2 ] || fatal 'multiple USB roots match; attach only one image'

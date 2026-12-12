@@ -41,6 +41,13 @@ The source release must already contain `rom-boot.img`, `rootfs.tar.gz` and the
 normal flashable ZIP, and GitHub SHA256 digests for the first two. Sources and
 USB commit/run/tool revisions are written to `USB-PROVENANCE.json`.
 
+**CI discovery:** the selected normal release's embedded config has
+`CONFIG_DEVTMPFS` disabled even though the normal requested fragment says `=y`.
+The USB bootstrap therefore mounts tmpfs `/dev` when devtmpfs is unavailable,
+runs the shipped static BusyBox `mdev -s` after mounting sysfs and on every
+USB discovery iteration, and CI requires that actual applet. No normal kernel
+or fragment was changed to conceal this mismatch.
+
 Outputs:
 
 - `boot-usb.img`: Android boot image with the source kernel/DTBs/cmdline and a

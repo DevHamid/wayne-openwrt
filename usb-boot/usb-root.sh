@@ -1,4 +1,8 @@
 # Shared by init and host-side control-flow fixtures. No eval/source of cmdline.
+usbroot_devfs() {
+    mount -t devtmpfs devtmpfs /dev 2>/dev/null ||
+        mount -t tmpfs -o mode=0755 tmpfs /dev
+}
 usbroot_defaults() {
     USBROOT_LABEL=WAYNE_ROOT
     USBROOT_DELAY=15

@@ -79,6 +79,18 @@ class USBTests(unittest.TestCase):
             self.assertEqual(run.returncode, 2)
             self.assertEqual(run.stdout.strip(), '')
 
+    def test_devfs_falls_back_to_tmpfs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            mount = tmp / 'mount'
+            log = tmp / 'calls'
+            mount.write_text('#!/bin/sh\necho "$*" >> "$LOG"\n[ "$2" = tmpfs ]\n')
+            mount.chmod(0o755)
+            run = subprocess.run(['sh', '-c', '. "$1"; usbroot_devfs', 'fixture', str(ROOT / 'usb-boot/usb-root.sh')],
+                                 env=dict(os.environ, PATH=str(tmp) + ':' + os.environ['PATH'], LOG=str(log)), capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(log.read_text().splitlines(), ['-t devtmpfs devtmpfs /dev', '-t tmpfs -o mode=0755 tmpfs /dev'])
+
     def test_sanitization_isolated_from_normal_source(self):
         packer = module('pack-usb-rootfs')
         with tempfile.TemporaryDirectory() as tmp:
