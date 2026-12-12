@@ -41,8 +41,8 @@ jobs:
       - name: Install image tools (no local or normal-workflow build)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq cpio e2fsprogs qemu-user-static binutils
-      - name: USB unit and real raw-image tests
+          sudo apt-get install -y -qq cpio e2fsprogs qemu-user-static binutils xz-utils
+      - name: USB unit and compressed-image tests
         env:
           USB_IMAGE_TEST: '1'
         run: |
@@ -82,9 +82,9 @@ jobs:
         run: |
           python3 scripts/pack-usb-boot.py --mkboot mkboot --source-boot source/rom-boot.img \
             --busybox source/root/bin/busybox-static --out out
-      - name: Build flashable rootfs-usb.img (whole-disk MBR + ext4)
+      - name: Build flashable rootfs-usb.img.xz (whole-disk MBR + ext4)
         run: |
-          sudo --preserve-env=TMPDIR python3 scripts/pack-usb-rootfs.py source/root out/rootfs-usb.img --size-mib "$IMAGE_SIZE_MIB"
+          sudo --preserve-env=TMPDIR python3 scripts/pack-usb-rootfs.py source/root out/rootfs-usb.img.xz --size-mib "$IMAGE_SIZE_MIB"
           sudo chown -R "$(id -u):$(id -g)" out
           cp docs/wayne-usb-boot.md out/USB-BOOT.md
           python3 - <<'PY'
@@ -100,7 +100,7 @@ jobs:
                       'radio_autostart': False, 'gadget_autostart': False}
           (p/'USB-PROVENANCE.json').write_text(json.dumps(manifest, indent=2)+'\n')
           files = sorted(f for f in p.iterdir() if f.is_file())
-          expected = {'boot-usb.img', 'rootfs-usb.img', 'USB-BOOT.md', 'USB-PROVENANCE.json',
+          expected = {'boot-usb.img', 'rootfs-usb.img.xz', 'USB-BOOT.md', 'USB-PROVENANCE.json',
                       'rootfs-usb.layout.json', 'usb-kernel.config', 'usb-initramfs.cpio.gz'}
           assert {f.name for f in files} == expected, 'unexpected/missing USB assets'
           (p/'USB-SHA256SUMS').write_text(''.join(hashlib.file_digest(f.open('rb'),'sha256').hexdigest()+'  '+f.name+'\n' for f in files))
@@ -137,17 +137,18 @@ jobs:
         with:
           name: wayne-usb-rescue
           path: out
-      - name: Attach only new USB assets to existing normal release and read back
+      - name: Publish USB assets to existing normal release and read back
         run: |
           set -euo pipefail
           (cd out && sha256sum -c USB-SHA256SUMS)
-          # No --clobber, no release creation, no tag push, no changes to normal assets/body.
-          gh release upload "$SOURCE_RELEASE" --repo "$GITHUB_REPOSITORY" \
-            out/boot-usb.img out/rootfs-usb.img out/USB-SHA256SUMS out/USB-PROVENANCE.json \
+          # Refresh only USB assets; retain the normal release assets and remove the obsolete 1 GiB raw disk after upload succeeds.
+          gh release upload "$SOURCE_RELEASE" --repo "$GITHUB_REPOSITORY" --clobber \
+            out/boot-usb.img out/rootfs-usb.img.xz out/USB-SHA256SUMS out/USB-PROVENANCE.json \
             out/USB-BOOT.md out/rootfs-usb.layout.json out/usb-kernel.config out/usb-initramfs.cpio.gz
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$SOURCE_RELEASE" > release-after.json
           python3 - <<'PY'
-          import hashlib, json, pathlib
+          import hashlib, json, pathlib, subprocess, os
+          endpoint=f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/{os.environ['SOURCE_RELEASE']}"
           r=json.load(open('release-after.json'))
           assets={a['name']:a for a in r['assets']}
           for p in pathlib.Path('out').iterdir():
@@ -156,4 +157,10 @@ jobs:
               assert a['state']=='uploaded' and a['size']==p.stat().st_size
               assert a['digest']=='sha256:'+hashlib.file_digest(p.open('rb'),'sha256').hexdigest()
               print(a['browser_download_url'])
+          old=assets.get('rootfs-usb.img')
+          if old:
+              subprocess.run(['gh','api','-X','DELETE',f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/assets/{old['id']}"], check=True)
+          updated=json.loads(subprocess.check_output(['gh','api',endpoint], text=True))
+          names={a['name'] for a in updated['assets']}
+          assert 'rootfs-usb.img.xz' in names and 'rootfs-usb.img' not in names
           PY
