@@ -19,6 +19,10 @@ def main():
     p.add_argument('--busybox', type=Path, required=True)
     p.add_argument('--out', type=Path, required=True)
     a = p.parse_args()
+    a.mkboot = a.mkboot.resolve()
+    a.source_boot = a.source_boot.resolve()
+    a.busybox = a.busybox.resolve()
+    a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='usb-bootstrap-') as tmp:
         tmp = Path(tmp)
@@ -39,8 +43,10 @@ def main():
         ramdisk = a.out / 'usb-initramfs.cpio.gz'
         ramdisk.write_bytes(gzip.compress(cpio.stdout, mtime=0))
         packed = tmp / 'boot-usb.img'
+        # The shared packer invokes unpack_bootimg without --out; confine its
+        # default out/kernel and out/ramdisk to scratch, never our USB assets.
         subprocess.run([sys.executable, str(ROOT / 'scripts/pack-boot.py'), str(a.mkboot), str(a.source_boot),
-                        str(unpacked / 'kernel'), str(ramdisk), str(packed)], check=True)
+                        str(unpacked / 'kernel'), str(ramdisk), str(packed)], cwd=tmp, check=True)
         shutil.copy2(packed, a.out / 'boot-usb.img')
         image = a.out / 'boot-usb.img'
         if image.stat().st_size >= 33554432 or image.read_bytes()[:8] != b'ANDROID!':
