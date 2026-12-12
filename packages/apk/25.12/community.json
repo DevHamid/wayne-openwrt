@@ -1,0 +1,218 @@
+{
+  "source_run": "47987897198",
+  "source_commit": "00faded782452ff8984b73515b8a5e856b7c8036",
+  "source_artifact": "16135709992",
+  "source_artifact_digest": "sha256:52dc87cc90822268b34c0683847354292203ef7849e219dd9b7b1c9d5086fa74",
+  "packages": [
+    {
+      "name": "luci-app-guest-wifi",
+      "version": "2.0.1-r2",
+      "source_file": "luci-app-guest-wifi_2.0.1-r2_all.ipk",
+      "source_sha256": "9e809df0f457e8ce42254c66efb5ebf95dba2e8a209393f155565ddbeeca1ede",
+      "depends": [
+        "libc",
+        "luci-base",
+        "luci-compat",
+        "luci-lua-runtime"
+      ],
+      "file": "luci-app-guest-wifi-2.0.1-r2.apk",
+      "sha256": "c2063508877e9fc190876c9502a3a612bcec0e1af92c1ccabd2ee737f9636c64",
+      "payload_sha256": {
+        "etc/init.d/guest-wifi": "0d1225c1eb4eaa726a60797b47654c3ac86ec92c0212fd2f754129d81e8bda80",
+        "etc/uci-defaults/40_luci-guest-wifi": "7c38bb5b7069854099ef1c42f4faacd93617093209d40f7552f0e2f47d0767bb",
+        "lib/upgrade/keep.d/luci-app-guest-wifi": "5ab8b81c8642e794da373f6cf4879bb03b9a46bd6a08aa3f7677a0171ae05736",
+        "usr/lib/lua/luci/controller/guest-wifi.lua": "37ee1f6e67f19334d48e9f5e49b783d03d7663c03b7534390bf117d9d1e3bb82",
+        "usr/lib/lua/luci/model/cbi/guest-wifi/wifi.lua": "62941733f80fbf62abd39da59e0d180d1f06f8303fa3e149a1096fd2765e3beb",
+        "usr/share/luci/menu.d/luci-app-guest-wifi.json": "a692884ccc14dad918f038ff4749a41a25cae429be0c730d109db8b8ffa26519",
+        "usr/share/rpcd/acl.d/luci-app-guest-wifi.json": "d7b06d5f6dc37f43ab13b9a970260c03f0e77594446e00f16ec1dcc4a5280138",
+        "www/luci-static/resources/view/guest-wifi/wifi.js": "ec07af45db2083ce1c213696b642b9683ca88f5ee896f44d8c233adff42c8714"
+      }
+    },
+    {
+      "name": "luci-app-advanced",
+      "version": "1.20-r1",
+      "source_file": "luci-app-advanced_1.20-r1_all.ipk",
+      "source_sha256": "6deede5d790f6a6e77755820f6543a79ab08f6f9c6d0f598191667da2eb95d0f",
+      "depends": [
+        "libc",
+        "luci-lua-runtime"
+      ],
+      "file": "luci-app-advanced-1.20-r1.apk",
+      "sha256": "a0a5985666a5ff960b54868e76e2372f9a41e1f62bdd718bc1ec7294603b021c",
+      "payload_sha256": {
+        "bin/ipmode4": "9545465aa88352c6bf309514fb1fe8082de90d562b1608678d4aa97cbb0b35fe",
+        "bin/ipmode6": "d129d515650fff814672d2033de74756462e9fc0628639da0ee9202e15da7d4a",
+        "bin/normalmode": "b039c97f622122e0cdcfcae028e6fdf0f568180e0539319a91df2962bcbf7178",
+        "bin/nuc": "a17cb76e176db72cbb16a89244177d6547c921a80576bdafadf52ed816424376",
+        "etc/config/advanced": "f0958a00eb650af4b278f41dfe304522c3f942b7969a3bf58fbb8de4f6425574",
+        "etc/uci-defaults/40_luci-fb": "af8d965ba7cd745a1ac4d9075ffd1c723c696b7d64580f9c96ec6dcab3b1eaa0",
+        "usr/lib/lua/luci/controller/advanced.lua": "dbf7b4fe12e0221b965071dcac558f234e38c50171bd18c70b02acb10e6ed1b0",
+        "usr/lib/lua/luci/controller/fileassistant.lua": "20cc54e74ae17093fe33f77a1bbc014a383588889602d9579205bf689aef4195",
+        "usr/lib/lua/luci/model/cbi/advanced.lua": "2ec15fd499f17b7d24ca1a6cbe5b8700d141251c811b337e1a43a06462e415cf",
+        "usr/lib/lua/luci/view/fileassistant.htm": "6685ad8c73a4a4f3f4f706d883340b16207946db4feffc274e9f6462188e4da6",
+        "usr/lib/lua/luci/view/filebrowser.htm": "625503e4179f5104a79f2143cf77b270ceac8cb05d17be6b7f13f079fbf41308",
+        "usr/share/luci/menu.d/luci-app-advanced.json": "c46e9ccd967fb1fcea7a69860949f1892114642497fdfc2c98c85d129a3f974b",
+        "usr/share/rpcd/acl.d/luci-app-advanced.json": "08717318e7d829a7833134d0ace825db29f9d713b4a083f487fd43d5fa665ab6",
+        "www/luci-static/resources/fileassistant/fb.css": "7d26ce6061014ae7d67fac7dd101e598057897ad01ab892b2f58968c5bc8debd",
+        "www/luci-static/resources/fileassistant/fb.js": "8579223923f86dc429e4d7884f1faafa6fdd8b57aae94b26fb01e24aa3434fbc",
+        "www/luci-static/resources/fileassistant/file-icon.png": "4be9c1bd9cda5abba3f69e7138719dda23da5bca65e36bc65c009dc139690aa5",
+        "www/luci-static/resources/fileassistant/folder-icon.png": "57c1dea87401503dedb105f2b4539043f94150dc8e14a37f84fd1e6ca1d74e63",
+        "www/luci-static/resources/fileassistant/link-icon.png": "e014e2d8cc66ed08d683d89ec769e348fb835d52f9f4cb8a60250dcfa6f9885e"
+      }
+    },
+    {
+      "name": "luci-app-store",
+      "version": "0.2.1-r1",
+      "source_file": "luci-app-store_0.2.1-r1_all.ipk",
+      "source_sha256": "d215e039391f3bd38c62ae88bc0513bcef64d5f09f02e3ee3c950690c65194ec",
+      "depends": [
+        "curl",
+        "libc",
+        "libuci-lua",
+        "luci-compat",
+        "luci-lib-taskd",
+        "luci-lib-taskd>=1.0.19",
+        "luci-lua-runtime",
+        "mount-utils",
+        "tar"
+      ],
+      "file": "luci-app-store-0.2.1-r1.apk",
+      "sha256": "e0c2f8bda03e1ebcabec64ca6550ff28757f42c2028a8a7f71d4a82f22ce8ef3",
+      "payload_sha256": {
+        "bin/is-opkg": "6028c5e8c6b3c4224658b5348582096b099b88dffe16a580c6967ec7a634b865",
+        "etc/.app_store.version": "bc207995a0754369f9670d5943d764f194768c11dbca9f6c1e52437bf7a2a006",
+        "etc/config/istore": "d29f96859c2ef79306257e079873a4ac9080f23980d9b34202aff3be44a6cfde",
+        "etc/init.d/istore": "993c4e9baeb60578c452c314b6eb33a0c5f81f5b32c06c52317dd8e1bc66518e",
+        "etc/uci-defaults/luci-app-store": "5fdb6052cc0e939e372d0a755140a44231f8b78ccaf4d6c560a9078cad5ce06c",
+        "lib/upgrade/keep.d/luci-app-store": "e31f3d7d3d192628e99880ee5972e057fb6e44b49684acc8b5a1bbc7e413f047",
+        "usr/lib/lua/luci/controller/store.lua": "ad13e076cc935d11f698655b48a706d71d21c925b432abc3ce2d39174066f609",
+        "usr/lib/lua/luci/i18n/iStore.zh-cn.lmo": "c0d6f4e8acf851de3d3ec9927a4681997feae0f8a5dde4a92906649c16c124be",
+        "usr/lib/lua/luci/i18n/iStore.zh-tw.lmo": "2b8c857543b84f1f60d347a7d62f639b96e9c0d0cb2879c23127ad9c3eead977",
+        "usr/lib/lua/luci/view/store/main.htm": "fd1d56a7b2dbacc4ff1f321dd967503515864681db76e0e9c1a9b6171a28fa6b",
+        "usr/libexec/istore/backup": "c0ad05791e7886b4e17f76e4bb02d0263ac29e49d9307f4151496ed12a7b8c8c",
+        "usr/libexec/istore/docker": "b4a60fb666fca1bfb93353f24a4fe5f1d9f977f07c6426f388ca6ca45b17997b",
+        "usr/libexec/istore/ipkg-build": "e90c6b1ce3161065557cbad90cdaf15b2b210321f67f12897d9db6a92ff6e96d",
+        "usr/libexec/istore/ipv4-bin/curl": "93d29e8660022ad0d393b3ca0ee96c645dbc3cb9c6494c5cbb360ca09a7a760c",
+        "usr/libexec/istore/ipv4-bin/wget": "891df45083cffd41ca9526efd7e59c7e4e06baac8fc9ac1dd448fc5c82c13cdd",
+        "usr/libexec/istore/mirror-bin/curl": "eb15550abfa1239911805788925e3118d3f3c7265ee8e5fd3f6437132f201143",
+        "usr/libexec/istore/mirror-bin/wget": "99553dadf05d5d27f1738e39936fe09c99b83726f44dca6a6c79c70c9fb1d095",
+        "usr/libexec/istore/overlay-backup": "0d17e26b268341945ca3fe5e705bbe51e1f306092e7713e1ad251a371d1d6b8b",
+        "usr/share/opkg/intercept/rm": "189b98da04cad3fdda974cda80c942fd862d006ccfb185c0333c168e889daa8b",
+        "usr/share/rpcd/acl.d/luci-app-store.json": "e841a55e981e895077ce6e8b44f56a8ae601f17874f77983e1cf42fa8c94b0ff",
+        "www/luci-static/istore/i18n/en.json": "037d5d476a614ed288418d71b92dbb2740e3722d7545b8956927e62d73ffaf03",
+        "www/luci-static/istore/i18n/zh-cn.json": "8508da8aa8cc2540dbea8b4d37937e983c81d475694120e4685c210045e62149",
+        "www/luci-static/istore/index.js": "fdfe3027c54df93eb989a332beb68362d3d4cba72477be5b0bb48b5d4c5bf775",
+        "www/luci-static/istore/style.css": "83dd67386f5281c2f1e9d63cc45a63fecf969f6c11edc2862697aa9d057c3313",
+        "www/luci-static/istore/vendor.js": "6b98806771045d5c4d354837055414fb336439c793c99ef6fc8bafae9f8ddd18"
+      }
+    },
+    {
+      "name": "luci-app-mini-diskmanager",
+      "version": "1.0.29-r20260215",
+      "source_file": "luci-app-mini-diskmanager_1.0.29-r20260215_all.ipk",
+      "source_sha256": "c868d5fbed38f63a77b3682f0e34d4d267eed771a189f37117b49700cb883df8",
+      "depends": [
+        "block-mount",
+        "fdisk",
+        "libc",
+        "lsblk",
+        "luci-base",
+        "parted"
+      ],
+      "file": "luci-app-mini-diskmanager-1.0.29-r20260215.apk",
+      "sha256": "a5ebe01a37bc3f9a19b9264c0b68fa1471ca252af99dfe003ccc9975c26590c5",
+      "payload_sha256": {
+        "etc/config/mdmconfig": "9c72eec035aa7807b5fa489895ee329b5499f14dccc06435884a23a01a3fad8e",
+        "etc/uci-defaults/setup_prm.sh": "aad6d34615f88659396e54d0c141480b6fa47fe1353150579f7d864c3f18d69e",
+        "usr/libexec/rpcd/minidiskmanager": "cd3193acd85488abf21ee39168558221eadaff0ea0973e48a60376fd7ba707eb",
+        "usr/share/luci/menu.d/luci-app-mini-diskmanager.json": "ef336c0645b9c526e56d64202c483ebea548be15888e2c27ce5d326ade7a8a4f",
+        "usr/share/rpcd/acl.d/luci-app-mini-diskmanager.json": "92e1643d18e09b72f82426c7fa4a9464e45ab877d74ceffec1e6279fb5b608c5",
+        "www/luci-static/resources/view/mdmconfig.js": "8bb4eb46448ed2faf915aae4338f274cfb9a67d811c2879c25bb3923c6b89a70",
+        "www/luci-static/resources/view/mdmsupport.js": "d9f456b3b04e5e9d10dee72925aabbfa3b951d86ee443327218165564820253f",
+        "www/luci-static/resources/view/minidiskmanager.js": "ffb86445735ab4c5079d8bc74e73fdee3ebbae4a2a24b78783695c12fa444ab9"
+      }
+    },
+    {
+      "name": "luci-app-tailscale-community",
+      "version": "0.261208.16848",
+      "source_file": "luci-app-tailscale-community_0.261208.16848_all.ipk",
+      "source_sha256": "4ae6d2ecead7f5d17d54148b0ffd385e8dd92aab282bb8001fdf7d88018080e6",
+      "depends": [
+        "libc",
+        "tailscale",
+        "ip-full",
+        "luci-base"
+      ],
+      "file": "luci-app-tailscale-community-0.261208.16848.apk",
+      "sha256": "408f5b57194e0bfd4647483bb34482b4d0561f7566fab7de918389f03b9479bf",
+      "payload_sha256": {
+        "etc/init.d/tailscale-settings": "41457bfc4d5d33fe7353c83baf35a985b42ba407894c33259b504fdb40010618",
+        "usr/libexec/tailscale-setup-firewall": "85a2622d601d39667de0844f13c533c38056a0daadeae9e741b4e5e0e086b217",
+        "usr/share/luci/menu.d/luci-app-tailscale-community.json": "941f02d8ad8e7f18522f9fe5b295483940d4952c79c610cb33df59a989add876",
+        "usr/share/rpcd/acl.d/luci-app-tailscale-community.json": "db2fcfab981fed8484d9355149c6c297d4b6785c6bfdb4d657fdfe09b1ea5e0b",
+        "usr/share/rpcd/ucode/tailscale.uc": "f92a954dc8cb489c0f29142d3fa6fd299321813f307d76e9221cbdf21e346d56",
+        "www/luci-static/resources/view/tailscale.js": "a1f790f2958f950c7c438076d0e9cb3d09b823966cf943df66ff61efa2403778"
+      }
+    },
+    {
+      "name": "luci-lib-taskd",
+      "version": "1.0.26",
+      "source_file": "luci-lib-taskd_1.0.26_all.ipk",
+      "source_sha256": "6fce87ff772bd5c3552fa5079f1777a9f3cb3ed99953716c93588753959e4446",
+      "depends": [
+        "libc",
+        "luci-lib-xterm",
+        "luci-lua-runtime",
+        "taskd",
+        "taskd>=1.0.3"
+      ],
+      "file": "luci-lib-taskd-1.0.26.apk",
+      "sha256": "8f11750bb4e17d85f60aac0c2ab2c612ee7cb5ce33bd61fcadeb48ff7aed9112",
+      "payload_sha256": {
+        "usr/lib/lua/luci/controller/tasks-lib.lua": "06c0d63bf5c782fc617f4d1aecfeed5a49e297a96f301646db16f93dd40343a0",
+        "usr/lib/lua/luci/i18n/lib-tasks.zh-cn.lmo": "892333a50463fb154fb3f1a358b3060768271c7bf669adb567d2a36199d06809",
+        "usr/lib/lua/luci/model/tasks.lua": "40a02ff856aebba65ee5a29085441b5bee64a32944f75a034e46a2d6503e8ecc",
+        "usr/lib/lua/luci/view/tasks/docker.htm": "c15b3765d51edff352b963afa6ccdf67de906960508f70ff69b634e93bcc2761",
+        "usr/lib/lua/luci/view/tasks/embed.htm": "56758e3dee22b35ff27adf4bab95ca9878ba1649ccaa8d3b53a5a7571c320553",
+        "www/luci-static/resources/tasks/tasks.css": "7e3553b07ce3e7c60a46a3457b682a0b757e22f3401f98a8b9ac8d4a252d073a",
+        "www/luci-static/resources/tasks/tasks.js": "b60bea924cdee0ed0af570cb6f0d2ffd0dba215dc0ab0b84a55ae1e3b425e3b2"
+      }
+    },
+    {
+      "name": "luci-lib-xterm",
+      "version": "4.18.0",
+      "source_file": "luci-lib-xterm_4.18.0_all.ipk",
+      "source_sha256": "3bac261b7ebe056cbc55cc98aa82fadac010bc58c08d85b1460c81eae42814f5",
+      "depends": [
+        "libc",
+        "luci-lua-runtime"
+      ],
+      "file": "luci-lib-xterm-4.18.0.apk",
+      "sha256": "fe62e7d50566a2a2b95bb1203c32cede6e6408e4abaac54013437a642b379447",
+      "payload_sha256": {
+        "usr/lib/lua/luci/view/xterm/embed.htm": "fdb38a95182309fa82dff860de3ae786cd264db02f5809d3aeca83d935c3c295",
+        "www/luci-static/resources/xterm/xterm.css": "8a8bcf920601b05063478294e53d4e211f90ab08c4581b1077cfee4f0be857d1",
+        "www/luci-static/resources/xterm/xterm.js": "489280e3ff7aaefd5d7f81c18587efbd78ec98fa0d42e40cf54217b006224a86"
+      }
+    },
+    {
+      "name": "taskd",
+      "version": "1.0.3-r2",
+      "source_file": "taskd_1.0.3-r2_all.ipk",
+      "source_sha256": "7887ca24d5ff8ff8e81e46cd850d0a3b10e3f79cfde409d8431d094719dc51bd",
+      "depends": [
+        "coreutils",
+        "coreutils-stty",
+        "libc",
+        "procd",
+        "script-utils"
+      ],
+      "file": "taskd-1.0.3-r2.apk",
+      "sha256": "093abcae03d8616ffb288af835a80769c74a5974d35263e1e3dee09e04466c7d",
+      "payload_sha256": {
+        "etc/init.d/tasks": "447d2318aa5c9e5a19dc6be9b06b6c18d948f9d196669e99b265c4868058ccda",
+        "usr/libexec/taskd": "0bc776d02bd19e557d2f6371ae722ee10f009f02ae67929ea7bb0479de99b328"
+      }
+    }
+  ]
+}

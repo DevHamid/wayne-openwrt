@@ -1,8 +1,26 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 10 December 2026**
+**Plain-English status · 12 December 2026**
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
+
+## 25.12 app-set parity — offline install gate (12 Dec)
+
+The 24.10.4 inventory has 22 user-facing package identities and 19 app routes.
+The observed 25.12.1 beta7 rootfs lacked Advanced, Guest WiFi, Mini Disk Manager,
+SMS Manager, iStore, and Tailscale Community; the evidence and pinned image
+inventories are in [`docs/evidence/apk-app-parity.json`](docs/evidence/apk-app-parity.json).
+
+The 25.12.1 assembler now includes five native noarch APK ports from pinned 24
+community IPKs, plus the existing native SMS Manager APK. The parity gate checks
+installed package identities, menu routes/parents, ACLs, and real views. A real
+offline APK install fixture passed on the pinned beta7 rootfs (22 package
+identities, 19 routes); five parity tests and 17 assembler tests passed. Tailscale
+1.106.4-r1 is repacked with only its incompatible `kmod-tun` dependency removed.
+
+No ROM/rootfs build, release, or device action was performed. This verifies the
+APK installation and app surfaces in the fixture, not a rebuilt or flashed 25.12
+image; normal CI assembly remains the next image-level check.
 
 ## Warm-reboot hang — root cause of the missing crash logs pinned (10 Dec)
 

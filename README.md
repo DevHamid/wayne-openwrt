@@ -4,6 +4,30 @@
 
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
+
+## 24/25 user-facing app parity (12 December 2026)
+
+The pinned 24.10.4 inventory contains 22 user-facing package identities and 19
+app routes. The observed 25.12.1 beta7 rootfs is missing six packages:
+Advanced, Guest WiFi, Mini Disk Manager, SMS Manager, iStore, and Tailscale
+Community. The exact source inventories, route/ACL evidence, and image hashes
+are recorded in [`docs/evidence/apk-app-parity.json`](docs/evidence/apk-app-parity.json);
+that is a historical image audit, not proof about a newer build.
+
+The 25.12.1 assembler now installs five data-only community apps as native
+noarch APKs converted from checksum-pinned 24 IPKs. SMS Manager uses the existing
+native APK port and is included in the same strict parity set. The real Tailscale
+1.106.4-r1 APK is adapted only to remove the unavailable `kmod-tun` metadata
+requirement for the reused vendor kernel; no foreign module is installed.
+
+`check-app-parity.py` gates package identities, menu parents/routes, read ACLs,
+and view/controller payloads. The offline fixture installed the APKs with the
+actual APK solver against the pinned beta7 rootfs, with network, repositories,
+and package scripts disabled; it passed all 22 package identities and 19 routes.
+The five parity tests and all 17 existing 25.12 assembler tests pass. No ROM or
+rootfs build, release, device action, or runtime-app claim was made. A new 25.12
+image still needs its normal CI assembly before it can be said to ship this set.
+
 ## LTE boot readiness gate (8 December 2026)
 
 **CI assembly passed on the first attempt:**

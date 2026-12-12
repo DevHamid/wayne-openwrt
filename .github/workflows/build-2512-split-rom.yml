@@ -38,6 +38,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test release isolation
         run: python3 scripts/test-2512.py -v
+      - name: Test 24/25 app-set parity
+        run: python3 scripts/test-app-parity.py -v
       # Reuse the proven managed r24 source patch + C glue, not its 24 SDK binary.
       - uses: actions/checkout@v4
         with:

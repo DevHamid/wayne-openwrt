@@ -36,10 +36,12 @@ THEME_FEED = ('https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/' +
 THEME_PACKAGES = {'luci-theme-aurora': '1.4.4-r20261209',
                   'luci-app-aurora-config': '1.2.5-r20260920',
                   'luci-theme-shadcn': '0.6.4-r20261209'}
-# These optional community apps still have only 24 SDK IPKs. Never import them.
-OMITTED = ['luci-app-guest-wifi', 'luci-app-store',
-           'luci-app-advanced', 'luci-app-tailscale-community',
-           'luci-app-mini-diskmanager']
+TAILSCALE_VERSION = '1.106.4-r1'
+# The five user-facing community APKs are converted from their checksum-pinned
+# 24 IPKs; SMS Manager is built separately from its pinned noarch payload.
+OMITTED = []
+COMMUNITY_MANIFEST = HERE.parent / 'packages/apk/25.12/community.json'
+COMMUNITY_PACKAGES = json.loads(COMMUNITY_MANIFEST.read_text())['packages']
 # The feed's newer stock MM must not supersede the local managed 25 SDK APK.
 MANAGED_MM_VERSION = '1.22.0-r2512'
 REQUESTED = ['iw', 'iwinfo', 'wpad-mbedtls', 'wifi-scripts', 'wireless-regdb',
@@ -48,7 +50,9 @@ REQUESTED = ['iw', 'iwinfo', 'wpad-mbedtls', 'wifi-scripts', 'wireless-regdb',
              'tcpdump', 'ethtool', 'ip-full', 'htop', 'procps-ng', 'rsync',
              'ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'flock', 'rpcd-mod-file',
              'sms-tool', 'adguardhome', 'luci-app-dockerman'] + [
-                 name + '=' + version for name, version in THEME_PACKAGES.items()]
+                 name + '=' + version for name, version in THEME_PACKAGES.items()] + [
+                 package['name'] + '=' + package['version'] for package in COMMUNITY_PACKAGES] + [
+                 'tailscale=' + TAILSCALE_VERSION]
 
 
 # SMS Manager is shell/JS/config only. Repackage its checksum-pinned data
@@ -110,7 +114,7 @@ def apk_records(text):
 
 
 def dep_name(dep):
-    return re.split(r'[<>=~]', dep.lstrip('!'), 1)[0]
+    return re.split(r'[<>=~]', dep.lstrip('!'), maxsplit=1)[0]
 
 
 # These are package-manager metadata exceptions for the reused vendor 4.19
@@ -120,7 +124,7 @@ def dep_name(dep):
 REMOVE_FROM_BASE = frozenset({'libnetfilter-conntrack3'})
 ADAPTED_PACKAGES = ('firewall', 'xtables-legacy', 'ppp', 'libnetfilter-conntrack3',
                     'shellsync', 'dockerd', 'docker', 'docker-compose',
-                    'btrfs-progs', 'iptables-mod-extra')
+                    'btrfs-progs', 'iptables-mod-extra', 'tailscale')
 
 
 def strip_vendor_kernel_deps(name, original):
@@ -143,7 +147,9 @@ def strip_vendor_kernel_deps(name, original):
         # not ship the 6.12 kmod package. shellsync itself remains usable.
         macvlan = name == 'shellsync' and dn == 'kmod-macvlan'
         docker = name in a.KMOD_STRIP_PACKAGES and dn in (a.KMOD_STRIP | a.DROP_DEPS)
-        if builtin or unused or ppp or conntrack_netlink or macvlan or docker:
+        # Match 24's existing, package-scoped CONFIG_TUN=y exception.
+        tun = name == 'tailscale' and dn == 'kmod-tun'
+        if builtin or unused or ppp or conntrack_netlink or macvlan or docker or tun:
             dropped.append(dep)
         else:
             kept.append(dep)
@@ -263,6 +269,27 @@ class ApkPackages:
             if not (self.root / path).is_file():
                 raise ValueError('Missing installed SMS Manager asset: ' + path)
 
+    def community_apks(self):
+        """Only audited native APK artifacts enter the solver; no IPK extraction."""
+        result = []
+        for package in COMMUNITY_PACKAGES:
+            path = COMMUNITY_MANIFEST.parent / 'noarch' / package['file']
+            if a.digest(path.read_bytes()) != package['sha256']:
+                raise ValueError('Community APK checksum failed: ' + package['name'])
+            result.append(str(path))
+        return result
+
+    def verify_community(self):
+        records = apk_records((self.root / 'lib/apk/db/installed').read_text())
+        for package in COMMUNITY_PACKAGES:
+            fields = records.get(package['name'], ({}, ''))[0]
+            if fields.get('V') != package['version'] or fields.get('A') != 'noarch':
+                raise ValueError('Missing native community APK: ' + package['name'])
+            for filename, checksum in package['payload_sha256'].items():
+                path = self.root / filename
+                if not path.is_file() or a.digest(path.read_bytes()) != checksum:
+                    raise ValueError('Missing or modified community payload: ' + filename)
+
     def install(self):
         self.prepare()
         with tempfile.TemporaryDirectory(prefix='wayne-apk-') as temp:
@@ -270,7 +297,7 @@ class ApkPackages:
             # Adapt only the documented kernel-dependency exceptions, using real
             # APK payloads and native mkpkg/add, not a fabricated installed DB.
             adapted = ADAPTED_PACKAGES
-            locals_ = [str(self.build_sms_apk(temp))]
+            locals_ = [str(self.build_sms_apk(temp))] + self.community_apks()
             adaptations = {}
             checksums = {}
             for prefix in (RELEASE + 'packages/aarch64_generic/',
@@ -316,6 +343,7 @@ class ApkPackages:
             (self.root / 'etc/wayne-apk-adaptations.json').write_text(json.dumps(adaptations, indent=2) + '\n')
         self.verify_themes()
         self.verify_sms()
+        self.verify_community()
         current = apk_records((self.root / 'lib/apk/db/installed').read_text())
         if any(name == 'kernel' or name.startswith('kmod-') for name in current):
             raise ValueError('Foreign kernel package installed in APK image')
@@ -435,6 +463,9 @@ def main():
     sys.argv = [str(HERE / 'assemble-2410.py'), '--source', str(args.source),
                 '--out', str(args.out), '--source-run', args.source_run]
     a.main()
+    # Run after shared overlays, not merely after apk add: placeholder menu JSON
+    # must not conceal absent apps, ACLs or views. SMS is intentionally not waived.
+    subprocess.run([sys.executable, str(HERE / 'check-app-parity.py'), str(args.out)], check=True)
     if (args.out / 'usr/lib/opkg').exists():
         raise ValueError('Unexpected opkg database in 25 APK image')
     provenance = args.out / 'etc/wayne-build.json'
@@ -445,6 +476,8 @@ def main():
                              'source_sha256': SMS_SOURCE_SHA256},
                 theme_feed=THEME_FEED, theme_feed_commit=THEME_FEED_COMMIT,
                 theme_packages=THEME_PACKAGES, default_theme='shadcn',
+                community_apks={p['name']: {'version': p['version'], 'sha256': p['sha256']}
+                                for p in COMMUNITY_PACKAGES},
                 package_adaptations=json.loads((args.out / 'etc/wayne-apk-adaptations.json').read_text()))
     provenance.write_text(json.dumps(data, indent=2) + '\n')
     print(json.dumps(data, indent=2))

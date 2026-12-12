@@ -63,6 +63,11 @@ class ReleaseTests(unittest.TestCase):
             'shellsync', ['kmod-macvlan', 'libc', 'libpthread'])
         self.assertEqual(shellsync_kept, ['libc', 'libpthread'])
         self.assertEqual(shellsync_dropped, ['kmod-macvlan'])
+        tailscale_kept, tailscale_dropped = assembly.strip_vendor_kernel_deps(
+            'tailscale', ['ca-bundle', 'kmod-tun', 'libc'])
+        self.assertEqual(tailscale_kept, ['ca-bundle', 'libc'])
+        self.assertEqual(tailscale_dropped, ['kmod-tun'])
+        self.assertIn('tailscale', assembly.ADAPTED_PACKAGES)
         unrelated_kept, unrelated_dropped = assembly.strip_vendor_kernel_deps(
             'unrelated', ['kmod-macvlan', 'libc'])
         self.assertEqual(unrelated_kept, ['kmod-macvlan', 'libc'])
@@ -91,8 +96,11 @@ class ReleaseTests(unittest.TestCase):
                     if assembly.dep_name(dep) == 'modemmanager']
         self.assertEqual(requests, ['modemmanager=1.22.0-r2512'])
 
-    def test_community_ipks_are_not_requested(self):
-        self.assertFalse(set(assembly.REQUESTED) & set(assembly.OMITTED))
+    def test_checksum_pinned_community_apks_are_requested_not_omitted(self):
+        self.assertEqual(assembly.OMITTED, [])
+        for package in assembly.COMMUNITY_PACKAGES:
+            self.assertTrue(package['file'].endswith('.apk'))
+            self.assertIn(package['name'] + '=' + package['version'], assembly.REQUESTED)
         workflow = (BASE / '.github/workflows/build-2512-split-rom.yml').read_text()
         self.assertIn("community_run: ''", workflow)
         self.assertIn('immortalwrt-sdk-25.12.1-armsr-armv8_gcc-14.3.0_musl', workflow)
