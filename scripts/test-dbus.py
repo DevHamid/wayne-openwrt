@@ -80,10 +80,13 @@ procd_close_instance() { :; }
                         'usr/share/rpcd/acl.d/luci-app-wayne-modem.json',
                         'www/luci-static/resources/view/wayne-modem/status.js'):
                 assembly.copy(BASE, root, 'overlay-openwrt/' + rel, rel, False)
-            parent = root / 'usr/share/luci/menu.d/luci-mod-network.json'
+            assembly.install_wayne_modem_menu(BASE, root)
+            parent = root / 'usr/share/luci/menu.d/wayne-modem-section.json'
+            parent.unlink()
             with self.assertRaisesRegex(AssertionError, 'parent missing'):
                 checker.check_modem_services(root)
-            parent.write_text('{"admin/network": {"title": "Network"}}')
+            assembly.copy(BASE, root, 'overlay-openwrt/usr/share/luci/menu.d/wayne-modem-section.json',
+                          'usr/share/luci/menu.d/wayne-modem-section.json', False)
             checker.check_modem_services(root)
             (root / 'etc/init.d/dbus').write_text('stock jailed init')
             with self.assertRaisesRegex(AssertionError, 'no-jail override not shipped'):

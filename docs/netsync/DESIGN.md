@@ -1,7 +1,7 @@
 ---
 version: alpha
-name: NetSync Wayne Modem
-description: The supplied NetSync spatial dashboard adapted to real Wayne LTE telemetry.
+name: Wayne Phone Modem
+description: The supplied spatial dashboard adapted to live Wayne LTE telemetry.
 colors:
   primary: "#0F172A"
   secondary: "#526071"
@@ -63,7 +63,7 @@ components:
 
 Source: DevHamid/wayne-opkg-feed, commit c9cba59fb0b512709abcc8f9acedb332dff9a5fd,
 NetSync 5G × ImmortalWrt Pocket Modem Dashboard.html. User-owned direction takes
-precedence over generic visual defaults. ENERGY 2 / RHYTHM 3 / MOTION 1.
+precedence over generic visual defaults. ENERGY 2 / RHYTHM 3 / MOTION 2.
 The job is to assess modem connectivity, signal, traffic and battery at a glance.
 The central supplied house artwork is a schematic, never a measured topology.
 
@@ -89,7 +89,11 @@ signal stage, then two wide analytical cards. Gap 16px, fluid shell padding.
 ## Elevation & Depth
 
 The house is the focal point. A restrained shell gradient and light card shadows
-retain the supplied spatial depth without adding animated decoration.
+retain the supplied spatial depth. RF flow/ripples indicate fresh measured traffic;
+new samples slide into the real SVG history over 700ms. Pause motion stops all
+movement without stopping polls; reduced motion disables JS and CSS animation.
+Pointer tilt follows the reference as an optional desktop interaction, not topology.
+Arrow keys and pointer hover inspect measured chart samples.
 
 ## Shapes
 

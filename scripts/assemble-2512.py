@@ -7,6 +7,8 @@ against the 25.12 SDK by this run before assembly is attempted.
 import argparse
 import importlib.util
 import json
+import io
+import tarfile
 import os
 from pathlib import Path
 import re
@@ -35,7 +37,7 @@ THEME_PACKAGES = {'luci-theme-aurora': '1.4.4-r20261209',
                   'luci-app-aurora-config': '1.2.5-r20260920',
                   'luci-theme-shadcn': '0.6.4-r20261209'}
 # These optional community apps still have only 24 SDK IPKs. Never import them.
-OMITTED = ['luci-app-sms-manager', 'luci-app-guest-wifi', 'luci-app-store',
+OMITTED = ['luci-app-guest-wifi', 'luci-app-store',
            'luci-app-advanced', 'luci-app-tailscale-community',
            'luci-app-mini-diskmanager']
 # The feed's newer stock MM must not supersede the local managed 25 SDK APK.
@@ -47,6 +49,47 @@ REQUESTED = ['iw', 'iwinfo', 'wpad-basic-mbedtls', 'wifi-scripts', 'wireless-reg
              'ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'flock', 'rpcd-mod-file',
              'sms-tool', 'adguardhome', 'luci-app-dockerman'] + [
                  name + '=' + version for name, version in THEME_PACKAGES.items()]
+
+
+# SMS Manager is shell/JS/config only. Repackage its checksum-pinned data
+# payload with native APK tooling; never install the foreign IPK or its scripts.
+SMS_SOURCE_COMMIT = '4d01417c1c2f044952c4ad676fabdfbdc8eaf43a'
+SMS_SOURCE_URL = ('https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/' +
+                  SMS_SOURCE_COMMIT + '/aarch64_generic/luci-app-sms-manager_1.0.9_all.ipk')
+SMS_SOURCE_SHA256 = 'ee06c8d6ab9c8ef8a66ed37490eab14510e983c5d1f28c2174ee698bcca0036d'
+SMS_APK_VERSION = '1.0.9-r1'
+SMS_REQUIRED = ('etc/config/sms_manager',
+                'usr/share/luci/menu.d/luci-app-sms-manager.json',
+                'usr/share/rpcd/acl.d/luci-app-sms-manager.json',
+                'usr/libexec/rpcd/sms_manager_sms_forward',
+                'www/luci-static/resources/view/modem/sms_manager_readsms.js',
+                'www/luci-static/resources/view/modem/sms_manager_sendsms.js')
+
+
+def extract_sms_payload(payload, destination):
+    """Extract only regular, non-ELF data from the architecture-all package."""
+    with tarfile.open(fileobj=io.BytesIO(payload), mode='r:*') as ipk:
+        member = next((entry for entry in ipk if entry.name.removeprefix('./') == 'data.tar.gz'), None)
+        data = ipk.extractfile(member) if member is not None and member.isfile() else None
+        if data is None:
+            raise ValueError('SMS Manager has no data payload')
+        with tarfile.open(fileobj=io.BytesIO(data.read()), mode='r:*') as archive:
+            for entry in archive:
+                path = Path(entry.name)
+                if path.is_absolute() or '..' in path.parts or not (entry.isdir() or entry.isfile()):
+                    raise ValueError('Unsafe SMS Manager payload path: ' + entry.name)
+                if entry.isdir():
+                    continue
+                stream = archive.extractfile(entry)
+                if stream is None:
+                    raise ValueError('Unreadable SMS Manager payload entry')
+                content = stream.read()
+                if content.startswith(b'\x7fELF'):
+                    raise ValueError('Native binary forbidden in noarch SMS Manager')
+                target = destination / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+                target.chmod(entry.mode & 0o777)
 
 
 def apk_records(text):
@@ -170,6 +213,43 @@ class ApkPackages:
             index.unlink()
         self.command('--force-refresh', 'update')
 
+    def build_sms_apk(self, temp):
+        payload = a.fetch(SMS_SOURCE_URL)
+        if a.digest(payload) != SMS_SOURCE_SHA256:
+            raise ValueError('SMS Manager source checksum failed')
+        files = temp / 'sms-files'
+        extract_sms_payload(payload, files)
+        for path in SMS_REQUIRED:
+            if not (files / path).is_file():
+                raise ValueError('Missing SMS Manager payload: ' + path)
+        # The shared ROM overlay owns the parent and ordering on both releases.
+        menu = files / 'usr/share/luci/menu.d/luci-app-sms-manager.json'
+        entries = json.loads(menu.read_text())
+        entries.pop('admin/modem', None)
+        menu.write_text(json.dumps(entries, indent=2) + '\n')
+        output = temp / ('luci-app-sms-manager-' + SMS_APK_VERSION + '.apk')
+        command = [str(self.apk), 'mkpkg', '--files', str(files), '--output', str(output)]
+        for key, value in {
+            'name': 'luci-app-sms-manager', 'version': SMS_APK_VERSION,
+            'arch': 'noarch', 'description': 'LuCI SMS Manager via ModemManager',
+            'license': 'GPL-3.0-only', 'origin': 'luci-app-sms-manager',
+            'url': 'https://github.com/DevHamid/wayne-opkg-feed',
+            'depends': 'modemmanager luci-base luci-proto-modemmanager rpcd-mod-file sms-tool'
+        }.items():
+            command += ['--info', key + ':' + value]
+        shell = shlex.join(['chown', '-R', '0:0', str(files)]) + ' && ' + shlex.join(command)
+        subprocess.run(['fakeroot', 'sh', '-ec', shell], check=True)
+        return output
+
+    def verify_sms(self):
+        records = apk_records((self.root / 'lib/apk/db/installed').read_text())
+        fields = records.get('luci-app-sms-manager', ({}, ''))[0]
+        if fields.get('V') != SMS_APK_VERSION or fields.get('A') != 'noarch':
+            raise ValueError('Native noarch SMS Manager APK missing')
+        for path in SMS_REQUIRED:
+            if not (self.root / path).is_file():
+                raise ValueError('Missing installed SMS Manager asset: ' + path)
+
     def install(self):
         self.prepare()
         with tempfile.TemporaryDirectory(prefix='wayne-apk-') as temp:
@@ -177,7 +257,7 @@ class ApkPackages:
             # Adapt only the documented kernel-dependency exceptions, using real
             # APK payloads and native mkpkg/add, not a fabricated installed DB.
             adapted = ADAPTED_PACKAGES
-            locals_ = []
+            locals_ = [str(self.build_sms_apk(temp))]
             adaptations = {}
             checksums = {}
             for prefix in (RELEASE + 'packages/aarch64_generic/',
@@ -222,6 +302,7 @@ class ApkPackages:
             self.command('add', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *REQUESTED)
             (self.root / 'etc/wayne-apk-adaptations.json').write_text(json.dumps(adaptations, indent=2) + '\n')
         self.verify_themes()
+        self.verify_sms()
         current = apk_records((self.root / 'lib/apk/db/installed').read_text())
         if any(name == 'kernel' or name.startswith('kmod-') for name in current):
             raise ValueError('Foreign kernel package installed in APK image')
@@ -347,6 +428,8 @@ def main():
     data = json.loads(provenance.read_text())
     data.update(testbuild=True, package_manager='apk', omitted_24_sdk_packages=OMITTED,
                 managed_mm_sha256=a.digest(args.managed_mm.read_bytes()),
+                sms_manager={'version': SMS_APK_VERSION, 'source': SMS_SOURCE_URL,
+                             'source_sha256': SMS_SOURCE_SHA256},
                 theme_feed=THEME_FEED, theme_feed_commit=THEME_FEED_COMMIT,
                 theme_packages=THEME_PACKAGES, default_theme='shadcn',
                 package_adaptations=json.loads((args.out / 'etc/wayne-apk-adaptations.json').read_text()))

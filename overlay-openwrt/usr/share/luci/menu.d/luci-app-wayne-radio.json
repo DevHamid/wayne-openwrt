@@ -1,5 +1,5 @@
 {
-  "admin/network/wayne-radio": {
+  "admin/modem/wayne-radio": {
     "title": "Wayne Radio",
     "order": 25,
     "action": {
