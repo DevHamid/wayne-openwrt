@@ -1,6 +1,6 @@
 {
   "luci-app-wayne-modem": {
-    "description": "Wayne NetSync modem telemetry and confirmed connection/charge actions",
+    "description": "Wayne Modem telemetry and confirmed connection/charge actions",
     "read": {
       "file": {
         "/usr/lib/wayne/wayne-modem-status.sh": [

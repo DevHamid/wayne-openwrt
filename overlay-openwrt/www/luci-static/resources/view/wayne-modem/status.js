@@ -32,14 +32,37 @@ function svgNode(tag, attrs) {
 	var n = document.createElementNS('http://www.w3.org/2000/svg', tag);
 	Object.keys(attrs || {}).forEach(function(k) { n.setAttribute(k, attrs[k]); }); return n;
 }
+function motionAllowed() { return !window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 function chart(label) {
 	var svg = svgNode('svg', { viewBox: '0 0 300 100', preserveAspectRatio: 'none', role: 'img', 'aria-label': label });
 	[20, 50, 80].forEach(function(y) { svg.appendChild(svgNode('line', { x1: 0, x2: 300, y1: y, y2: y, 'class': 'ns-gridline' })); });
 	var lines = [0, 1].map(function(i) { var n = svgNode('path', { 'class': 'ns-line ns-series-' + i }); svg.appendChild(n); return n; });
 	var empty = E('span', { 'class': 'ns-chart-empty' }, _('Collecting samples while this page is open…'));
-	return { node: E('figure', { 'class': 'ns-chart' }, [E('div', { 'class': 'ns-plot' }, [svg, empty]), E('figcaption', {}, label)]), lines: lines, empty: empty, samples: [] };
+	var tooltip = E('span', { 'class': 'ns-chart-tooltip', hidden:true });
+	var c = { lines:lines, empty:empty, tooltip:tooltip, samples:[], selected:null };
+	function inspect(index) {
+		if (!c.samples.length) return;
+		c.selected = Math.max(0, Math.min(c.samples.length - 1, index));
+		var sample = c.samples[c.selected];
+		tooltip.textContent = Math.round(c.samples[c.samples.length - 1].t - sample.t) + _('s ago · ') + sample.v.map(function(v) { return v == null ? _('Unavailable') : v.toFixed(2); }).join(' / ') + ' · ' + label;
+		tooltip.hidden = false;
+	}
+	c.node = E('figure', { 'class':'ns-chart', tabindex:0, 'aria-label':label + _('; use left and right arrows to inspect samples'),
+		pointermove:function(event) {
+			var bounds = svg.getBoundingClientRect(), x = 300 * (event.clientX - bounds.left) / (bounds.width || 300);
+			var target = (c.time || 0) - 300 + x, closest = 0;
+			c.samples.forEach(function(s, i) { if (Math.abs(s.t - target) < Math.abs(c.samples[closest].t - target)) closest = i; });
+			inspect(closest);
+		}, pointerleave:function() { tooltip.hidden = true; }, blur:function() { tooltip.hidden = true; },
+		keydown:function(event) {
+			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+			event.preventDefault(); inspect((c.selected == null ? c.samples.length - 1 : c.selected) + (event.key === 'ArrowLeft' ? -1 : 1));
+		}
+	}, [E('div', { 'class':'ns-plot' }, [svg, empty, tooltip]), E('figcaption', {}, label)]);
+	return c;
 }
-function plot(c, time, values, fixed) {
+function plot(c, time, values, fixed, animate) {
+	var delta = c.time == null ? 0 : time - c.time; c.time = time; c.tooltip.hidden = true; c.selected = null;
 	c.samples.push({ t: time, v: values }); c.samples = c.samples.filter(function(s) { return s.t >= time - 300; }).slice(-60);
 	var valid = []; c.samples.forEach(function(s) { s.v.forEach(function(v) { if (v != null) valid.push(v); }); });
 	var low = fixed ? fixed[0] : 0, high = fixed ? fixed[1] : Math.max(0.1, Math.max.apply(null, valid) * 1.1);
@@ -50,6 +73,11 @@ function plot(c, time, values, fixed) {
 			if (v == null) return;
 			path += (open ? ' L' : ' M') + (300 - (time - s.t)).toFixed(1) + ',' + (96 - 92 * Math.max(0, Math.min(1, (v - low) / (high - low)))).toFixed(1); open = true;
 		}); line.setAttribute('d', path);
+		if (line.motion) line.motion.cancel();
+		// Move the real sample history into place, not a simulated/random series.
+		if (animate && motionAllowed() && line.animate && delta > 0 && delta <= 30 && path) {
+			line.motion = line.animate([{transform:'translateX(' + delta + 'px)',opacity:0.65}, {transform:'translateX(0)',opacity:1}], {duration:700,easing:'ease-out'});
+		}
 	});
 	c.empty.hidden = c.samples.filter(function(s) { return s.v.some(function(v) { return v != null; }); }).length >= 2;
 }
@@ -66,6 +94,13 @@ return view.extend({
 		return E('div', { 'class': 'ns-field' }, [E('span', { 'class': 'ns-label' }, label), v]);
 	},
 	set: function(name, value) { this.fields[name].textContent = value; },
+	toggleMotion: function() {
+		this.motionPaused = !this.motionPaused;
+		this.root.setAttribute('data-motion', this.motionPaused ? 'paused' : 'running');
+		this.motionButton.setAttribute('aria-pressed', String(this.motionPaused));
+		this.motionButton.textContent = this.motionPaused ? _('Resume motion') : _('Pause motion');
+		[this.trafficChart, this.signalChart].forEach(function(c) { c.lines.forEach(function(line) { if (line.motion) line.motion.cancel(); }); });
+	},
 	button: function(action, label) {
 		var self = this, b = E('button', { type:'button', 'class':'ns-action', 'data-action':action, disabled:true, click:function() { return self.request(action); } }, [E('strong', {}, label), E('span', {}, _('Reading…'))]);
 		if (['restart', 'poweroff'].indexOf(action) < 0) b.setAttribute('aria-pressed', 'false'); this.buttons[action] = b; return b;
@@ -124,7 +159,7 @@ return view.extend({
 		return uci.save().then(function() { return uci.apply(); }).then(function() { self.apnNotice.textContent = _('APN saved. Reconnect mobile data to use it.'); }).catch(function(e) { self.apnNotice.textContent = _('APN save failed: ') + String(e); }).then(function() { self.apnBusy = false; self.updateButtons(); });
 	},
 	updateMetrics: function(m, d) {
-		if (!m.ok) { this.metricNotice.textContent = _('Resource telemetry failed; readings below are stale. ') + (m.detail || ''); return; } this.metricNotice.textContent = '';
+		if (!m.ok) { this.root.setAttribute('data-flow', 'false'); this.metricNotice.textContent = _('Resource telemetry failed; readings below are stale. ') + (m.detail || ''); return; } this.metricNotice.textContent = '';
 		var previous = this.previousMetrics;
 		if (!previous || previous.boot_id !== m.boot_id || m.uptime < previous.uptime) { previous = null; this.trafficChart.samples = []; this.signalChart.samples = []; }
 		if (previous && m.uptime <= previous.uptime) return;
@@ -142,7 +177,8 @@ return view.extend({
 			if (r == null || t == null) complete = false; else { rx += r; tx += t; }
 		});
 		this.set('rx', complete ? rx.toFixed(2) + ' Mbps' : _('Collecting…')); this.set('tx', complete ? tx.toFixed(2) + ' Mbps' : _('Collecting…'));
-		plot(this.trafficChart, m.uptime, [complete ? rx : null, complete ? tx : null]); plot(this.signalChart, m.uptime, [d.ok ? number((d.lte || {}).signal && d.lte.signal.rsrp) : null], [-140, -40]); this.previousMetrics = m;
+		this.root.setAttribute('data-flow', String(!!(complete && d.ok && (d.lte || {}).data && rx + tx > 0)));
+		plot(this.trafficChart, m.uptime, [complete ? rx : null, complete ? tx : null], null, !this.motionPaused); plot(this.signalChart, m.uptime, [d.ok ? number((d.lte || {}).signal && d.lte.signal.rsrp) : null], [-140, -40], !this.motionPaused); this.previousMetrics = m;
 	},
 	update: function(s) {
 		var d = s.status || {}, c = s.charge || {}, r = s.radio || {}, modem = s.modem || {};
@@ -172,11 +208,12 @@ return view.extend({
 	},
 	refresh: function() {
 		if (this.reading) return this.reading; var self = this;
-		this.reading = this.fetchStatus().then(function(s) { self.update(s); return s; }).catch(function(e) { self.data = {ok:false}; self.chargeData = {ok:false}; self.freshness.textContent = _('Live telemetry failed: ') + String(e); self.updateButtons(); }).then(function(r) { self.reading = null; return r; }); return this.reading;
+		this.reading = this.fetchStatus().then(function(s) { self.update(s); return s; }).catch(function(e) { self.root.setAttribute('data-stale', ''); self.root.setAttribute('data-flow', 'false'); self.data = {ok:false}; self.chargeData = {ok:false}; self.freshness.textContent = _('Live telemetry failed: ') + String(e); self.updateButtons(); }).then(function(r) { self.reading = null; return r; }); return this.reading;
 	},
 	render: function() {
 		var self = this; this.fields = {}; this.buttons = {};
 		this.identity = E('p', {'class':'ns-subtitle'}, _('Reading hardware identity…')); this.connection = E('span', {'class':'ns-status'}, _('Reading…'));
+		this.motionButton = E('button', {type:'button','class':'ns-button','aria-pressed':'false',click:function() { self.toggleMotion(); }}, _('Pause motion'));
 		this.freshness = E('p', {'class':'ns-freshness',role:'status'}, _('Loading phone telemetry…')); this.notice = E('p', {'class':'ns-notice',role:'status','aria-live':'polite'}); this.metricNotice = E('p', {'class':'ns-notice',role:'status'});
 		this.batteryState = E('p', {'class':'ns-muted'}); this.batteryMeter = E('progress', {max:100,hidden:true,'aria-label':_('Battery charge')}); this.memoryMeter = E('progress', {max:100,hidden:true,'aria-label':_('Memory used')}); this.storageMeter = E('progress', {max:100,hidden:true,'aria-label':_('Storage used')});
 		this.wifiBody = E('div', {}, _('Reading access points…')); this.source = E('p', {'class':'ns-muted'}); this.ca = E('p', {'class':'ns-ca'}); this.linkState = E('p', {'class':'ns-link-state'}, _('Reading mobile connection…')); this.bearerNotice = E('p', {'class':'ns-muted',role:'status'});
@@ -184,22 +221,26 @@ return view.extend({
 		this.chargeEnabled = E('input', {type:'checkbox',id:'ns-charge-enabled',change:function() { self.chargeDirty = true; }}); this.chargeLimit = E('input', {type:'number',id:'ns-charge-limit',min:50,max:100,step:1,input:function() { self.chargeDirty = true; }});
 		this.chargeButton = E('button', {type:'button','class':'ns-button ns-primary',disabled:true,click:function() { return self.applyCharge(); }}, _('Apply charge limit')); this.chargeState = E('p', {'class':'ns-muted',role:'status'}, _('Reading charge controller…')); this.chargeNotice = E('p', {'class':'ns-notice',role:'status','aria-live':'polite'});
 		this.apnInput = E('input', {type:'text',id:'ns-apn',maxlength:100,value:uci.get('wayne-modem','main','apn') || ''}); this.apnButton = E('button', {type:'button','class':'ns-button',click:function() { return self.saveApn(); }}, _('Save APN')); this.apnNotice = E('p', {'class':'ns-notice',role:'status','aria-live':'polite'});
-		var nav = E('nav', {'class':'ns-nav','aria-label':_('Modem navigation')}, [E('a', {href:'#ns-overview','class':'ns-selected'}, _('Overview')), E('a', {href:L.url('admin','network','wayne-radio')}, _('Wayne Radio')), E('a', {href:L.url('admin','network','wireless')}, _('Wi-Fi')), E('a', {href:'#ns-connection'}, _('Connection')), E('a', {href:'#ns-system'}, _('System'))]);
-		this.root = E('div', {'class':'netsync-dashboard',id:'ns-overview'}, [
+		var nav = E('nav', {'class':'ns-nav','aria-label':_('Modem navigation')}, [E('a', {href:'#ns-overview','class':'ns-selected'}, _('Overview')), E('a', {href:L.url('admin','modem','wayne-modem')}, _('Wayne Modem')), E('a', {href:L.url('admin','modem','wayne-radio')}, _('Wayne Radio')), E('a', {href:L.url('admin','modem','luci-app-sms-manager')}, _('SMS Manager')), E('a', {href:L.url('admin','network','wireless')}, _('Wi-Fi')), E('a', {href:'#ns-connection'}, _('Connection')), E('a', {href:'#ns-system'}, _('System'))]);
+		this.root = E('div', {'class':'modem-dashboard',id:'ns-overview','data-motion':'running'}, [
 			E('link', {rel:'stylesheet',href:L.resource('view/wayne-modem/dashboard.css')}),
-			E('header', {'class':'ns-header'}, [E('div', {'class':'ns-brand'}, [E('span', {'class':'ns-brand-mark','aria-hidden':'true'}, '∿'), E('strong', {}, 'NetSync'), E('span', {'class':'ns-brand-tag'}, 'wayne')]), nav, E('button', {type:'button','class':'ns-button',click:function() { return self.refresh(); }}, _('Refresh'))]),
+			E('header', {'class':'ns-header'}, [E('div', {'class':'ns-brand'}, [E('span', {'class':'ns-brand-mark','aria-hidden':'true'}, '∿'), E('strong', {}, 'Modem'), E('span', {'class':'ns-brand-tag'}, 'wayne')]), nav, this.motionButton, E('button', {type:'button','class':'ns-button',click:function() { return self.refresh(); }}, _('Refresh'))]),
 			E('div', {'class':'ns-stage'}, [
 				E('div', {'class':'ns-left'}, [E('div', {'class':'ns-heading'}, [E('h2', {}, _('Pocket Modem & Home Gateway')), this.identity, this.connection]),
 					card(_('Live telemetry'), [E('div', {'class':'ns-live-label'}, _('Live · 10s samples')), E('div', {'class':'ns-live-grid'}, [this.field('rx',_('RX down'),true),this.field('tx',_('TX up'),true)])]),
 					card(_('Pocket modem'), [E('div', {'class':'ns-hardware'}, [this.field('battery',_('Battery charge'),true),this.field('batteryTemp',_('Battery temperature'))]),this.batteryState,this.batteryMeter,E('div', {'class':'ns-hardware'}, [this.field('cpu',_('CPU usage')),this.field('temperature',_('CPU temperature'))]),this.field('uptime',_('Device uptime'))]),
 					card(_('Wi-Fi · ImmortalWrt'), [this.wifiBody,E('a', {'class':'ns-text-link',href:L.url('admin','network','wireless')}, _('Manage wireless networks'))])]),
-				E('figure', {'class':'ns-diorama'}, [E('div', {'class':'ns-scene-label'}, _('Pocket gateway · cellular to Wi-Fi')),E('img', {src:L.resource('view/wayne-modem/netsync-house.svg'),width:560,height:500,fetchpriority:'high',alt:_('Isometric home gateway illustration; not measured network topology')}),this.linkState,E('figcaption', {}, _('Illustrative gateway · live readings in surrounding cards'))]),
+				E('figure', {'class':'ns-diorama'}, [E('div', {'class':'ns-scene-label'}, _('Pocket gateway · cellular to Wi-Fi')),E('div', {'class':'ns-scene',pointermove:function(event) {
+					if (self.motionPaused || !motionAllowed() || event.pointerType === 'touch') return;
+					var bounds = this.getBoundingClientRect();
+					this.style.transform = 'perspective(800px) rotateX(' + (3 - 6 * (event.clientY - bounds.top) / (bounds.height || 1)) + 'deg) rotateY(' + (6 * (event.clientX - bounds.left) / (bounds.width || 1) - 3) + 'deg)';
+				},pointerleave:function() { this.style.transform = ''; }}, [E('img', {src:L.resource('view/wayne-modem/modem-house.svg'),width:560,height:500,fetchpriority:'high',alt:_('Isometric home gateway illustration; not measured network topology')}),E('span', {'class':'ns-rf-flow','aria-hidden':'true'}),E('span', {'class':'ns-rf-ripple','aria-hidden':'true'})]),this.linkState,E('figcaption', {}, _('Illustrative gateway · live readings in surrounding cards'))]),
 				E('div', {'class':'ns-right'}, [card(_('LTE radio conditions'), [this.field('operator',_('Network operator'),true),this.field('rsrp',_('RSRP'),true),E('div', {'class':'ns-radio-grid'}, [this.field('snr',_('SNR')),this.field('rsrq',_('RSRQ')),this.field('rssi',_('RSSI')),this.field('band',_('Serving band')),this.field('pci',_('PCI')),this.field('earfcn',_('EARFCN')),this.field('cell',_('Global cell ID')),this.field('sim',_('Data SIM'))]),this.source,this.ca]),
 					card(_('Quick actions'), [E('div', {'class':'ns-actions'}, [this.button('data',_('Mobile data')),this.button('wifi',_('Wi-Fi')),this.button('airplane',_('Airplane mode')),this.button('bluetooth',_('Bluetooth')),this.button('flashlight',_('Back flashlight')),this.button('flashlight_front',_('Front flashlight'))]),this.notice])])]),
 			E('div', {'class':'ns-bottom'}, [card(_('Mobile data throughput'), [this.trafficChart.node,E('p', {'class':'ns-muted'}, _('Interface-counter deltas, not a speed test. History exists only while this page is open.'))]),card(_('LTE signal history'), [this.signalChart.node,E('p', {'class':'ns-muted'}, _('Missing readings and sampling gaps are not interpolated.'))])]),
 			E('div', {'class':'ns-bottom',id:'ns-connection'}, [card(_('Data connection'), [E('div', {'class':'ns-details'}, [this.field('apn',_('Active APN')),this.field('interface',_('Interface')),this.field('ipv4',_('IPv4 address')),this.field('ipv6',_('IPv6 address')),this.field('dns',_('DNS'))]),E('div', {'class':'ns-form-row'}, [E('label', {for:'ns-apn'}, _('Next connection APN')),this.apnInput,this.apnButton]),this.apnNotice]),card(_('Session data balance'), [E('div', {'class':'ns-session'}, [this.field('received',_('Received'),true),this.field('sent',_('Sent'),true)]),this.field('session',_('Session duration')),this.bearerNotice])]),
 			E('div', {'class':'ns-bottom',id:'ns-system'}, [card(_('Battery charge policy'), [this.chargeState,E('div', {'class':'ns-form-row'}, [E('label', {'class':'ns-checkbox',for:'ns-charge-enabled'}, [this.chargeEnabled,_('Enable charge limit')]),E('label', {for:'ns-charge-limit'}, _('Stop at (%)')),this.chargeLimit,this.chargeButton]),E('p', {'class':'ns-muted'}, _('Charge-current inhibition only, not battery bypass. The battery remains connected and can supplement USB under load.')),this.chargeNotice]),card(_('System resources'), [this.field('cores',_('Online cores')),this.field('memory',_('Memory used')),this.memoryMeter,this.field('storage',_('Storage used')),this.storageMeter,E('div', {'class':'ns-power-actions'}, [this.button('restart',_('Restart')),this.button('poweroff',_('Power off'))])])]),
-			E('aside', {'class':'ns-rf-boundary'}, [E('strong', {}, _('RF policy is separate')),E('p', {}, _('Band, mode and SIM writes belong to Wayne Radio and require its armed gate. Refresh and mobile data actions here do not change RF policy.')),E('a', {'class':'ns-button',href:L.url('admin','network','wayne-radio')}, _('Open Wayne Radio'))]),this.metricNotice,E('footer', {'class':'ns-footer'}, [E('span', {}, _('NetSync × ImmortalWrt · Wayne Modem')),this.freshness])
+			E('aside', {'class':'ns-rf-boundary'}, [E('strong', {}, _('RF policy is separate')),E('p', {}, _('Band, mode and SIM writes belong to Wayne Radio and require its armed gate. Refresh and mobile data actions here do not change RF policy.')),E('a', {'class':'ns-button',href:L.url('admin','modem','wayne-radio')}, _('Open Wayne Radio'))]),this.metricNotice,E('footer', {'class':'ns-footer'}, [E('span', {}, _('Modem × ImmortalWrt · Wayne Modem')),this.freshness])
 		]);
 		this.updateButtons(); this.refresh(); poll.add(this.refresh.bind(this),10); return this.root;
 	},

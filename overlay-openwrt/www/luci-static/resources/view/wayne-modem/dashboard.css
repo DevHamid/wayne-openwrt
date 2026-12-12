@@ -98,8 +98,8 @@
 	.wayne-dashboard .wayne-actions, .wayne-dashboard .wayne-cores { grid-template-columns: minmax(0,1fr); }
 }
 
-/* NetSync is scoped separately: the existing LuCI home include keeps its layout. */
-.netsync-dashboard {
+/* Modem is scoped separately: the existing LuCI home include keeps its layout. */
+.modem-dashboard {
 	--ns-bg: #f6f7f5;
 	--ns-card: #fff;
 	--ns-inset: #eef0ed;
@@ -122,7 +122,7 @@
 	margin: 0 auto;
 	overflow-wrap: anywhere;
 }
-.dark .netsync-dashboard, [data-theme="dark"] .netsync-dashboard {
+.dark .modem-dashboard, [data-theme="dark"] .modem-dashboard {
 	--ns-bg: #0f1115;
 	--ns-card: #171a21;
 	--ns-inset: #222730;
@@ -136,101 +136,118 @@
 	color-scheme: dark;
 	background: radial-gradient(ellipse at 50% 22%, #30221c 0%, transparent 40%), var(--ns-bg);
 }
-.netsync-dashboard *, .netsync-dashboard *::before, .netsync-dashboard *::after { box-sizing: border-box; }
-.netsync-dashboard :is(h2, h3, p, figure) { margin: 0; }
-.netsync-dashboard h2 { color: var(--ns-text); font-size: clamp(22px, 1.4rem + .4vw, 28px); line-height: 1.18; font-weight: 800; letter-spacing: -.035em; border: 0; padding: 0; }
-.netsync-dashboard h3 { color: var(--ns-text); font-size: 14px; font-weight: 750; margin: 0 0 14px; border: 0; padding: 0; }
-.netsync-dashboard :is(a[href], button, select, label[for], input[type="checkbox"]) { cursor: pointer; }
-.netsync-dashboard :is(button, input):disabled { cursor: not-allowed; opacity: .6; }
-.netsync-dashboard :is(button, a, input):focus-visible { outline: 3px solid var(--ns-coral); outline-offset: 3px; }
-.netsync-dashboard :is(a, button):active:not(:disabled) { transform: translateY(1px); }
-.netsync-dashboard [hidden] { display: none; }
-.netsync-dashboard .ns-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
-.netsync-dashboard .ns-brand { display: flex; align-items: center; gap: 8px; font-size: 20px; letter-spacing: -.03em; }
-.netsync-dashboard .ns-brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 14px; background: #ff5a1f; color: #0f172a; font: 32px/1 sans-serif; }
-.netsync-dashboard .ns-brand-tag { font-size: 11px; font-weight: 700; color: var(--ns-coral); background: var(--ns-tint); border-radius: 6px; padding: 3px 6px; letter-spacing: 0; }
-.netsync-dashboard .ns-nav { order: 3; flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 5px; padding: 6px; border-radius: 24px; background: var(--ns-card); border: 1px solid var(--ns-border); }
-.netsync-dashboard .ns-nav a { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 44px; padding: 9px 12px; border-radius: 22px; text-decoration: none; color: var(--ns-muted); font-size: 13px; font-weight: 600; }
-.netsync-dashboard .ns-nav a:hover { color: var(--ns-text); background: var(--ns-inset); }
-.netsync-dashboard .ns-nav a.ns-selected { background: var(--ns-coral); color: #fff; }
-.dark .netsync-dashboard .ns-nav a.ns-selected, [data-theme="dark"] .netsync-dashboard .ns-nav a.ns-selected { color: #0f1115; }
-.netsync-dashboard .ns-stage, .netsync-dashboard .ns-left, .netsync-dashboard .ns-right, .netsync-dashboard .ns-bottom { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
-.netsync-dashboard .ns-bottom { margin-top: 18px; }
-.netsync-dashboard .ns-heading { padding: 2px 0 8px; }
-.netsync-dashboard .ns-subtitle { color: var(--ns-muted); font-size: 12px; margin: 8px 0; }
-.netsync-dashboard .ns-status { display: inline-flex; align-items: center; gap: 6px; color: var(--ns-muted); background: var(--ns-inset); padding: 4px 9px; border-radius: 12px; font-size: 12px; }
-.netsync-dashboard .ns-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.netsync-dashboard .ns-status[data-connected="true"] { color: var(--ns-mint); }
-.netsync-dashboard .ns-card { min-width: 0; max-width: 100%; border: 1px solid var(--ns-border); border-radius: 24px; padding: clamp(15px, 1.5vw, 22px); background: var(--ns-card); box-shadow: 0 6px 24px -16px rgb(15 23 42 / 18%); }
-.netsync-dashboard .ns-live-label { background: var(--ns-inset); color: var(--ns-coral); padding: 7px 12px; font-weight: 650; font-size: 12px; border-radius: 16px; margin-bottom: 12px; }
-.netsync-dashboard .ns-live-grid, .netsync-dashboard .ns-hardware, .netsync-dashboard .ns-radio-grid, .netsync-dashboard .ns-session, .netsync-dashboard .ns-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.netsync-dashboard .ns-live-grid .ns-field { background: var(--ns-inset); border-radius: 14px; padding: 12px; }
-.netsync-dashboard .ns-live-grid .ns-field:first-child { color: var(--ns-coral); }
-.netsync-dashboard .ns-live-grid .ns-field:last-child { color: var(--ns-mint); }
-.netsync-dashboard .ns-field { min-width: 0; padding: 4px 0; }
-.netsync-dashboard .ns-label { display: block; color: var(--ns-muted); font-size: 12px; font-weight: 500; margin-bottom: 4px; }
-.netsync-dashboard .ns-value, .netsync-dashboard .ns-reading { display: block; font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; line-height: 1.35; }
-.netsync-dashboard .ns-value { font-size: clamp(18px, 1rem + .4vw, 24px); letter-spacing: -.04em; font-weight: 750; }
-.netsync-dashboard .ns-live-grid .ns-value { font-size: clamp(14px, .85rem + .1vw, 17px); }
-.netsync-dashboard .ns-reading { font-size: 13px; font-weight: 650; }
-.netsync-dashboard .ns-muted, .netsync-dashboard figcaption { color: var(--ns-muted); font-size: 12px; line-height: 1.6; margin-top: 10px; }
-.netsync-dashboard .ns-ap + .ns-ap { margin-top: 10px; border-top: 1px solid var(--ns-border); padding-top: 10px; }
-.netsync-dashboard .ns-ap strong { font-size: 16px; }
-.netsync-dashboard .ns-ap p { color: var(--ns-muted); margin-top: 4px; font-size: 12px; }
-.netsync-dashboard .ns-text-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--ns-coral); font-size: 12px; text-decoration: underline; }
-.netsync-dashboard .ns-diorama { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; margin: 0; padding: 8px 0; text-align: center; }
-.netsync-dashboard .ns-diorama img { width: 100%; max-width: 560px; height: auto; aspect-ratio: 560 / 500; filter: drop-shadow(0 14px 18px rgb(15 23 42 / 10%)); }
-.netsync-dashboard .ns-scene-label { color: var(--ns-muted); background: var(--ns-card); border: 1px solid var(--ns-border); border-radius: 20px; padding: 8px 14px; font-size: 12px; }
-.netsync-dashboard .ns-link-state { color: var(--ns-mint); font-size: 14px; font-weight: 650; }
-.netsync-dashboard .ns-ca { white-space: pre-wrap; font-size: 12px; color: var(--ns-muted); margin-top: 12px; border-top: 1px solid var(--ns-border); padding-top: 12px; }
-.netsync-dashboard .ns-actions, .netsync-dashboard .ns-power-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.netsync-dashboard .ns-action { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 5px; height: auto; min-height: 72px; padding: 12px; background: var(--ns-inset); color: var(--ns-text); border: 1px solid transparent; border-radius: 14px; font: inherit; text-align: left; white-space: normal; }
-.netsync-dashboard .ns-action strong { color: inherit; font-size: 12px; }
-.netsync-dashboard .ns-action span { color: var(--ns-muted); font-size: 11px; }
-.netsync-dashboard .ns-action[aria-pressed="true"] { color: var(--ns-coral); background: var(--ns-tint); border-color: var(--ns-coral); }
-.netsync-dashboard .ns-action:hover:not(:disabled) { border-color: var(--ns-coral); text-decoration: underline; }
-.netsync-dashboard .ns-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 14px; border: 1px solid var(--ns-border); border-radius: 10px; background: var(--ns-card); color: var(--ns-text); font: inherit; font-size: 12px; font-weight: 650; text-decoration: none; height: auto; white-space: normal; }
-.netsync-dashboard .ns-button:hover:not(:disabled) { border-color: var(--ns-coral); text-decoration: underline; }
-.netsync-dashboard .ns-primary { color: #fff; background: #be320c; border-color: #be320c; }
-.netsync-dashboard .ns-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
-.netsync-dashboard .ns-form-row label { color: var(--ns-muted); font-size: 12px; }
-.netsync-dashboard input:not([type="checkbox"]) { min-width: 0; width: 100%; max-width: 100%; min-height: 44px; padding: 10px; border: 1px solid var(--ns-border); border-radius: 10px; color: var(--ns-text); background: var(--ns-inset); font: inherit; }
-.netsync-dashboard input[type="number"] { max-width: 100px; }
-.netsync-dashboard .ns-checkbox { display: flex; align-items: center; min-height: 44px; gap: 8px; }
-.netsync-dashboard input[type="checkbox"] { width: 20px; height: 20px; accent-color: #be320c; }
-.netsync-dashboard progress { appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: 5px; margin: 12px 0; background: var(--ns-inset); accent-color: var(--ns-mint); }
-.netsync-dashboard progress::-webkit-progress-bar { background: var(--ns-inset); border-radius: 5px; }
-.netsync-dashboard progress::-webkit-progress-value { background: var(--ns-mint); border-radius: 5px; }
-.netsync-dashboard progress::-moz-progress-bar { background: var(--ns-mint); border-radius: 5px; }
-.netsync-dashboard .ns-chart { margin: 0; }
-.netsync-dashboard .ns-plot { position: relative; height: 140px; }
-.netsync-dashboard .ns-chart svg { display: block; width: 100%; max-width: 100%; height: 140px; }
-.netsync-dashboard .ns-chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ns-muted); text-align: center; font-size: 12px; }
-.netsync-dashboard .ns-chart-empty[hidden] { display: none; }
-.netsync-dashboard .ns-gridline { stroke: var(--ns-border); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.netsync-dashboard .ns-line { fill: none; stroke: var(--ns-chart); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.netsync-dashboard .ns-series-1 { stroke: var(--ns-mint); stroke-dasharray: 5 4; }
-.netsync-dashboard .ns-notice { color: var(--ns-coral); font-size: 12px; margin-top: 10px; }
-.netsync-dashboard .ns-notice:empty { margin: 0; }
-.netsync-dashboard .ns-power-actions { margin-top: 16px; }
-.netsync-dashboard .ns-rf-boundary { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--ns-border); }
-.netsync-dashboard .ns-rf-boundary p { color: var(--ns-muted); font-size: 12px; margin: 6px 0 12px; }
-.netsync-dashboard .ns-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--ns-muted); font-size: 11px; margin-top: 22px; }
-.netsync-dashboard[data-stale] .ns-card { border-style: dashed; }
+.modem-dashboard *, .modem-dashboard *::before, .modem-dashboard *::after { box-sizing: border-box; }
+.modem-dashboard :is(h2, h3, p, figure) { margin: 0; }
+.modem-dashboard h2 { color: var(--ns-text); font-size: clamp(22px, 1.4rem + .4vw, 28px); line-height: 1.18; font-weight: 800; letter-spacing: -.035em; border: 0; padding: 0; }
+.modem-dashboard h3 { color: var(--ns-text); font-size: 14px; font-weight: 750; margin: 0 0 14px; border: 0; padding: 0; }
+.modem-dashboard :is(a[href], button, select, label[for], input[type="checkbox"]) { cursor: pointer; }
+.modem-dashboard :is(button, input):disabled { cursor: not-allowed; opacity: .6; }
+.modem-dashboard :is(button, a, input):focus-visible { outline: 3px solid var(--ns-coral); outline-offset: 3px; }
+.modem-dashboard :is(a, button):active:not(:disabled) { transform: translateY(1px); }
+.modem-dashboard [hidden] { display: none; }
+.modem-dashboard .ns-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
+.modem-dashboard .ns-brand { display: flex; align-items: center; gap: 8px; font-size: 20px; letter-spacing: -.03em; }
+.modem-dashboard .ns-brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 14px; background: #ff5a1f; color: #0f172a; font: 32px/1 sans-serif; }
+.modem-dashboard .ns-brand-tag { font-size: 11px; font-weight: 700; color: var(--ns-coral); background: var(--ns-tint); border-radius: 6px; padding: 3px 6px; letter-spacing: 0; }
+.modem-dashboard .ns-nav { order: 3; flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 5px; padding: 6px; border-radius: 24px; background: var(--ns-card); border: 1px solid var(--ns-border); }
+.modem-dashboard .ns-nav a { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 44px; padding: 9px 12px; border-radius: 22px; text-decoration: none; color: var(--ns-muted); font-size: 13px; font-weight: 600; }
+.modem-dashboard .ns-nav a:hover { color: var(--ns-text); background: var(--ns-inset); }
+.modem-dashboard .ns-nav a.ns-selected { background: var(--ns-coral); color: #fff; }
+.dark .modem-dashboard .ns-nav a.ns-selected, [data-theme="dark"] .modem-dashboard .ns-nav a.ns-selected { color: #0f1115; }
+.modem-dashboard .ns-stage, .modem-dashboard .ns-left, .modem-dashboard .ns-right, .modem-dashboard .ns-bottom { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+.modem-dashboard .ns-bottom { margin-top: 18px; }
+.modem-dashboard .ns-heading { padding: 2px 0 8px; }
+.modem-dashboard .ns-subtitle { color: var(--ns-muted); font-size: 12px; margin: 8px 0; }
+.modem-dashboard .ns-status { display: inline-flex; align-items: center; gap: 6px; color: var(--ns-muted); background: var(--ns-inset); padding: 4px 9px; border-radius: 12px; font-size: 12px; }
+.modem-dashboard .ns-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.modem-dashboard .ns-status[data-connected="true"] { color: var(--ns-mint); }
+.modem-dashboard .ns-card { min-width: 0; max-width: 100%; border: 1px solid var(--ns-border); border-radius: 24px; padding: clamp(15px, 1.5vw, 22px); background: var(--ns-card); box-shadow: 0 6px 24px -16px rgb(15 23 42 / 18%); }
+.modem-dashboard .ns-live-label { background: var(--ns-inset); color: var(--ns-coral); padding: 7px 12px; font-weight: 650; font-size: 12px; border-radius: 16px; margin-bottom: 12px; }
+.modem-dashboard .ns-live-grid, .modem-dashboard .ns-hardware, .modem-dashboard .ns-radio-grid, .modem-dashboard .ns-session, .modem-dashboard .ns-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.modem-dashboard .ns-live-grid .ns-field { background: var(--ns-inset); border-radius: 14px; padding: 12px; }
+.modem-dashboard .ns-live-grid .ns-field:first-child { color: var(--ns-coral); }
+.modem-dashboard .ns-live-grid .ns-field:last-child { color: var(--ns-mint); }
+.modem-dashboard .ns-field { min-width: 0; padding: 4px 0; }
+.modem-dashboard .ns-label { display: block; color: var(--ns-muted); font-size: 12px; font-weight: 500; margin-bottom: 4px; }
+.modem-dashboard .ns-value, .modem-dashboard .ns-reading { display: block; font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; line-height: 1.35; }
+.modem-dashboard .ns-value { font-size: clamp(18px, 1rem + .4vw, 24px); letter-spacing: -.04em; font-weight: 750; }
+.modem-dashboard .ns-live-grid .ns-value { font-size: clamp(14px, .85rem + .1vw, 17px); }
+.modem-dashboard .ns-reading { font-size: 13px; font-weight: 650; }
+.modem-dashboard .ns-muted, .modem-dashboard figcaption { color: var(--ns-muted); font-size: 12px; line-height: 1.6; margin-top: 10px; }
+.modem-dashboard .ns-ap + .ns-ap { margin-top: 10px; border-top: 1px solid var(--ns-border); padding-top: 10px; }
+.modem-dashboard .ns-ap strong { font-size: 16px; }
+.modem-dashboard .ns-ap p { color: var(--ns-muted); margin-top: 4px; font-size: 12px; }
+.modem-dashboard .ns-text-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--ns-coral); font-size: 12px; text-decoration: underline; }
+.modem-dashboard .ns-diorama { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; margin: 0; padding: 8px 0; text-align: center; }
+.modem-dashboard .ns-diorama img { width: 100%; max-width: 560px; height: auto; aspect-ratio: 560 / 500; filter: drop-shadow(0 14px 18px rgb(15 23 42 / 10%)); }
+.modem-dashboard .ns-scene-label { color: var(--ns-muted); background: var(--ns-card); border: 1px solid var(--ns-border); border-radius: 20px; padding: 8px 14px; font-size: 12px; }
+.modem-dashboard .ns-link-state { color: var(--ns-mint); font-size: 14px; font-weight: 650; }
+.modem-dashboard .ns-ca { white-space: pre-wrap; font-size: 12px; color: var(--ns-muted); margin-top: 12px; border-top: 1px solid var(--ns-border); padding-top: 12px; }
+.modem-dashboard .ns-actions, .modem-dashboard .ns-power-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.modem-dashboard .ns-action { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 5px; height: auto; min-height: 72px; padding: 12px; background: var(--ns-inset); color: var(--ns-text); border: 1px solid transparent; border-radius: 14px; font: inherit; text-align: left; white-space: normal; }
+.modem-dashboard .ns-action strong { color: inherit; font-size: 12px; }
+.modem-dashboard .ns-action span { color: var(--ns-muted); font-size: 11px; }
+.modem-dashboard .ns-action[aria-pressed="true"] { color: var(--ns-coral); background: var(--ns-tint); border-color: var(--ns-coral); }
+.modem-dashboard .ns-action:hover:not(:disabled) { border-color: var(--ns-coral); text-decoration: underline; }
+.modem-dashboard .ns-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 14px; border: 1px solid var(--ns-border); border-radius: 10px; background: var(--ns-card); color: var(--ns-text); font: inherit; font-size: 12px; font-weight: 650; text-decoration: none; height: auto; white-space: normal; }
+.modem-dashboard .ns-button:hover:not(:disabled) { border-color: var(--ns-coral); text-decoration: underline; }
+.modem-dashboard .ns-primary { color: #fff; background: #be320c; border-color: #be320c; }
+.modem-dashboard .ns-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.modem-dashboard .ns-form-row label { color: var(--ns-muted); font-size: 12px; }
+.modem-dashboard input:not([type="checkbox"]) { min-width: 0; width: 100%; max-width: 100%; min-height: 44px; padding: 10px; border: 1px solid var(--ns-border); border-radius: 10px; color: var(--ns-text); background: var(--ns-inset); font: inherit; }
+.modem-dashboard input[type="number"] { max-width: 100px; }
+.modem-dashboard .ns-checkbox { display: flex; align-items: center; min-height: 44px; gap: 8px; }
+.modem-dashboard input[type="checkbox"] { width: 20px; height: 20px; accent-color: #be320c; }
+.modem-dashboard progress { appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: 5px; margin: 12px 0; background: var(--ns-inset); accent-color: var(--ns-mint); }
+.modem-dashboard progress::-webkit-progress-bar { background: var(--ns-inset); border-radius: 5px; }
+.modem-dashboard progress::-webkit-progress-value { background: var(--ns-mint); border-radius: 5px; }
+.modem-dashboard progress::-moz-progress-bar { background: var(--ns-mint); border-radius: 5px; }
+.modem-dashboard .ns-chart { margin: 0; }
+.modem-dashboard .ns-plot { position: relative; height: 140px; }
+.modem-dashboard .ns-chart svg { display: block; width: 100%; max-width: 100%; height: 140px; }
+.modem-dashboard .ns-chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ns-muted); text-align: center; font-size: 12px; }
+.modem-dashboard .ns-chart-empty[hidden] { display: none; }
+.modem-dashboard .ns-gridline { stroke: var(--ns-border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.modem-dashboard .ns-line { fill: none; stroke: var(--ns-chart); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.modem-dashboard .ns-series-1 { stroke: var(--ns-mint); stroke-dasharray: 5 4; }
+.modem-dashboard .ns-notice { color: var(--ns-coral); font-size: 12px; margin-top: 10px; }
+.modem-dashboard .ns-notice:empty { margin: 0; }
+.modem-dashboard .ns-power-actions { margin-top: 16px; }
+.modem-dashboard .ns-rf-boundary { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--ns-border); }
+.modem-dashboard .ns-rf-boundary p { color: var(--ns-muted); font-size: 12px; margin: 6px 0 12px; }
+.modem-dashboard .ns-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--ns-muted); font-size: 11px; margin-top: 22px; }
+.modem-dashboard[data-stale] .ns-card { border-style: dashed; }
 @media (min-width: 680px) {
-	.netsync-dashboard .ns-stage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.netsync-dashboard .ns-diorama { grid-column: 1 / -1; grid-row: 1; }
-	.netsync-dashboard .ns-diorama img { max-width: 420px; }
-	.netsync-dashboard .ns-bottom { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.modem-dashboard .ns-stage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.modem-dashboard .ns-diorama { grid-column: 1 / -1; grid-row: 1; }
+	.modem-dashboard .ns-diorama img { max-width: 420px; }
+	.modem-dashboard .ns-bottom { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 1200px) {
-	.netsync-dashboard .ns-header { flex-wrap: nowrap; }
-	.netsync-dashboard .ns-nav { order: 0; flex: 0 1 auto; border-radius: 30px; }
-	.netsync-dashboard .ns-nav a { padding: 8px 14px; }
-	.netsync-dashboard .ns-stage { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) minmax(0, 3fr); gap: 20px; }
-	.netsync-dashboard .ns-diorama { grid-column: auto; grid-row: auto; align-self: center; }
-	.netsync-dashboard .ns-diorama img { max-width: 560px; }
+	.modem-dashboard .ns-header { flex-wrap: nowrap; }
+	.modem-dashboard .ns-nav { order: 0; flex: 0 1 auto; border-radius: 30px; }
+	.modem-dashboard .ns-nav a { padding: 8px 14px; }
+	.modem-dashboard .ns-stage { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) minmax(0, 3fr); gap: 20px; }
+	.modem-dashboard .ns-diorama { grid-column: auto; grid-row: auto; align-self: center; }
+	.modem-dashboard .ns-diorama img { max-width: 560px; }
 }
+/* Reference RF flow/ripple and pointer tilt, driven only by fresh measured traffic.
+ * Chart movement marks new real samples; pause and reduced motion leave polling on. */
+@keyframes modem-rf-flow { to { background-position: 36px 0; } }
+@keyframes modem-rf-ripple { from { transform: scale(.5); opacity: .7; } to { transform: scale(1.4); opacity: 0; } }
+.modem-dashboard .ns-scene { position: relative; width: 100%; max-width: 560px; transition: transform 240ms ease-out; }
+.modem-dashboard .ns-rf-flow { position: absolute; left: 28%; top: 48%; width: 44%; height: 3px; opacity: 0; transform: rotate(-28deg); background: repeating-linear-gradient(90deg, var(--ns-coral) 0 8px, transparent 8px 18px); }
+.modem-dashboard .ns-rf-ripple { position: absolute; left: 52%; top: 33%; width: 16%; aspect-ratio: 1; border: 2px solid var(--ns-coral); border-radius: 50%; opacity: 0; }
+.modem-dashboard[data-flow="true"]:not([data-stale]) .ns-rf-flow { opacity: .8; animation: modem-rf-flow .85s linear infinite; }
+.modem-dashboard[data-flow="true"]:not([data-stale]) .ns-rf-ripple { animation: modem-rf-ripple 2.4s ease-out infinite; }
+.modem-dashboard .ns-chart-tooltip { position: absolute; top: 0; left: 0; max-width: 100%; border: 1px solid var(--ns-border); border-radius: 6px; padding: 6px 8px; background: var(--ns-card); color: var(--ns-text); font-size: 12px; pointer-events: none; }
+.modem-dashboard .ns-chart:focus-visible { outline: 3px solid var(--ns-coral); outline-offset: 3px; }
+.modem-dashboard .ns-action, .modem-dashboard .ns-status, .modem-dashboard .ns-card { transition: background-color 200ms, border-color 200ms, color 200ms; }
+.modem-dashboard progress::-webkit-progress-value { transition: width 650ms ease-out; }
+.modem-dashboard[data-motion="paused"] *, .modem-dashboard[data-motion="paused"] *::before, .modem-dashboard[data-motion="paused"] *::after { animation: none !important; transition: none !important; }
+.modem-dashboard[data-motion="paused"] .ns-scene { transform: none !important; }
 @media (prefers-reduced-motion: reduce) {
-	.netsync-dashboard *, .netsync-dashboard *::before, .netsync-dashboard *::after { animation: none; transition: none; scroll-behavior: auto; }
+	.modem-dashboard *, .modem-dashboard *::before, .modem-dashboard *::after { animation: none !important; transition: none !important; scroll-behavior: auto; }
+	.modem-dashboard .ns-scene, .modem-dashboard .ns-line { transform: none !important; }
+	.modem-dashboard .ns-line { opacity: 1 !important; }
 }

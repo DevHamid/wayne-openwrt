@@ -1,10 +1,10 @@
 {
-	"admin/network/wayne-modem": {
+	"admin/modem/wayne-modem": {
 		"title": "Wayne Modem",
 		"order": 5,
 		"action": {
 			"type": "view",
-			"path": "wayne-modem/status"
+			"path": "wayne-modem/connection"
 		},
 		"depends": {
 			"acl": [ "luci-app-wayne-modem" ]

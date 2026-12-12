@@ -827,13 +827,24 @@ def install_wayne_dashboard(repo, root):
         'www/luci-static/resources/view/status/include/00_wayne.js',
         'www/luci-static/resources/view/status/include/10_system.js',
         'www/luci-static/resources/view/wayne-modem/dashboard.css',
-        'www/luci-static/resources/view/wayne-modem/netsync-house.svg',
+        'www/luci-static/resources/view/wayne-modem/modem-house.svg',
         'etc/uci-defaults/99-wayne-dashboard',
     ]
     for path in paths:
         copy(repo, root, 'overlay-openwrt/' + path, path,
              executable=path in ('usr/libexec/rpcd/wayne.dashboard',
                                  'etc/uci-defaults/99-wayne-dashboard'))
+
+
+def install_wayne_modem_menu(repo, root):
+    """Own the dedicated parent independently of optional community packages."""
+    paths = ['usr/share/luci/menu.d/' + name + '.json' for name in (
+        'wayne-modem-section', 'luci-app-wayne-modem',
+        'luci-app-wayne-radio', 'luci-app-sms-manager')]
+    paths += ['www/luci-static/resources/view/wayne-modem/' + name + '.js'
+              for name in ('status', 'connection', 'radio')]
+    for path in paths:
+        copy(repo, root, 'overlay-openwrt/' + path, path, executable=False)
 
 
 def install_wayne_radio(repo, root):
@@ -1108,6 +1119,7 @@ def main():
     install_wayne_community_services(repo, root)
     install_wayne_radio(repo, root)
     install_wayne_dashboard(repo, root)
+    install_wayne_modem_menu(repo, root)
     copy(repo, root, 'overlay-openwrt/www/luci-static/resources/tools/wayne-wireless.js',
          'www/luci-static/resources/tools/wayne-wireless.js', executable=False)
     subprocess.run([sys.executable, str(repo / 'scripts/patch-luci-wireless.py'),

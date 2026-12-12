@@ -96,8 +96,8 @@ jobs:
         if: env.USERLAND_RELEASE == '25.12.1'
         run: |
           set -euo pipefail
-          curl -fL --retry 3 -o "$RUNNER_TEMP/apk-static.apk" https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.11-r0.apk
-          echo '2f09bd13af3e6c215ec26c4520b38c33013a5700a0e99a6d6625f9a1a3722a8e  '"$RUNNER_TEMP/apk-static.apk" | sha256sum -c -
+          curl -fL --retry 3 -o "$RUNNER_TEMP/apk-static.apk" https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.12-r0.apk
+          echo 'fcae260cc4d023fa49bb1f525e9acfd784fdce79d1f32aaf2d794835ada02932  '"$RUNNER_TEMP/apk-static.apk" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/apk-static.apk" -C "$RUNNER_TEMP" sbin/apk.static
           "$RUNNER_TEMP/sbin/apk.static" --version
 

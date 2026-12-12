@@ -5,9 +5,11 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 String.prototype.format = function(...args) { let i=0; return this.replace(/%[sd]/g,()=>String(args[i++])); };
 const source = fs.readFileSync(path.join(__dirname, '../overlay-openwrt/www/luci-static/resources/view/wayne-modem/status.js'), 'utf8');
-function harness() {
+function harness(sourceCode = source) {
  const document = new JSDOM('<!doctype html><html><body></body></html>').window.document;
- const calls = [], timers = [];
+ const calls = [], timers = [], animations = [];
+ document.defaultView.Element.prototype.animate = function(frames, options) { const animation = {target:this,frames,options,cancelled:false,cancel(){this.cancelled=true;}}; animations.push(animation); return animation; };
+ const motion = {matches:false};
  function E(tag, attrs = {}, children = []) {
   const n = document.createElement(tag);
   Object.entries(attrs).forEach(([k,v]) => {
@@ -27,19 +29,20 @@ function harness() {
  const rpc = {declare: spec => (...args) => { calls.push({object:spec.object,method:spec.method,args}); return Promise.resolve(spec.object === 'session' ? true : spec.method === 'control' ? {ok:true,detail:'Accepted'} : JSON.parse(JSON.stringify(sample[spec.object === 'wayne.charge' ? 'charge' : spec.method]))); }};
  const files = {exec: (bin,args) => { calls.push({bin,args}); return Promise.resolve({code:0,stdout:JSON.stringify(bin.endsWith('wayne-radio-status') ? sample.radio : sample.modem)}); }};
  const uci = {load:()=>Promise.resolve(),get:()=> 'real.apn',set:(...args)=>calls.push({uci:args}),save:()=>Promise.resolve(),apply:()=>Promise.resolve()};
- const page = new Function('view','rpc','fs','ui','uci','poll','dom','E','_','L','window','document',source)(
- {extend:x=>x},rpc,files,{addNotification:()=>{},awaitReconnect:()=>{},createHandlerFn:(o,k,...a)=>e=>o[k](...a,e)},uci,{add:f=>timers.push(f)}, {content:(n,c)=>n.replaceChildren(c)},E,x=>x,{resource:x=>'/resources/'+x,url:(...x)=>'/cgi-bin/luci/'+x.join('/'),hasViewPermission:()=>true,bind:(f,o)=>f.bind(o)},{confirm:()=>true},document);
- return {page,sample,calls,document,timers};
+ const page = new Function('view','rpc','fs','ui','uci','poll','dom','E','_','L','window','document',sourceCode)(
+ {extend:x=>x},rpc,files,{addNotification:()=>{},awaitReconnect:()=>{},createHandlerFn:(o,k,...a)=>e=>o[k](...a,e)},uci,{add:f=>timers.push(f)}, {content:(n,c)=>n.replaceChildren(c)},E,x=>x,{resource:x=>'/resources/'+x,url:(...x)=>'/cgi-bin/luci/'+x.join('/'),hasViewPermission:()=>true,bind:(f,o)=>f.bind(o)},{confirm:()=>true,matchMedia:()=>motion},document);
+ return {page,sample,calls,document,timers,animations,motion};
 }
-(async () => {
+if (require.main === module) (async () => {
  const h = harness(), {page,sample,calls,document} = h;
  await page.load(); document.body.append(page.render()); await page.refresh();
- assert.ok(document.querySelector('.netsync-dashboard'), 'NetSync shell must replace the old tables');
+ assert.ok(document.querySelector('.modem-dashboard'), 'Modem shell must replace the old tables');
+ assert.doesNotMatch(document.body.textContent,/NetSync|netsync/i);
  assert.match(document.body.textContent,/Actual Carrier/);
  assert.match(document.body.textContent,/Actual AP/);
  assert.equal(document.querySelectorAll('img').length,1);
  assert.equal(document.querySelectorAll('[data-action="sim"]').length,0);
- assert.ok(document.querySelector('a[href$="admin/network/wayne-radio"]'));
+ assert.ok(document.querySelector('a[href$="admin/modem/wayne-radio"]'));
  assert.ok(calls.some(c=>c.object==='wayne.dashboard' && c.method==='metrics'));
  assert.ok(calls.some(c=>c.object==='wayne.charge' && c.method==='status'));
  const input = page.apnInput; input.value = 'unsaved.apn'; input.focus();
@@ -49,6 +52,32 @@ function harness() {
  assert.equal(page.apnInput,input); assert.equal(input.value,'unsaved.apn');
  assert.equal(document.activeElement,input); assert.equal(page.chargeLimit.value,'85');
  assert.match(page.fields.rx.textContent,/0.80/);
+ assert.equal(h.timers.length,1,'one LuCI-owned polling callback, no orphan interval');
+ assert.ok(document.querySelector('a[href$="admin/modem/luci-app-sms-manager"]'));
+ const pathBefore = page.trafficChart.lines[0].getAttribute('d');
+ sample.metrics.uptime=120; sample.metrics.interfaces[0].rx_bytes+=2000000;
+ await h.timers[0]();
+ assert.notEqual(page.trafficChart.lines[0].getAttribute('d'),pathBefore,'poll must advance the actual SVG data');
+ assert.ok(h.animations.some(a=>a.target===page.trafficChart.lines[0] && a.options.duration>0),'real chart motion must execute');
+ assert.equal(page.root.getAttribute('data-flow'),'true','flow animation follows measured traffic');
+ page.motionButton.click();
+ assert.equal(page.root.getAttribute('data-motion'),'paused');
+ assert.equal(page.motionButton.getAttribute('aria-pressed'),'true');
+ const pausedCount=h.animations.length;
+ sample.metrics.uptime=130; sample.metrics.interfaces[0].rx_bytes+=2000000; await h.timers[0]();
+ assert.equal(h.animations.length,pausedCount,'pause suppresses JS chart animation, not data polling');
+ page.motionButton.click(); h.motion.matches=true;
+ sample.metrics.uptime=140; await h.timers[0]();
+ assert.equal(h.animations.length,pausedCount,'reduced motion suppresses JS animation');
+ h.motion.matches=false;
+ page.trafficChart.node.dispatchEvent(new document.defaultView.KeyboardEvent('keydown',{key:'ArrowLeft'}));
+ assert.equal(page.trafficChart.tooltip.hidden,false,'keyboard can inspect chart samples');
+ assert.match(page.trafficChart.tooltip.textContent,/Mbps/);
+ const css = fs.readFileSync(path.join(__dirname,'../overlay-openwrt/www/luci-static/resources/view/wayne-modem/dashboard.css'),'utf8');
+ assert.match(css,/@keyframes modem-rf-flow/); assert.match(css,/animation: modem-rf-flow/);
+ assert.match(css,/prefers-reduced-motion: reduce/);
+ assert.match(css,/data-motion="paused"/);
+
  await page.request('data');
  assert.ok(calls.some(c=>c.object==='wayne.dashboard' && c.method==='control' && c.args[0]==='data' && c.args[2]==='confirm-dashboard-action'));
  assert.equal(calls.some(c=>c.args && c.args[0]==='sim'),false);
@@ -68,5 +97,14 @@ function harness() {
  assert.ok(calls.some(c=>c.uci && c.uci[2]==='apn' && c.uci[3]==='valid.apn'));
  sample.metrics.boot_id='new-boot'; sample.metrics.uptime=1; await page.refresh();
  assert.match(page.fields.rx.textContent,/Collecting|Measuring/);
- console.log('PASS NetSync rendering, real endpoint wiring, local rate deltas, focus/dirty preservation, confirmed writes, validation, read-only/error gates and reboot reset');
+ const connectionSource = fs.readFileSync(path.join(__dirname,'../overlay-openwrt/www/luci-static/resources/view/wayne-modem/connection.js'),'utf8');
+ const connection = harness(connectionSource);
+ connection.document.body.append(connection.page.render()); await connection.page.refresh();
+ assert.match(connection.document.body.textContent,/real.apn/);
+ assert.match(connection.document.body.textContent,/rmnet_data0/);
+ assert.ok(connection.document.querySelector('a[href$="admin/modem/dashboard#ns-connection"]'));
+ connection.sample.modem.present=false; await connection.page.refresh();
+ assert.match(connection.page.notice.textContent,/failed/);
+ console.log('PASS Modem rendering, real endpoint wiring, local rate deltas, focus/dirty preservation, confirmed writes, validation, read-only/error gates and reboot reset');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports = {harness};

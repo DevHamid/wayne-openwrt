@@ -28,7 +28,7 @@ class DashboardPackaging(unittest.TestCase):
                 'www/luci-static/resources/view/status/include/00_wayne.js',
                 'www/luci-static/resources/view/status/include/10_system.js',
                 'www/luci-static/resources/view/wayne-modem/dashboard.css',
-                'www/luci-static/resources/view/wayne-modem/netsync-house.svg',
+                'www/luci-static/resources/view/wayne-modem/modem-house.svg',
                 'etc/uci-defaults/99-wayne-dashboard',
             ]
             for rel in expected:
@@ -37,6 +37,32 @@ class DashboardPackaging(unittest.TestCase):
                 self.assertTrue((root / rel).stat().st_mode & 0o111)
                 subprocess.run(['sh', '-n', str(root / rel)], check=True)
             self.assertFalse((root / 'usr/share/luci/menu.d').exists(), 'not a separate menu page')
+
+    def test_dedicated_modem_menu_and_sms_are_installed_after_packages(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            assembly.install_wayne_modem_menu(BASE, root)
+            menus = {}
+            for path in (root / 'usr/share/luci/menu.d').glob('*.json'):
+                menus.update(json.loads(path.read_text()))
+            self.assertEqual(menus['admin/modem']['action']['type'], 'firstchild')
+            expected = {'dashboard': 'Dashboard', 'wayne-modem': 'Wayne Modem',
+                        'wayne-radio': 'Wayne Radio', 'luci-app-sms-manager': 'SMS Manager'}
+            for name, title in expected.items():
+                entry = menus['admin/modem/' + name]
+                self.assertEqual(entry['title'], title)
+                self.assertTrue(entry['depends']['acl'])
+                if entry['action']['type'] == 'view' and not name.startswith('luci-app-sms-manager/'):
+                    view = root / ('www/luci-static/resources/view/' + entry['action']['path'] + '.js')
+                    self.assertTrue(view.is_file(), str(view))
+                    self.assertEqual(view.read_bytes(), (OVERLAY / view.relative_to(root)).read_bytes())
+            self.assertFalse(any(path.startswith('admin/network/wayne-') for path in menus))
+            sms = menus['admin/modem/luci-app-sms-manager']
+            self.assertEqual(sms['depends']['uci'], {'sms_manager': True})
+            self.assertIn('admin/modem/luci-app-sms-manager/sms_manager_readsms', menus)
+        source = (BASE / 'scripts/assemble-2410.py').read_text()
+        self.assertGreater(source.index('    install_wayne_modem_menu(repo, root)'),
+                           source.index('    install_wayne_dashboard(repo, root)'))
 
     def test_acl_is_method_scoped_without_generic_exec_or_uci(self):
         acl = json.loads((OVERLAY / 'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json').read_text())

@@ -76,9 +76,16 @@ def check_modem_services(root):
     menus = {}
     for path in (root / 'usr/share/luci/menu.d').glob('*.json'):
         menus.update(json.loads(path.read_text()))
-    assert 'admin/network' in menus, 'luci-mod-network parent missing'
-    entry = menus['admin/network/wayne-modem']
-    assert entry['action'] == {'type': 'view', 'path': 'wayne-modem/status'}
+    assert 'admin/modem' in menus, 'dedicated Modem parent missing'
+    assert menus['admin/modem']['action']['type'] == 'firstchild'
+    assert menus['admin/modem/dashboard']['action'] == {'type': 'view', 'path': 'wayne-modem/status'}
+    assert menus['admin/modem/wayne-radio']['depends']['acl'] == ['luci-app-wayne-radio']
+    sms = menus['admin/modem/luci-app-sms-manager']
+    assert sms['depends']['acl'] == ['luci-app-sms-manager']
+    assert sms['depends']['uci'] == {'sms_manager': True}
+    entry = menus['admin/modem/wayne-modem']
+    assert entry['action'] == {'type': 'view', 'path': 'wayne-modem/connection'}
+    assert (root / 'www/luci-static/resources/view/wayne-modem/connection.js').is_file()
     assert entry['depends']['acl'] == ['luci-app-wayne-modem']
     assert (root / 'www/luci-static/resources/view/wayne-modem/status.js').is_file()
     acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-modem.json').read_text())

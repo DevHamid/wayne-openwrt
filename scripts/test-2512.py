@@ -12,6 +12,31 @@ spec.loader.exec_module(assembly)
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_sms_manager_is_native_noarch_payload_not_an_omitted_app(self):
+        import io
+        import tarfile
+        self.assertNotIn('luci-app-sms-manager', assembly.OMITTED)
+        self.assertIn('sms-tool', assembly.REQUESTED)
+        self.assertRegex(assembly.SMS_SOURCE_SHA256, r'^[0-9a-f]{64}$')
+        # Only architecture-independent data may cross the package-format boundary.
+        def archive(name, data):
+            output = io.BytesIO()
+            with tarfile.open(fileobj=output, mode='w:gz') as tar:
+                entry = tarfile.TarInfo(name)
+                entry.size = len(data)
+                tar.addfile(entry, io.BytesIO(data))
+            return output.getvalue()
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            payload = archive('data.tar.gz', archive('www/luci-static/resources/view/modem/sms_manager_readsms.js', b'return view.extend({});'))
+            assembly.extract_sms_payload(payload, root)
+            self.assertTrue((root / 'www/luci-static/resources/view/modem/sms_manager_readsms.js').is_file())
+            for name, data in [('../escaped', b'x'), ('usr/bin/foreign', b'\x7fELFbinary')]:
+                with self.assertRaises(ValueError):
+                    assembly.extract_sms_payload(archive('data.tar.gz', archive(name, data)), root)
+        self.assertIn('self.build_sms_apk(temp)', (BASE / 'scripts/assemble-2512.py').read_text())
+
     def test_import_keeps_24_defaults_untouched(self):
         self.assertEqual(assembly.a.VERSION, '24.10.4')
         self.assertEqual(assembly.VERSION, '25.12.1')

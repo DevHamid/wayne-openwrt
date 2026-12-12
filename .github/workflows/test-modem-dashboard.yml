@@ -1,0 +1,51 @@
+name: Modem menu and dashboard offline tests
+
+on:
+  pull_request:
+    paths:
+      - 'overlay-openwrt/**'
+      - 'scripts/**'
+      - '.github/workflows/test-modem-dashboard.yml'
+  push:
+    branches: [main, 'fix/modem-dashboard-*']
+    paths:
+      - 'overlay-openwrt/**'
+      - 'scripts/**'
+      - '.github/workflows/test-modem-dashboard.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline-modem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Python packaging and dedicated-menu regressions
+        run: |
+          python3 scripts/test-2410.py -v
+          python3 scripts/test-2512.py -v
+          python3 scripts/test-dashboard.py -v
+          python3 scripts/test-dbus.py -v
+      - name: Install pinned APK v3 tooling and check SMS package
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o "$RUNNER_TEMP/apk-static.apk" https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.12-r0.apk
+          echo 'fcae260cc4d023fa49bb1f525e9acfd784fdce79d1f32aaf2d794835ada02932  '"$RUNNER_TEMP/apk-static.apk" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/apk-static.apk" -C "$RUNNER_TEMP" sbin/apk.static
+          python3 scripts/test-sms-apk.py --apk "$RUNNER_TEMP/sbin/apk.static"
+      - name: Install isolated browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/modem-tests" jsdom@26.1.0 playwright@1.66.0 --no-audit --no-fund
+          "$RUNNER_TEMP/modem-tests/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exercise shipped JavaScript and real browser animations
+        env:
+          NODE_PATH: ${{ runner.temp }}/modem-tests/node_modules
+        run: |
+          node scripts/test-netsync-dashboard.cjs
+          node scripts/test-wayne-radio.cjs
+          node scripts/test-modem-dashboard-browser.cjs
