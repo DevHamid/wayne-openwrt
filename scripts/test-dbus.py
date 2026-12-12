@@ -74,6 +74,8 @@ procd_close_instance() { :; }
             for path in ('usr/bin', 'etc/rc.d', 'usr/share/luci/menu.d'):
                 (root / path).mkdir(parents=True)
             assembly.install_wayne_dbus(BASE, root)
+            migration = 'etc/uci-defaults/11-wayne-radio-bootstrap'
+            assembly.copy(BASE, root, 'overlay-openwrt/' + migration, migration)
             (root / 'usr/bin/dbus-daemon').touch()
             (root / 'etc/rc.d/S60dbus').symlink_to('../init.d/dbus')
             for rel in ('usr/share/luci/menu.d/luci-app-wayne-modem.json',
