@@ -26,6 +26,11 @@ jobs:
 
       - name: Install packages
         run: |
+          # The hosted ubuntu-24.04 image can carry an expired/blocked
+          # Microsoft feed. It is unrelated to this build and makes apt-get
+          # update fail before any required package is installed.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+            /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -qq
           # libxml2: runner-image drift (2026-11-15). ld.lld from the clang
           # toolchain loads libxml2.so.2 during vdso_prepare; fresh runner
