@@ -23,6 +23,10 @@ class StartupTests(unittest.TestCase):
             monitor = root / 'usr/sbin/ModemManager-monitor'
             wrapper.parent.mkdir(parents=True)
             original = '#!/bin/sh\nmain() {\n\t/usr/sbin/ModemManager "$@" 1>/dev/null 2>/dev/null &\n\tmm_report_events_from_cache\n}\n'
+            init_script = root / 'etc/init.d/modemmanager'
+            init_script.parent.mkdir(parents=True)
+            init_original = '#!/bin/sh /etc/rc.common\nUSE_PROCD=1\nSTART=70\nstart_service() {\n\t:\n}\n'
+            init_script.write_text(init_original)
             proto = root / 'lib/netifd/proto/modemmanager.sh'
             proto.parent.mkdir(parents=True)
             proto.write_text('\tmmcli --modem="${device}" --timeout 120 --enable || {\n\t\tproto_notify_error "${interface}" MM_MODEM_DISABLED\n\t\treturn 1\n\t}\n\t# setup connect args; APN mandatory (even if it may be empty)\n')
@@ -31,14 +35,67 @@ class StartupTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 module.patch_startup(root)
             self.assertEqual(wrapper.read_text(), original)
+            self.assertEqual(init_script.read_text(), init_original)
             monitor.write_text('sysfspath-start\n\tsysfspath=$(modemmanager_get_field "${modemstatus}" "modem.generic.physdev")\n')
             module.patch_startup(root)
-            first = (wrapper.read_text(), monitor.read_text())
+            first = (wrapper.read_text(), monitor.read_text(), init_script.read_text())
             module.patch_startup(root)
-            self.assertEqual(first, (wrapper.read_text(), monitor.read_text()))
+            self.assertEqual(first, (wrapper.read_text(), monitor.read_text(), init_script.read_text()))
             self.assertIn('MM_OWNER_PID="$CHILD"', first[0])
             self.assertIn('return 1', first[0])
             self.assertIn('sysfspath="qcom-soc"', first[1])
+            self.assertIn('# Wayne active-bearer shutdown ordering', first[2])
+            self.assertLess(first[2].index('ubus call network.interface.wwan down'),
+                            first[2].index('start_service()'))
+            self.assertIn('refusing MM stop', first[2])
+            subprocess.run(['sh', '-n', str(init_script)], check=True)
+            for down_fail in ('0', '1'):
+                with tempfile.TemporaryDirectory() as runtime:
+                    runtime = Path(runtime)
+                    bindir = runtime / 'bin'
+                    bindir.mkdir()
+                    order = runtime / 'order'
+                    def stub(name, body):
+                        path = bindir / name
+                        path.write_text('#!/bin/sh\n' + body + '\n')
+                        path.chmod(0o755)
+                        return path
+                    stub('uci', '''case "$*" in
+*network.wwan.proto*) echo modemmanager;;
+*network.wwan.device*) echo qcom-soc;;
+*) exit 1;;
+esac''')
+                    stub('ubus', '''case "$*" in
+*network.interface.wwan\\ status*)
+ if [ -f "$FIXTURE/down" ]; then echo '{"up":false}'; else echo '{"up":true}'; fi;;
+*network.interface.wwan\\ down*)
+ echo down >> "$FIXTURE/order"
+ [ "$DOWN_FAIL" = 0 ] || exit 1
+ touch "$FIXTURE/down";;
+*) exit 1;;
+esac''')
+                    stub('jsonfilter', '''data=$(cat)
+case "$data" in *'"up":true'*) echo true;; *'"up":false'*) echo false;; *) exit 1;; esac''')
+                    stub('logger', 'exit 0')
+                    stub('sleep', 'exit 0')
+                    mmcli = stub('mmcli', '''echo mmcli >> "$FIXTURE/order"
+echo 'modem.generic.state : disabled'
+''')
+                    fixture_init = runtime / 'modemmanager'
+                    fixture_init.write_text(first[2])
+                    command = '. "$1"; stop_service; echo kill >> "$FIXTURE/order"'
+                    result = subprocess.run(
+                        ['sh', '-c', command, 'test', str(fixture_init)],
+                        env=dict(os.environ, FIXTURE=str(runtime), DOWN_FAIL=down_fail,
+                                 MMCLI=str(mmcli), PATH=str(bindir) + ':' + os.environ['PATH']),
+                        text=True, capture_output=True, timeout=4)
+                    events = order.read_text().splitlines() if order.exists() else []
+                    if down_fail == '0':
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(events, ['down', 'mmcli', 'kill'])
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(events, ['down'])
 
     def test_replay_fresh_paired_missing_and_unavailable(self):
         with tempfile.TemporaryDirectory() as d:
