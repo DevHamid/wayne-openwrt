@@ -256,6 +256,10 @@ userdata
 
 The bootstrap locates partitions by their `PARTNAME` metadata rather than assuming a partition number. The full initramfs image is useful for tests but does not validate the product's SYSTEM-partition handoff. Live mount/fstab inspection confirms SYSTEM is currently the read-write root and config store; userdata is not mounted as `/overlay`. A future userdata extroot design must account for existing Android media and must not repurpose it without a backup. Comprehensive persistence and final recovery behavior remain acceptance items.
 
+### Charger-insertion auto-boot
+
+A Wayne-scoped kernel patch enables the PM660 USB-charger PON power-on source. That gives the PMIC a path to start the application processor on later USB insertion; SMB2's runtime `usbin-plugin` IRQ alone cannot wake a fully-off SoC. Whether the PMIC setting survives shutdown and whether vendor LK/aboot launches the OpenWrt kernel still require on-device validation. OpenWrt already enters procd normally when the kernel is launched, so no charger-mode reboot hook was added. See the [source audit and test gate](docs/charger-auto-boot-source-audit.md).
+
 ### Kernel and module matching
 
 Build kernel modules from the exact same kernel artifact as `Image.gz-dtb`. Do not mix modules from another kernel build, generic ImmortalWrt `kmod` packages, or a foreign kernel release. Keep the resolved kernel configuration and source provenance with every image. The in-kernel QRTR service registry is required for the current clean-flash WLAN handshake; a kernel source branch or a green CI job alone is not enough—check the artifact metadata and then test on the phone.

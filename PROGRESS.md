@@ -22,6 +22,21 @@ capacity `100`, USB present `1`, battery status `Charging`, installed loop
 present, and the existing charge status path returned `ok:true`; no poweroff,
 flash, reboot, build or release action was performed.
 
+## Charger-insertion auto-boot — PM660 PON path prepared; device gate open (12 Dec)
+
+The kernel source exposes a USB-charger PON power-on trigger. A Wayne-only
+kernel change enables it at PON probe time, so PM660 can be tested as the
+off-state wake source after a future matched image boots once. The SMB2
+`usbin-plugin` interrupt is only a runtime charger event and cannot wake a fully
+powered-off SoC by itself. OpenWrt already reaches procd normally once LK launches
+the kernel; no Android-style charger reboot hook was added.
+
+The vendor LK/aboot source is not in the checked `LKGeek_sdm660` kernel branch,
+so charger-mode selection and whether the bootloader proceeds to the kernel are
+unknown. The current plug-in behavior is not confirmed by the available source;
+the device bridge was reported unreachable, and no build, flash or reboot was
+performed. See [source evidence and the pending device test](docs/charger-auto-boot-source-audit.md).
+
 ## 25.12 app-set parity — offline install gate (12 Dec)
 
 The 24.10.4 inventory has 22 user-facing package identities and 19 app routes.
