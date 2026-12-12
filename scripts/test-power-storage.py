@@ -28,12 +28,15 @@ def fixture():
     source = '\n'.join(x for x in source.splitlines() if not x.startswith(('import ', '#!')))
     prelude = (ROOT / 'scripts/fixtures/charge-prelude.uc').read_text()
     prelude = prelude.replace('__CHARGE_DEFAULTS__', json.dumps(charge_defaults()))
-    return prelude + '\n' + source + '\n' + (ROOT / 'scripts/fixtures/charge-assertions.uc').read_text()
+    assertions = (ROOT / 'scripts/fixtures/charge-assertions.uc').read_text()
+    shutdown_assertions = (ROOT / 'scripts/fixtures/charge-shutdown-assertions.uc').read_text()
+    return prelude + '\n' + source + '\n' + assertions + '\n' + shutdown_assertions
 
 
 class PowerStorage(unittest.TestCase):
     def test_shipped_charge_defaults(self):
-        self.assertEqual(charge_defaults(), {'enabled': '1', 'limit': '90', 'hysteresis': '5'})
+        self.assertEqual(charge_defaults(), {'enabled': '1', 'limit': '90', 'hysteresis': '5',
+                                             'shutdown_enabled': '1', 'shutdown_percent': '3'})
 
     def test_native_charge_fixture(self):
         self.assertTrue(CHARGE.is_file(), 'charge controller missing')

@@ -1,6 +1,6 @@
 #!/bin/sh
 case "$1:$2" in
- list:) printf '%s\n' '{"status":{},"control":{"enabled":true,"limit":90,"hysteresis":5,"confirmation":""}}' ;;
+ list:) printf '%s\n' '{"status":{},"control":{"enabled":true,"limit":90,"hysteresis":5,"shutdown_enabled":true,"shutdown_percent":3,"confirmation":""}}' ;;
  call:status) exec /usr/bin/ucode /usr/lib/wayne/charge.uc status ;;
  call:control)
   /usr/bin/flock -n /var/lock/wayne-charge.lock /usr/bin/ucode /usr/lib/wayne/charge.uc control || printf '%s\n' '{"ok":false,"detail":"Charge controller busy; retry after the current sample."}'

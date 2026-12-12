@@ -3,13 +3,18 @@ let files = {
  '/sys/class/qcom-battery/restrict_chg': '0\n',
  '/sys/class/power_supply/battery/type': 'Battery\n',
  '/sys/class/power_supply/battery/capacity': '100\n',
+ '/sys/class/power_supply/battery/status': 'Charging\n',
  '/sys/class/power_supply/battery/input_suspend': '0\n',
  '/sys/class/power_supply/usb/present': '1\n',
  '/sys/class/power_supply/main/constant_charge_current_max': '3000000\n',
  '/sys/class/power_supply/parallel/input_suspend': '1\n'
 };
 // Inject the shipped UCI options so boot-policy checks cannot drift from the image.
-let config = __CHARGE_DEFAULTS__, writes = [], fail_fcc = false, drop_enable = false;
+let config = __CHARGE_DEFAULTS__, writes = [], shutdown_commands = [], fail_fcc = false, drop_enable = false;
+function popen(command, mode) {
+ push(shutdown_commands, command);
+ return {read: function() { return ''; }, close: function() { return 0; }};
+};
 function readfile(path) { return files[path]; };
 function readlink(path) { return '../../devices/qcom,qpnp-smb2/power_supply/battery'; };
 function writefile(path, value) {

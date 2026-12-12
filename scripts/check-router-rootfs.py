@@ -173,7 +173,8 @@ def check_power_storage(root):
         assert (root / path).is_file(), f'Missing power/storage file {path}'
     settings = config_sections(root / 'etc/config/wayne-charge')
     assert len(settings) == 1 and settings[0]['type'] == 'charge'
-    assert settings[0]['options'] == {'enabled': '1', 'limit': '90', 'hysteresis': '5'}
+    assert settings[0]['options'] == {'enabled': '1', 'limit': '90', 'hysteresis': '5',
+                                      'shutdown_enabled': '1', 'shutdown_percent': '3'}
     acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-charge.json').read_text())
     assert acl['luci-app-wayne-charge']['read'] == {'ubus': {'wayne.charge': ['status']}}
     assert acl['luci-app-wayne-charge']['write'] == {'ubus': {'wayne.charge': ['control']}}
