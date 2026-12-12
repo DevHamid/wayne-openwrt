@@ -52,7 +52,7 @@ class DashboardPackaging(unittest.TestCase):
                 entry = menus['admin/modem/' + name]
                 self.assertEqual(entry['title'], title)
                 self.assertTrue(entry['depends']['acl'])
-                if entry['action']['type'] == 'view':
+                if entry['action']['type'] == 'view' and not name.startswith('luci-app-sms-manager/'):
                     view = root / ('www/luci-static/resources/view/' + entry['action']['path'] + '.js')
                     self.assertTrue(view.is_file(), str(view))
                     self.assertEqual(view.read_bytes(), (OVERLAY / view.relative_to(root)).read_bytes())

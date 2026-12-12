@@ -63,7 +63,11 @@ SMS_REQUIRED = ('etc/config/sms_manager',
                 'usr/share/rpcd/acl.d/luci-app-sms-manager.json',
                 'usr/libexec/rpcd/sms_manager_sms_forward',
                 'www/luci-static/resources/view/modem/sms_manager_readsms.js',
-                'www/luci-static/resources/view/modem/sms_manager_sendsms.js')
+                'www/luci-static/resources/view/modem/sms_manager_sendsms.js',
+                'www/luci-static/resources/view/modem/sms_manager_sendussd.js',
+                'www/luci-static/resources/view/modem/sms_manager_sendat.js',
+                'www/luci-static/resources/view/modem/sms_manager_config.js',
+                'www/luci-static/resources/view/modem/sms_manager_support.js')
 
 
 def extract_sms_payload(payload, destination):
@@ -228,7 +232,17 @@ class ApkPackages:
         entries.pop('admin/modem', None)
         menu.write_text(json.dumps(entries, indent=2) + '\n')
         output = temp / ('luci-app-sms-manager-' + SMS_APK_VERSION + '.apk')
-        command = [str(self.apk), 'mkpkg', '--files', str(files), '--output', str(output)]
+        # Static apk cannot see fakeroot's LD_PRELOAD ownership. Its ID cache
+        # resolves numeric host IDs through --root/etc/{passwd,group}; map this
+        # newly-created data tree's owner to target root, without a fake pkg DB.
+        owner_map = temp / 'sms-owner-map'
+        (owner_map / 'etc').mkdir(parents=True)
+        (owner_map / 'etc/passwd').write_text(f'root:x:{os.getuid()}:{os.getgid()}:root:/:/bin/false\n')
+        (owner_map / 'etc/group').write_text(f'root:x:{os.getgid()}:\n')
+        for directory in (files, *[path for path in files.rglob('*') if path.is_dir()]):
+            directory.chmod(0o755)
+        command = [str(self.apk), '--root', str(owner_map), 'mkpkg', '--no-xattrs',
+                   '--files', str(files), '--output', str(output)]
         for key, value in {
             'name': 'luci-app-sms-manager', 'version': SMS_APK_VERSION,
             'arch': 'noarch', 'description': 'LuCI SMS Manager via ModemManager',
@@ -237,8 +251,7 @@ class ApkPackages:
             'depends': 'modemmanager luci-base luci-proto-modemmanager rpcd-mod-file sms-tool'
         }.items():
             command += ['--info', key + ':' + value]
-        shell = shlex.join(['chown', '-R', '0:0', str(files)]) + ' && ' + shlex.join(command)
-        subprocess.run(['fakeroot', 'sh', '-ec', shell], check=True)
+        subprocess.run(command, check=True)
         return output
 
     def verify_sms(self):

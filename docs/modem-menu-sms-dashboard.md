@@ -13,8 +13,8 @@ The 25 assembler now verifies a pinned feed payload (commit
 `4d01417c1c2f044952c4ad676fabdfbdc8eaf43a`, SHA-256
 `ee06c8d6ab9c8ef8a66ed37490eab14510e983c5d1f28c2174ee698bcca0036d`),
 rejects paths/links and ELF binaries, and uses native `apk mkpkg` to create
-`luci-app-sms-manager` version `1.0.9-r1`, architecture `noarch`. Fakeroot sets
-root ownership. Only its shell/JS/config payload crosses the format boundary:
+`luci-app-sms-manager` version `1.0.9-r1`, architecture `noarch`. A private APK ID-cache mapping sets target root ownership even for static APK
+tooling; host extended ACLs are excluded. Only its shell/JS/config payload crosses the format boundary:
 no IPK metadata, opkg database, foreign executables or package maintainer scripts.
 Existing SMS views, config, RPC forwarding helper, optional LED scripts and ACL
 ship together. ModemManager remains the modem owner; `sms-tool` and native LuCI
@@ -64,19 +64,19 @@ python3 scripts/test-dbus.py -v
 # Install these outside the repository; export NODE_PATH to that node_modules.
 npm install --prefix "$TMPDIR/modem-tests" jsdom@26.1.0 playwright@1.66.0
 export NODE_PATH="$TMPDIR/modem-tests/node_modules"
-"$NODE_PATH/.bin/playwright" install chromium
+"$TMPDIR/modem-tests/node_modules/.bin/playwright" install chromium
 node scripts/test-netsync-dashboard.cjs
 node scripts/test-wayne-radio.cjs
 node scripts/test-modem-dashboard-browser.cjs
-# Optional native packaging/solver fixture: APK v3 and fakeroot on PATH.
-python3 scripts/test-sms-apk.py --apk /path/to/apk --rootfs /path/to/prior-25-rootfs.tar.gz
+# Native APK tooling on PATH
+python3 scripts/test-sms-apk.py --apk /path/to/apk
 ```
 
-The native fixture was exercised with the real prior 25 ROM installed database
-and world, network disabled for installation and all target scripts disabled.
-It installed the real built noarch SMS APK and validated the complete menu/view
-chain. The fixture fetches the pinned source payload before the offline install.
-No dummy dependency packages or fabricated installed DB records are used.
+The native APK test builds the pinned source payload with APK v3, checks target-root
+ownership and no host xattrs, extracts it offline with native APK tooling, and
+verifies every required SMS file and menu view. It performs no target script,
+ROM package solver, SMS send/receive or device operation. Full 25 release assembly
+runs the native solver against its actual rootfs and verifies its installed DB.
 
 Chromium verifies actual running chart animations and advancing RF animation
 times, pause/resume, reduced motion, keyboard chart inspection, refresh/data

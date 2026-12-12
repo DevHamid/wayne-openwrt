@@ -37,7 +37,7 @@ if (require.main === module) (async () => {
  const h = harness(), {page,sample,calls,document} = h;
  await page.load(); document.body.append(page.render()); await page.refresh();
  assert.ok(document.querySelector('.modem-dashboard'), 'Modem shell must replace the old tables');
- assert.doesNotMatch(document.body.textContent,/NetSync/i);
+ assert.doesNotMatch(document.body.textContent,/NetSync|netsync/i);
  assert.match(document.body.textContent,/Actual Carrier/);
  assert.match(document.body.textContent,/Actual AP/);
  assert.equal(document.querySelectorAll('img').length,1);
