@@ -777,7 +777,7 @@ def install_wayne_dbus(repo, root):
 
 
 def install_wayne_power_storage(repo, root):
-    """Ship opt-in charge inhibition and non-destructive Android media exposure."""
+    """Ship default-enabled charge inhibition and non-destructive Android media exposure."""
     paths = (
         'etc/config/wayne-charge', 'etc/init.d/wayne-charge',
         'etc/init.d/wayne-sdcard', 'usr/lib/wayne/charge.uc',

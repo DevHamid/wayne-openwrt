@@ -48,12 +48,12 @@ return baseclass.extend({
 		if (first) {
 			var edited = L.bind(function() { this.dirty = true; }, this);
 			this.enabled = E('input', { type: 'checkbox', id: 'wayne-charge-enabled', change: edited });
-			this.limit = E('input', { type: 'number', id: 'wayne-charge-limit', min: 50, max: 100, step: 1, value: 80, input: edited, change: edited });
+			this.limit = E('input', { type: 'number', id: 'wayne-charge-limit', min: 50, max: 100, step: 1, value: 90, input: edited, change: edited });
 			this.button = E('button', { type: 'button', 'class': 'cbi-button cbi-button-apply', click: L.bind(this.apply, this) }, _('Apply charge limit'));
 			this.state = E('p', {}, _('Reading charge controller…'));
 			this.message = E('p', { role: 'status', 'aria-live': 'polite' });
 			this.root = E('div', {}, [
-				E('p', {}, _('Optional charge-current inhibition, not hardware battery bypass. USB stays available; the battery can still supplement USB under load. Recommended limit: 80%. Poll interval: 30 seconds.')),
+				E('p', {}, _('Charge-current inhibition, not hardware battery bypass. USB stays available; the battery can still supplement USB under load. Build default: enabled at 90%. Poll interval: 30 seconds.')),
 				E('div', { 'class': 'cbi-value' }, [E('label', { 'class': 'cbi-value-title', for: 'wayne-charge-enabled' }, _('Enable charge limit')), E('div', { 'class': 'cbi-value-field' }, this.enabled)]),
 				E('div', { 'class': 'cbi-value' }, [E('label', { 'class': 'cbi-value-title', for: 'wayne-charge-limit' }, _('Stop at (%)')), E('div', { 'class': 'cbi-value-field' }, this.limit)]),
 				this.button, this.state, this.message
