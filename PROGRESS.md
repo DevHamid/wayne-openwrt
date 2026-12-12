@@ -673,3 +673,14 @@ Both 24.10.4 and 25.12.1 now carry:
 
 - Modem is **not** fully working yet — it crash-loops at boot. The fix is in progress at the startup layer (not the kernel).
 - Everything else is in active polish. We publish both a 24 and a 25 build with a flashable zip **and** a sysupgrade image on every release.
+
+## Housekeeping (2026-12-12): saved an at-risk source snapshot
+
+We found some modem-mapper source code (`pd-mapper.c`) sitting in a folder that
+was never hooked into the build and had nowhere safe to be saved — its history
+was corrupted and it pointed at a dead folder, so the edits could have been lost.
+Nothing in the router build uses this code, so this is purely a backup, not a
+feature. We copied the exact files and the uncommitted changes into
+`docs/archive/` and pushed them to GitHub so they can't disappear. No router
+behaviour changes. Whether to properly fold this code into the project (or wire
+it up as a real submodule) is still an open decision.
