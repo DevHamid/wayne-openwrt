@@ -643,3 +643,33 @@ The phone's kernel has the legacy iptables support used by this image, but not n
 - [Technical reference and troubleshooting](README.md)
 - [Documentation index](docs/README.md)
 - [Reusable guide for porting another phone](docs/guides/porting-new-device.md)
+
+
+---
+
+# Beta polish cycle (2026-12-12)
+
+We reached the original goal — wayne boots OpenWrt as a pocket modem. This cycle is polish, optimization, and bug-fixing, tracked on the `wayne-openwrt-beta` board.
+
+## What landed in the beta7 builds
+
+Both 24.10.4 and 25.12.1 now carry:
+
+- **Modem can start again.** The real blocker was the system D-Bus being blocked by a security sandbox (procd ujail), so ModemManager could never start. We now run D-Bus un-jailed. With D-Bus up, ModemManager reaches the modem.
+- **Wayne Modem menu is back.** It had no parent menu so LuCI hid it; it now sits under the network section.
+- **sysupgrade OTA works.** Fixed the image header reader (it mis-read bytes on the phone) and the config-preserving upgrade path, so future updates can be installed over SSH without the recovery zip.
+- **Config is preserved.** Recovery flashes back up `/etc/config` and restore it; the new sysupgrade path stages and restores config too.
+
+## What we're fixing right now (polish cycle)
+
+1. **Modem still crash-loops at startup.** D-Bus is fixed, and manually nudging the modem's data port makes it work — so the hardware and kernel are fine. The bug is in the *startup ordering*: the data-port event isn't reaching ModemManager in time during a normal boot. Root-causing and fixing that now.
+2. **Modem menu polish** — keep a dedicated modem menu (Wayne Modem, Wayne Radio, SMS Manager), restore the missing SMS Manager, and make the dashboard **interactive/animated** again (it renders static right now).
+3. **AdGuard Home + Docker** — both installed but not actually running on 25. Getting them started and reachable.
+4. **Package parity (24 vs 25)** — everything that installed fine on 24 should work on 25.
+5. **Cellular menu, SD-card/emulated storage read-write, wireless mesh (802.11s).**
+6. **USB-boot track** — boot a wayne with a broken (read-only) eMMC from a USB flash drive: a special `boot-usb.img` + a flashable `rootfs-usb.img`, built in parallel.
+
+## Honest status
+
+- Modem is **not** fully working yet — it crash-loops at boot. The fix is in progress at the startup layer (not the kernel).
+- Everything else is in active polish. We publish both a 24 and a 25 build with a flashable zip **and** a sysupgrade image on every release.
