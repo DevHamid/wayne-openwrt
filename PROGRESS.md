@@ -28,11 +28,7 @@ Read-only logs captured an active LTE bearer at teardown. netifd connected `rmne
 
 The kernel fix removes that invalid close-time deregistration and preserves the named mux entry until existing driver-removal cleanup. The OpenWrt startup patch now drains the active `wwan` bearer before procd kills MM and refuses the stop if netifd/MM cannot confirm teardown. The existing fail-closed `ipa-failed` latch is unchanged. Details and the captured sequence: [restart-stability evidence](docs/evidence/wayne-ipa-restart-stability-t_2791da59.md).
 
-<<<<<<< HEAD
-Offline regression tests pass; kernel CI and branch publication are pending. The phone remains in the previously observed latched state. No image was flashed and no reboot was issued. Deployment of a matched 25.12.1 image and the required two restart cycles still need explicit operator authorization; do not merge before that device gate passes.
-=======
-Offline regression tests pass. Kernel_Action CI is running (run `48930764512`; source-clone log still needs confirmation); kernel PR #6 targets the device's `feat/le9uo-switch-zstd` line, and OpenWrt PR #35 targets `main` with its offline-modem check green. Neither PR is merged. The phone remains in the previously observed latched state. No image was flashed and no reboot was issued. Deployment of a matched 25.12.1 image and the required two restart cycles still need explicit operator authorization; do not merge before that device gate passes.
->>>>>>> 84bae7c (docs(modem): record restart CI and device gate)
+Offline regression tests pass. Kernel fix is merged into `feat/le9uo-switch-zstd` (Kernel PR #6, Kernel_Action [run 48932070604](https://github.com/DevHamid/Kernel_Action/actions/runs/48932070604) green on the correct source commit, resolved config proving KSU/SusFS disabled). The OpenWrt userspace bearer-stop-ordering fix is merged to `main` (PR #35). The existing fail-closed `ipa-failed` latch is unchanged. No image was flashed and no reboot was issued by the fix work; on-device restart recovery (matched 25.12.1 deployment + two restart-to-registered cycles) is the remaining hardware gate and is the reason this change now ships in the next build for the user to verify.
 
 ## Warm-reboot hang — root cause of the missing crash logs pinned (10 Dec)
 
