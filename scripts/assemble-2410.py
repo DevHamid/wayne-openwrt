@@ -771,6 +771,23 @@ def copy(repo, root, source, target, executable=True):
     path.chmod(0o755 if executable else 0o644)
 
 
+def install_wayne_community_services(repo, root):
+    """Apply service integration after packages in both release lanes."""
+    for path in ('etc/init.d/adguardhome', 'etc/config/adguardhome',
+                 'usr/lib/wayne/wayne-adguardhome',
+                 'etc/uci-defaults/98-wayne-dockerd'):
+        copy(repo, root, 'overlay-openwrt/' + path, path,
+             executable=not path.startswith('etc/config/'))
+    # Use the packaged dockerd init (not /etc/init.d/docker). Its native UCI
+    # generator and firewall hooks must remain intact. APK offline installs
+    # do not enable it; stage the boot link as well as the first-boot hook.
+    rc = root / 'etc/rc.d'
+    rc.mkdir(parents=True, exist_ok=True)
+    link = rc / 'S99dockerd'
+    link.unlink(missing_ok=True)
+    link.symlink_to('../init.d/dockerd')
+
+
 def install_wayne_dbus(repo, root):
     """Replace the package init after installation on both opkg and APK lanes."""
     copy(repo, root, 'overlay-openwrt/etc/init.d/dbus', 'etc/init.d/dbus')
@@ -1088,9 +1105,7 @@ def main():
     for link in (root / 'etc/rc.d').glob('S*wayne-uim-activate'):
         link.unlink()
     packages += install_utils(root)
-    if VERSION == '24.10.4':
-        copy(repo, root, 'overlay-openwrt/etc/uci-defaults/98-wayne-dockerd',
-             'etc/uci-defaults/98-wayne-dockerd')
+    install_wayne_community_services(repo, root)
     install_wayne_radio(repo, root)
     install_wayne_dashboard(repo, root)
     copy(repo, root, 'overlay-openwrt/www/luci-static/resources/tools/wayne-wireless.js',

@@ -46,6 +46,23 @@ def config_sections(path):
     return sections
 
 
+def check_community_services(root):
+    """Require the actual installed init/config, not just optional-app menus."""
+    repo = Path(__file__).resolve().parents[1]
+    for path in ('etc/init.d/adguardhome', 'etc/config/adguardhome',
+                 'usr/lib/wayne/wayne-adguardhome',
+                 'etc/uci-defaults/98-wayne-dockerd'):
+        installed = root / path
+        assert installed.read_bytes() == (repo / 'overlay-openwrt' / path).read_bytes(), \
+            'Community service overlay not shipped: ' + path
+        if not path.startswith('etc/config/'):
+            assert os.access(installed, os.X_OK), 'Not executable: ' + path
+            subprocess.run(['sh', '-n', str(installed)], check=True)
+    for path in ('etc/init.d/dockerd', 'usr/bin/dockerd', 'usr/bin/AdGuardHome'):
+        assert os.access(root / path, os.X_OK), 'Missing packaged service: ' + path
+    assert os.readlink(root / 'etc/rc.d/S99dockerd') == '../init.d/dockerd'
+
+
 def check_modem_services(root):
     """Gate the installed dbus override and the complete LuCI menu/view/ACL chain."""
     repo = Path(__file__).resolve().parents[1]
@@ -173,6 +190,7 @@ def check_upgrade_validation(root):
 
 
 def check(root):
+    check_community_services(root)
     check_modem_services(root)
     check_power_storage(root)
     check_upgrade_validation(root)
