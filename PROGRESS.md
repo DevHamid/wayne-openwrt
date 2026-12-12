@@ -4,6 +4,24 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## Automatic low-battery shutdown — merged to main (12 Dec)
+
+The supervised `wayne-charge` loop now defaults to a **clean poweroff at 3%**.
+It requires two consecutive 30-second samples at or below the configured
+`shutdown_percent`, with USB absent and battery status exactly `Discharging`;
+charging, invalid, or recovered readings cannot trigger it. `shutdown_enabled`
+and `shutdown_percent` are persisted in UCI and editable in the Status charge
+panel. The status RPC reports the live capacity, USB presence, debounce count and
+one-shot latch. The latch is written before `/sbin/poweroff` is scheduled, so a
+service respawn cannot enqueue duplicate shutdowns during the same boot.
+
+Offline native ucode and LuCI fixtures pass, including threshold firing,
+charging safety, debounce reset, disabled policy, threshold validation, form
+hydration and once-only scheduling. The beta7 phone was probed read-only:
+capacity `100`, USB present `1`, battery status `Charging`, installed loop
+present, and the existing charge status path returned `ok:true`; no poweroff,
+flash, reboot, build or release action was performed.
+
 ## 25.12 app-set parity — offline install gate (12 Dec)
 
 The 24.10.4 inventory has 22 user-facing package identities and 19 app routes.

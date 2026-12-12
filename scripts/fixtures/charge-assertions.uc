@@ -7,6 +7,7 @@ function reject(p, label) {
  check(refused && length(writes) == before, label);
 };
 check(status().supported && status().enabled && status().limit == 90 && status().hysteresis == 5 && !status().bypass, 'shipped policy is enabled at 90 with hysteresis 5, no bypass claim');
+check(status().shutdown_enabled && status().shutdown_percent == 3 && status().capacity == 100, 'low-battery shutdown defaults to enabled at 3% and reports live capacity');
 files[B+'capacity'] = '89\n';
 check(!tick().owned, 'boot sample below 90 waits without a control RPC');
 files[B+'capacity'] = '90\n';
@@ -84,5 +85,5 @@ files[Q+'restrict_cur'] = '500000\n';
 let before = length(writes);
 failed = false; try { release(); } catch (e) { failed = true; }
 check(failed && length(writes) == before && text(Q+'restrict_cur') == '500000', 'release refuses an externally replaced restriction current');
-for (let path in writes) check(index([Q+'restrict_chg',Q+'restrict_cur',STATE],path) >= 0, 'writes limited to restriction pair and ownership journal');
+for (let path in writes) check(index([Q+'restrict_chg',Q+'restrict_cur',STATE,'/var/run/wayne-charge-shutdown.json'],path) >= 0, 'writes limited to restriction pair and ownership journals');
 print('PASS native charge checks=' + checks + '; hardware writes=0\n');

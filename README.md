@@ -178,7 +178,7 @@ Restart/power-off confirmation dialogs were cancelled; their fixed command
 scheduling is tested with isolated native ucode fixtures, not a claimed physical
 power-cycle test. See [dashboard evidence and source references](docs/evidence/wayne-dashboard.md).
 
-## Charge limit and internal Android storage
+## Charge limit and automatic low-battery shutdown
 
 The PM660 SMB2 charger supports **charge-current inhibition**, not qualified
 battery-isolating USB bypass. `wayne.charge` and the Status overview charge form
@@ -186,6 +186,16 @@ provide an opt-in 50–100% ceiling with hysteresis (default disabled, recommend
 80%, resume at 75%). The controller uses a separate Qualcomm restricted-FCC vote;
 it never suspends USB input or disables thermal/JEITA protection. Enable at 100%
 and release were verified through real ubus + independent sysfs readback.
+
+The same supervised 30-second loop now has a separate clean-shutdown safeguard:
+`shutdown_enabled` defaults to `1` and `shutdown_percent` defaults to `3`. It
+requires two consecutive readings at or below the threshold, no USB presence, and
+battery status `Discharging`; a charging or recovered sample resets the debounce.
+The one-shot latch is persisted in `/var/run` before scheduling the existing
+`/sbin/poweroff` graceful action, and status/LuCI expose the threshold, capacity,
+USB state, debounce count and fired state. The offline ucode fixture covers the
+threshold, charging safety, debounce recovery, disabled policy, validation and
+once-only scheduling. No shutdown was triggered on the phone during verification.
 
 Existing userdata `media/0` is available **read-write at `/mnt/sdcard`, `/sdcard`
 and `/emulated/0`**. The S12 `wayne-sdcard` service mounts ext4 normally and
