@@ -21,6 +21,13 @@ class ReadinessTests(unittest.TestCase):
             for name, body in {
                 'qmicli': '''echo "qmi $*" >> "$FIXTURE/calls"
 case "$*" in
+ *--wda-get-data-format*)
+  [ "$MODE" != wda-unavailable ] || exit 1
+  # Vendor IPA-v2 rejects endpoint-less WDA GET with InvalidArgument (48).
+  case "$*" in
+   *--wda-get-data-format=ep-type=embedded,ep-iface-number=1*) ;;
+   *) echo "QMI protocol error (48): InvalidArgument" >&2; exit 1;;
+  esac;;
  *--nas-get-serving-system*)
   n=$(cat "$FIXTURE/nas" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$FIXTURE/nas"
   [ "$MODE" != partial ] || exit 1
@@ -78,6 +85,15 @@ exit 0
             self.assertGreaterEqual(calls.count(action), 3)
         result, _ = self.fixture('partial')
         self.assertNotEqual(result.returncode, 0)
+
+    def test_prepare_uses_ipa_endpoint_but_still_requires_wda_success(self):
+        result, calls = self.fixture()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls.count('--wda-get-data-format='), 3)
+        self.assertIn('--wda-get-data-format=ep-type=embedded,ep-iface-number=1', calls)
+        result, calls = self.fixture('wda-unavailable')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('mm ', calls)
 
     def test_enable_retries_then_reads_back_enabled_state(self):
         result, calls = self.fixture('retry', 'enable')
