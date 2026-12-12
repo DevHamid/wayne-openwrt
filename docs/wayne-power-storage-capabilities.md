@@ -59,8 +59,18 @@ The Status overview includes a small native LuCI charge form; no arbitrary
 exec/sysfs/UCI permission is granted to the browser. It uses existing theme/form
 styles, a visible label for each input, native confirmation and explicit errors.
 
-Default: **disabled**, recommended 80%, hysteresis 5 percentage points. A procd
-worker samples every 30 seconds. At or above the chosen limit it journals the
+Default: **enabled at 90%**, hysteresis 5 percentage points (resume at 85%).
+This shipped `/etc/config/wayne-charge` default applies to fresh flashes and
+recovery-zip flashes, which rewrite the system. Already-flashed devices retain
+their existing `/etc/config` across config-preserving sysupgrade; this change
+does not overwrite their saved charge policy.
+
+Assembly installs `S90wayne-charge`, which starts the procd charge loop. Its
+first sample runs immediately, then every 30 seconds. Each `charge.uc tick`
+reads UCI `enabled == '1'`, `limit`, and `hysteresis`; no control RPC or per-flash
+setup is required for the shipped policy. The supported charger ABI, valid
+capacity, USB presence and existing ownership checks still apply.
+At or above the chosen limit it journals the
 original restriction-current value in RAM, sets restricted FCC to zero, enables
 the restriction, and checks main FCC=0, parallel suspended and battery input not
 suspended. At or below `limit - hysteresis`, on USB detachment, invalid capacity,

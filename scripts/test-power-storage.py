@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Charge/storage packaging and isolated native-ucode charge regressions."""
 import importlib.util
+import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,13 +14,27 @@ OVERLAY = ROOT / 'overlay-openwrt'
 CHARGE = OVERLAY / 'usr/lib/wayne/charge.uc'
 
 
+def charge_defaults():
+    options = {}
+    for line in (OVERLAY / 'etc/config/wayne-charge').read_text().splitlines():
+        fields = shlex.split(line)
+        if fields and fields[0] == 'option':
+            options[fields[1]] = fields[2]
+    return options
+
+
 def fixture():
     source = CHARGE.read_text().split('let output;')[0]
     source = '\n'.join(x for x in source.splitlines() if not x.startswith(('import ', '#!')))
-    return (ROOT / 'scripts/fixtures/charge-prelude.uc').read_text() + '\n' + source + '\n' + (ROOT / 'scripts/fixtures/charge-assertions.uc').read_text()
+    prelude = (ROOT / 'scripts/fixtures/charge-prelude.uc').read_text()
+    prelude = prelude.replace('__CHARGE_DEFAULTS__', json.dumps(charge_defaults()))
+    return prelude + '\n' + source + '\n' + (ROOT / 'scripts/fixtures/charge-assertions.uc').read_text()
 
 
 class PowerStorage(unittest.TestCase):
+    def test_shipped_charge_defaults(self):
+        self.assertEqual(charge_defaults(), {'enabled': '1', 'limit': '90', 'hysteresis': '5'})
+
     def test_native_charge_fixture(self):
         self.assertTrue(CHARGE.is_file(), 'charge controller missing')
         if not os.environ.get('UCODE'):

@@ -8,7 +8,8 @@ let files = {
  '/sys/class/power_supply/main/constant_charge_current_max': '3000000\n',
  '/sys/class/power_supply/parallel/input_suspend': '1\n'
 };
-let config = { enabled: '0', limit: '80', hysteresis: '5' }, writes = [], fail_fcc = false, drop_enable = false;
+// Inject the shipped UCI options so boot-policy checks cannot drift from the image.
+let config = __CHARGE_DEFAULTS__, writes = [], fail_fcc = false, drop_enable = false;
 function readfile(path) { return files[path]; };
 function readlink(path) { return '../../devices/qcom,qpnp-smb2/power_supply/battery'; };
 function writefile(path, value) {
