@@ -25,6 +25,30 @@ needs either a source-level fix to the warm reset path, or a `pstore` backend th
 hard reset (e.g. a dedicated MTD/PMEM `pstore` partition instead of DRAM). This is tracked on
 the board; see the technical reference for the full evidence.
 
+## Warm-reboot hang — DWC3/ECM source analysis supersedes the IPA theory (10 Dec)
+
+A source-level review of the warm-reboot USB path (kernel `feat/le9uo-switch-zstd` @
+`a6b1b95e`, OpenWrt @ `6a1879e`) replaces the earlier IPA-first explanation. The device
+experiment had already built, flashed and tested the IPA-v2 cleanup notifier and it did
+**not** restore ECM, so no repeat IPA experiment is proposed.
+
+- The analysis identifies a concrete **ECM error-handling defect** and several ways for the
+  ACM serial port to enumerate while the ECM network stays unusable. It does **not** prove a
+  single warm-only root cause: no observed register value, USB trace or blocked stack selects
+  one, and "DWC3 never resets on the new boot" is contradicted by the vendor init sequence.
+- Most targeted proposal: [`warm-reboot-hang-dwc3-ecm.patch`](docs/warm-reboot-hang-dwc3-ecm.patch)
+  — check the previously ignored ECM notification-endpoint enable result, report data-endpoint
+  activation failures, and log interface/alt-setting transitions. This is a small
+  **diagnostic/correctness patch, not a verified warm-reboot repair**.
+- An independent Wayne-only workaround,
+  [`warm-reboot-hang-wayne-hard-reset-workaround.patch`](docs/warm-reboot-hang-wayne-hard-reset-workaround.patch),
+  drops the forced-warm property for this board so ordinary reboots take the hard-reset path.
+  That avoids the suspect reset class but **does not repair warm reboot** and sacrifices
+  ordinary-reboot `ramoops` retention.
+
+No device was contacted and no kernel was built, flashed or rebooted for this analysis.
+Full evidence and limits: [DWC3/ECM source analysis](docs/warm-reboot-hang-dwc3-ecm.md).
+
 ## sysupgrade.bin support — platform hooks added (10 Dec)
 
 `sysupgrade` previously refused every image with

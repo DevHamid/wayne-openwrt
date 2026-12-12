@@ -745,6 +745,7 @@ Use the recovery ZIP for a full baseline install. The custom bundle is accepted 
 - [Documentation map](docs/README.md)
 - [LTE r24 startup/recovery evidence](docs/lte-r24-startup-recovery.md)
 - [Crash and SSR analysis](docs/crash-analysis-20261126.md)
+- [Warm-reboot hang: DWC3/ECM source analysis](docs/warm-reboot-hang-dwc3-ecm.md) ([patch](docs/warm-reboot-hang-dwc3-ecm.patch) · [Wayne hard-reset workaround](docs/warm-reboot-hang-wayne-hard-reset-workaround.patch))
 - [LuCI Wireless design/evidence](docs/luci-wireless.md)
 - [Wi-Fi native integration audit](docs/wifi-native-audit.md)
 - [Dual-band safety assessment](docs/wayne-dbs-safety-assessment.md)
