@@ -112,8 +112,8 @@ class USBTests(unittest.TestCase):
         allowed = ('.github/workflows/build-usb.yml', 'usb-boot/', 'scripts/pack-usb-', 'scripts/check-usb-', 'scripts/test-usb-boot.py', 'docs/wayne-usb-boot')
         self.assertFalse([p for p in changed if not p.startswith(allowed)])
 
-    @unittest.skipUnless(os.environ.get('USB_IMAGE_TEST') == '1', 'real raw-image creation is CI-only by user request')
-    def test_raw_image_roundtrip(self):
+    @unittest.skipUnless(os.environ.get('USB_IMAGE_TEST') == '1', 'real compressed-image creation is CI-only by user request')
+    def test_compressed_image_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             root = tmp / 'root'
@@ -125,14 +125,19 @@ class USBTests(unittest.TestCase):
             (root / 'etc/config/fstab').write_text('DANGEROUS_INTERNAL_MOUNT')
             (root / 'etc/rc.d/S12wayne-sdcard').symlink_to('../init.d/wayne-sdcard')
             (root / 'etc/rc.d/S50network').symlink_to('../init.d/network')
-            out = tmp / 'rootfs-usb.img'
+            out = tmp / 'rootfs-usb.img.xz'
             subprocess.run(['python3', str(ROOT / 'scripts/pack-usb-rootfs.py'), str(root), str(out), '--size-mib', '64'], check=True)
-            sector = out.read_bytes()[:512]
+            self.assertEqual(out.read_bytes()[:6], b'\xfd7zXZ\x00')
+            raw = tmp / 'rootfs-usb.img'
+            with raw.open('wb') as disk:
+                subprocess.run(['xz', '-dc', str(out)], stdout=disk, check=True)
+            self.assertEqual(raw.stat().st_size, 64 * 1024 * 1024)
+            sector = raw.read_bytes()[:512]
             self.assertEqual(sector[510:], b'\x55\xaa')
             part = struct.unpack('<B3sB3sII', sector[446:462])
             self.assertEqual((part[2], part[4], part[5]), (0x83, 2048, 63 * 2048))
             partition = tmp / 'partition.img'
-            with out.open('rb') as disk, partition.open('wb') as fs:
+            with raw.open('rb') as disk, partition.open('wb') as fs:
                 disk.seek(1048576)
                 import shutil
                 shutil.copyfileobj(disk, fs)

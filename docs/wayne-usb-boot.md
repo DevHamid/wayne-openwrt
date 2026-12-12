@@ -52,24 +52,26 @@ Outputs:
 
 - `boot-usb.img`: Android boot image with the source kernel/DTBs/cmdline and a
   static BusyBox USB-only `/init`. Payload roundtrip and <32 MiB gates apply.
-- `rootfs-usb.img`: **raw partitioned disk image**, not a tarball or Android
-  sparse image. `mke2fs -d` populates ext4 without mounting a host block device.
-  New ext4 features unsafe for vendor 4.19 are explicitly disabled. The normal
-  rootfs archive is an input only and is not modified.
+- `rootfs-usb.img.xz`: **XZ-compressed raw whole-disk image**; decompresses to
+  the configured image size (1024 MiB by default) with one MBR/DOS partition.
+  `mke2fs -d` populates ext4 without mounting a host block device. Ext4 features
+  unsupported by vendor 4.19 are explicitly disabled. The normal rootfs archive
+  is an input only and is not modified.
 - `USB-SHA256SUMS`, `USB-PROVENANCE.json`, `USB-BOOT.md`,
   `rootfs-usb.layout.json`, `usb-kernel.config`, `usb-initramfs.cpio.gz`.
 
 Run the workflow on this branch with `source_release` selecting an existing
 normal release and `publish=false` for artifact-only CI. `image_size_mib` may
 be 64..16384; too small for the selected rootfs fails at filesystem creation.
-After reviewing CI, `publish=true` attaches **only USB-named assets to that same
-source release**. It does not create a tag/release, edit its notes, overwrite
-normal assets or use `--clobber`. Existing USB names fail closed: choose a new
-normal release for a new USB revision rather than silently changing published
-bytes. Publication reads back asset sizes/digests. The UI will expose manual
-dispatch normally after this workflow reaches the default branch; until then
-branch push CI runs automatically, and API/CLI branch dispatch availability is
-a GitHub repository constraint, not a reason to merge untested work.
+After reviewing CI, `publish=true` attaches the refreshed USB assets to that same
+source release and removes any old `rootfs-usb.img` raw asset after the compressed
+replacement has uploaded and verified. It does not create a tag/release, edit its
+notes, or overwrite normal assets. Publication reads back asset sizes/digests; the
+`.xz` is the only rootfs disk image retained on the release. The GitHub UI will
+expose manual dispatch normally after this workflow reaches the default branch;
+until then branch push CI runs automatically, and API/CLI branch dispatch
+availability is a GitHub repository constraint, not a reason to merge untested
+work.
 
 No firmware compilation or real image creation should be run on the local
 research host. CI runs the packer/real filesystem tests and creates both images.
@@ -77,14 +79,21 @@ Local syntax/unit fixtures are not device or image-build evidence.
 
 ## USB preparation (destroys only the selected USB stick)
 
-1. Download **both USB images from the same source release**, plus checksums.
-   Verify SHA256. Do not use normal `rom-boot.img`, installer images or a
-   recovery ZIP in their place.
-2. On another functioning Android device, select `rootfs-usb.img` in EtchDroid;
-   select the intended USB stick and write it. Or use balenaEtcher; in Rufus
-   select the raw `.img` and use raw/DD writing, not file extraction/ISO mode.
-   Choose the **whole USB device**, not an existing partition. Confirm model
-   and capacity before accepting erasure. Do not select any phone eMMC device.
+1. Download **both USB images from the same source release**, plus
+   `USB-SHA256SUMS`. Verify the checksums before writing. The rootfs image is
+   `rootfs-usb.img.xz`; do not substitute normal `rom-boot.img`, installer
+   images or a recovery ZIP.
+2. EtchDroid, balenaEtcher, and Rufus can write the `.img.xz` directly and
+   decompress it during flashing. In Rufus, use raw/DD writing, not ISO mode.
+   Alternatively, on Linux/macOS with `xz` installed, stream-decompress with:
+
+   ```sh
+   xzcat rootfs-usb.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+   ```
+
+   Replace `/dev/sdX` with the **whole USB device** (not a partition), after
+   verifying its model and capacity. This destroys the selected USB stick; never
+   select any phone eMMC device.
 3. Ignore Android/Windows prompts to format the resulting Linux partition.
    Those systems may not understand ext4. Do not accept their repair/format.
 4. The image uses only its fixed partition size; extra stick capacity remains
@@ -184,9 +193,9 @@ boot/power loss**. A passive stick cannot send Fastboot commands.
 
 ## Acceptance gates and honest limits
 
-1. CI must create and unpack both exact artifacts, verify embedded kernel
-   requirements, run ext4 fsck/raw-table tests, and publish/read back exact
-   digests before calling them downloadable release assets.
+1. CI must create the compressed artifact, decompress it, verify the MBR table,
+   ext4 filesystem, and boot payload, then publish/read back exact digests before
+   calling it a downloadable release asset.
 2. Hardware gate: the exact `boot-usb.img` must be accepted by **this** unit's
    stock Fastboot without flash/unlock. Preserve recovery access.
 3. A real external drive must enumerate and sustain filesystem reads. Measure
@@ -202,9 +211,9 @@ boot/power loss**. A passive stick cannot send Fastboot commands.
    radio userspace disabled. This track claims no physical zero-write guarantee.
 
 **My POV:** worthwhile for a write-failed or partly readable unit with working
-RAM boot; not a sound plan for a wholly unreadable eMMC. The greatest remaining
-risk is USB electrical/role behavior and absent alternate management, not the
-raw `.img` format. Bootloader porting is unnecessary before Linux USB-root
+RAM boot; not a sound plan for a wholly unreadable eMMC. The greatest
+remaining risk is USB electrical/role behavior and absent alternate management,
+not the `.img.xz` format. Bootloader porting is unnecessary before Linux USB-root
 works. Repair/replacement or a separate signed EDL loader investigation is the
 fallback when early-chain reads fail; no eMMC-free chain is established here.
 

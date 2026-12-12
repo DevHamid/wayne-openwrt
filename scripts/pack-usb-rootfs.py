@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Repack a staged OpenWrt root as an MBR + ext4 whole-disk image (no loop/root mount)."""
+"""Pack a staged OpenWrt root as a compressed MBR + ext4 disk image."""
 import argparse
 import json
 from pathlib import Path
 import shutil
-import stat
 import struct
 import subprocess
 import tempfile
@@ -65,6 +64,8 @@ def make_mbr(sectors):
 def pack(source, output, size_mib):
     if not source.is_dir() or source.is_symlink():
         raise ValueError('source must be a real directory')
+    if not output.name.endswith('.img.xz'):
+        raise ValueError('output must end with .img.xz')
     # Never accept a real disk or overwrite an existing artifact by accident.
     if output.exists() or output.is_symlink():
         raise ValueError('output exists; choose a new regular-file path')
@@ -88,18 +89,26 @@ def pack(source, output, size_mib):
                         '-E', 'lazy_itable_init=0,lazy_journal_init=0', '-m', '0',
                         '-d', str(root), str(part)], check=True)
         subprocess.run(['e2fsck', '-fn', str(part)], check=True)
-        with output.open('xb') as disk, part.open('rb') as fs:
+        raw = tmp / 'rootfs-usb.img'
+        with raw.open('xb') as disk, part.open('rb') as fs:
             disk.truncate(size_mib * 1024 * 1024)
             disk.write(make_mbr(size_mib * 2048))
             disk.seek(1024 * 1024)
             shutil.copyfileobj(fs, disk)
-    output.with_suffix('.layout.json').write_text(json.dumps({
+        compressed = tmp / 'rootfs-usb.img.xz'
+        with compressed.open('wb') as stream:
+            subprocess.run(['xz', '-9', '-T0', '--stdout', str(raw)],
+                           check=True, stdout=stream)
+        compressed.replace(output)
+    layout = output.with_name(output.name[:-len('.img.xz')] + '.layout.json')
+    layout.write_text(json.dumps({
         'table': 'dos', 'sector_size': 512, 'start_sector': 2048,
         'partition_type': '83', 'filesystem': 'ext4', 'label': LABEL,
         'size_mib': size_mib, 'default_mount': 'ro,noload + RAM overlay',
         'boot_method': 'fastboot boot boot-usb.img; not a standalone firmware boot disk',
+        'compression': 'xz -9 -T0',
     }, indent=2) + '\n')
-    print(f'PASS: {output} ({size_mib} MiB), MBR LBA2048 ext4 {LABEL}')
+    print(f'PASS: {output} ({output.stat().st_size} bytes compressed, {size_mib} MiB raw), MBR LBA2048 ext4 {LABEL}')
 
 
 def main():
