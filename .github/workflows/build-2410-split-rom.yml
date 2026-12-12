@@ -197,6 +197,7 @@ jobs:
           python3 scripts/test-dbus.py -v
           python3 scripts/test-2512.py -v
           python3 scripts/test-2410.py -v
+          python3 scripts/test-radio-bootstrap.py -v
           python3 scripts/test-modem-startup.py -v
           python3 scripts/test-lte-readiness.py -v
           python3 scripts/test-router.py -v

@@ -66,6 +66,12 @@ def check_community_services(root):
 def check_modem_services(root):
     """Gate the installed dbus override and the complete LuCI menu/view/ACL chain."""
     repo = Path(__file__).resolve().parents[1]
+    load_assembly().complete_enabled_service_links(root, check=True)
+    migration = 'etc/uci-defaults/11-wayne-radio-bootstrap'
+    assert (root / migration).read_bytes() == (repo / 'overlay-openwrt' / migration).read_bytes(), \
+        'Legacy S-only service migration not shipped'
+    assert os.access(root / migration, os.X_OK), 'Radio bootstrap migration not executable'
+    subprocess.run(['sh', '-n', str(root / migration)], check=True)
     init = root / 'etc/init.d/dbus'
     assert init.read_bytes() == (repo / 'overlay-openwrt/etc/init.d/dbus').read_bytes(), \
         'Wayne dbus no-jail override not shipped'

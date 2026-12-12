@@ -875,6 +875,29 @@ def install_wayne_radio(repo, root):
     link.symlink_to('../init.d/wayne-radio-boot')
 
 
+def complete_enabled_service_links(root, check=False):
+    """Match rc.common enable: a START link alone fails enabled() with STOP set."""
+    for start in sorted((root / 'etc/rc.d').glob('S[0-9][0-9]*')):
+        name = start.name[3:]
+        init = root / 'etc/init.d' / name
+        if not start.is_symlink() or start.readlink() != Path('../init.d') / name:
+            raise ValueError(f'Unexpected service start link: {start}')
+        text = init.read_text()
+        stop = re.search(r'^STOP=(\d{1,2})\s*$', text, re.MULTILINE)
+        if not stop:
+            if re.search(r'^STOP=', text, re.MULTILINE):
+                raise ValueError(f'Non-literal STOP in {init}')
+            continue
+        link = root / f'etc/rc.d/K{int(stop[1]):02d}{name}'
+        target = Path('../init.d') / name
+        if check:
+            assert link.is_symlink() and link.readlink() == target, \
+                f'Incomplete rc.common enablement: {link}'
+        else:
+            link.unlink(missing_ok=True)
+            link.symlink_to(target)
+
+
 def configure_console(root):
     inittab = root / 'etc/inittab'
     rows = [r for r in inittab.read_text().splitlines() if not r.startswith('ttyGS0:')]
@@ -1135,6 +1158,12 @@ def main():
         link = root / f'etc/rc.d/S19{svc}'
         if not link.exists() and not link.is_symlink():
             link.symlink_to('../init.d/' + svc)
+    # Shared by 24 opkg and 25 APK: sysupgrade records a service as disabled
+    # unless both its START and STOP links exist. Preserve the script's STOP
+    # order, and repair backups produced by older S-only Wayne images once.
+    complete_enabled_service_links(root)
+    copy(repo, root, 'overlay-openwrt/etc/uci-defaults/11-wayne-radio-bootstrap',
+         'etc/uci-defaults/11-wayne-radio-bootstrap')
     # Apply OTA overrides AFTER all packages, shared with the 25 APK assembler.
     subprocess.run([sys.executable, str(repo / 'scripts/wayne-upgrade.py'),
                     str(root), '--install'], check=True)
