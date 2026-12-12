@@ -11,7 +11,57 @@ def patch_startup(root):
     wrapper = root / 'usr/sbin/ModemManager-wrapper'
     monitor = root / 'usr/sbin/ModemManager-monitor'
     proto = root / 'lib/netifd/proto/modemmanager.sh'
-    texts = {p: p.read_text() for p in (wrapper, monitor, proto)}
+    modem_init = root / 'etc/init.d/modemmanager'
+    texts = {p: p.read_text() for p in (wrapper, monitor, proto, modem_init)}
+    stop_marker = '# Wayne active-bearer shutdown ordering'
+    if stop_marker not in texts[modem_init]:
+        anchor = 'start_service() {'
+        if texts[modem_init].count(anchor) != 1:
+            raise ValueError('unexpected ModemManager init start anchor')
+        stop_hook = (
+            'stop_service() {\n'
+            '\t# Wayne active-bearer shutdown ordering. rc.common calls this before procd_kill.\n'
+            '\t# Let netifd disconnect the WDS bearer while ModemManager D-Bus is alive.\n'
+            '\tlocal status up attempt modemstatus mmcli\n'
+            '\t[ "$(uci -q get network.wwan.proto 2>/dev/null)" = "modemmanager" ] || return 0\n'
+            '\t[ "$(uci -q get network.wwan.device 2>/dev/null)" = "qcom-soc" ] || return 0\n'
+            '\tstatus=$(ubus call network.interface.wwan status 2>/dev/null) || {\n'
+            '\t\tlogger -t modemmanager "cannot read wwan state; refusing MM stop"\n'
+            '\t\texit 1\n'
+            '\t}\n'
+            '\tup=$(printf "%s\\n" "$status" | jsonfilter -e "@.up" 2>/dev/null) || up=\n'
+            '\tcase "$up" in\n'
+            '\t\tfalse) return 0 ;;\n'
+            '\t\ttrue) ;;\n'
+            '\t\t*) logger -t modemmanager "unknown wwan state; refusing MM stop"; exit 1 ;;\n'
+            '\tesac\n'
+            '\tif ! ubus call network.interface.wwan down >/dev/null 2>&1; then\n'
+            '\t\tlogger -t modemmanager "wwan teardown request failed; refusing MM stop"\n'
+            '\t\texit 1\n'
+            '\tfi\n'
+            '\tattempt=0\n'
+            '\twhile [ "$attempt" -lt 30 ]; do\n'
+            '\t\tstatus=$(ubus call network.interface.wwan status 2>/dev/null) || status=\n'
+            '\t\tup=$(printf "%s\\n" "$status" | jsonfilter -e "@.up" 2>/dev/null) || up=\n'
+            '\t\t[ "$up" = false ] && break\n'
+            '\t\tattempt=$((attempt + 1))\n'
+            '\t\tsleep 1\n'
+            '\tdone\n'
+            '\tif [ "$up" != false ]; then\n'
+            '\t\tlogger -t modemmanager "wwan did not go down; refusing MM stop"\n'
+            '\t\texit 1\n'
+            '\tfi\n'
+            '\tmmcli=${MMCLI:-/usr/bin/mmcli}\n'
+            '\tmodemstatus=$("$mmcli" -m qcom-soc -K --timeout=5 2>/dev/null) || {\n'
+            '\t\tlogger -t modemmanager "cannot read post-teardown modem state; refusing MM stop"\n'
+            '\t\texit 1\n'
+            '\t}\n'
+            "\tif ! printf '%s\n' \"$modemstatus\" | grep -q 'modem.generic.state.*: disabled'; then\n"
+            '\t\tlogger -t modemmanager "modem not disabled after netifd teardown; refusing MM stop"\n'
+            '\t\texit 1\n'
+            '\tfi\n'
+            '}\n\n')
+        texts[modem_init] = texts[modem_init].replace(anchor, stop_hook + anchor, 1)
     daemon = '\t/usr/sbin/ModemManager "$@" 1>/dev/null 2>/dev/null &\n'
     if '# Wayne pre-daemon readiness gate' not in texts[wrapper]:
         if texts[wrapper].count(daemon) != 1:

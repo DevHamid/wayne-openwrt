@@ -135,6 +135,9 @@ exit 0
             proto = root / 'lib/netifd/proto/modemmanager.sh'
             wrapper.parent.mkdir(parents=True)
             proto.parent.mkdir(parents=True)
+            init_script = root / 'etc/init.d/modemmanager'
+            init_script.parent.mkdir(parents=True)
+            init_script.write_text('#!/bin/sh /etc/rc.common\nUSE_PROCD=1\nSTART=70\nstart_service() {\n\t:\n}\n')
             wrapper.write_text('#!/bin/sh\nmain() {\n\t/usr/sbin/ModemManager "$@" 1>/dev/null 2>/dev/null &\n\tCHILD="$!"\n\tmm_report_events_from_cache\n}\n')
             monitor.write_text('\tsysfspath=$(modemmanager_get_field "${modemstatus}" "modem.generic.physdev")\n')
             proto.write_text('''setup() {

@@ -22,6 +22,14 @@ No ROM/rootfs build, release, or device action was performed. This verifies the
 APK installation and app surfaces in the fixture, not a rebuilt or flashed 25.12
 image; normal CI assembly remains the next image-level check.
 
+## Modem restart teardown — root cause and fix prepared (12 Dec)
+
+Read-only logs captured an active LTE bearer at teardown. netifd connected `rmnet_data0`; 0.5 s later the IPA parent close on `rmnet_ipa0` tried to deregister that different name and got `-EINVAL`. On service stop, ModemManager received TERM before netifd attempted to disconnect; netifd then could not reach MM's ObjectManager or retrieve the bearer path. Source confirms the return is a lookup miss: the IPA table stores mux-channel names, while `__ipa_wwan_close()` passed the parent netdev name.
+
+The kernel fix removes that invalid close-time deregistration and preserves the named mux entry until existing driver-removal cleanup. The OpenWrt startup patch now drains the active `wwan` bearer before procd kills MM and refuses the stop if netifd/MM cannot confirm teardown. The existing fail-closed `ipa-failed` latch is unchanged. Details and the captured sequence: [restart-stability evidence](docs/evidence/wayne-ipa-restart-stability-t_2791da59.md).
+
+Offline regression tests pass. Kernel fix is merged into `feat/le9uo-switch-zstd` (Kernel PR #6, Kernel_Action [run 48932070604](https://github.com/DevHamid/Kernel_Action/actions/runs/48932070604) green on the correct source commit, resolved config proving KSU/SusFS disabled). The OpenWrt userspace bearer-stop-ordering fix is merged to `main` (PR #35). The existing fail-closed `ipa-failed` latch is unchanged. No image was flashed and no reboot was issued by the fix work; on-device restart recovery (matched 25.12.1 deployment + two restart-to-registered cycles) is the remaining hardware gate and is the reason this change now ships in the next build for the user to verify.
+
 ## Warm-reboot hang — root cause of the missing crash logs pinned (10 Dec)
 
 Three controlled reproductions on the new warm-reboot kernel (`feat/le9uo-switch-zstd`, run
