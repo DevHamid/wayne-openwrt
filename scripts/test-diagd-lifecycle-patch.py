@@ -11,7 +11,16 @@ work = pathlib.Path(tempfile.mkdtemp(prefix="diagd-lifecycle-host-"))
 (work / "tools").mkdir()
 shutil.copy2(repo / "tools/wayne-diagd.c", work / "tools/wayne-diagd.c")
 subprocess.run(["git", "init", "-q", str(work)], check=True)
-subprocess.run(["git", "-C", str(work), "apply", str(repo / "patches/diagd-session-lifecycle.patch")], check=True)
+apply = subprocess.run(["git", "-C", str(work), "apply", str(repo / "patches/diagd-session-lifecycle.patch")],
+                       capture_output=True, text=True)
+if apply.returncode != 0:
+    # The candidate landed in the source (1c39aab); the patch file stays as the
+    # provenance record, so a failure here means "already applied", not a
+    # defect. Require the merged invariant to be present before exercising it.
+    merged = (work / "tools/wayne-diagd.c").read_text()
+    marker = "An unsuccessful ownership claim is not a working modem drain"
+    if marker not in merged:
+        raise SystemExit("diagd lifecycle patch neither applies nor is merged:\n" + apply.stderr)
 shim = work / "shim.c"
 shim.write_text(r'''
 #define _GNU_SOURCE

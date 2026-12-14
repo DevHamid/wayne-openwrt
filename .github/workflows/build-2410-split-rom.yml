@@ -216,6 +216,7 @@ jobs:
           python3 scripts/test-storage-rw.py -v
           node scripts/test-cellular-menu.js
           python3 scripts/test-upgrade.py -v
+          python3 scripts/test-diagd-lifecycle-patch.py
           sh scripts/test-ota.sh
           sh scripts/test-usb-gadget-bringup.sh
 
