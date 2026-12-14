@@ -47,14 +47,40 @@ missing-internet downlink.
   CONNECTED|ENABLED|RESUMED (7) when qcacld re-enables. This is a WLAN-side idempotency
   violation (re-enable), not an LTE fault.
 
+## The real root cause (ModemManager, live)
+
+The missing internet is a modem/QMI **data-call failure**, not a kernel data-path failure:
+
+- `mmcli -m 9` (modem) → state=`registered`, packet service=`attached`, LTE.
+- `mmcli -b 2` (Bearer/2, apn=**internet**) → **`connected: no`**, error
+  **`Call failed: cm error: implicitly-detached`**. This is the real internet bearer.
+- `mmcli -b 3` (Bearer/3, apn=**byu**, type=default-attach) → `connected: yes` — this
+  is only the EPS **attach** bearer. The IP seen on `rmnet_data0` (10.110.97.95, gw
+  10.110.97.96) comes from this attach bearer, not from an internet data call.
+
+So the observed "registered + IP + route" is the attach bearer. The internet bearer never
+connects: no DL traffic can flow because the modem did not establish an internet PDU
+session. This is a modem/network/QMI negotiation outcome ("implicitly-detached"), not a
+host IPA/WDI issue.
+
+Live symptom cross-check:
+- `rmnet_data0` rx frozen at 5174 packets (700655 B) across 3 samples while tx grows
+  (6941→6951) during pings — UL leaves, no DL arrives.
+- `ip neigh` never resolves gw 10.110.97.96 (no ARP reply) — consistent with no internet
+  PDU session, so the gateway never answers.
+- `tcpdump -i rmnet_ipa0` shows only `Out` (UL) frames; no inbound frames ever arrive.
+
 ## What was NOT verified / not done
 
 - No kernel patch produced. The WDI guard is not the LTE DL cause; per task constraints,
   do not invent a kernel patch when the fault is elsewhere.
 - No flash, no reboot, no sysupgrade. Device observed read-only.
-- The underlying reason the LTE DL sys pipe delivers no remote frames (rx frozen at 5174,
-  ARP for gw 10.110.97.96 never resolves, no reply ever arrives) is still open; it is an
-  LTE-plane problem, independent of the WDI errors.
+- The modem-side reason for "implicitly-detached" (APN config, network/PLMN rejection,
+  QMI data-call parameters) was not further probed — it is a modem/network-level question,
+  outside the kernel data path. A kernel change cannot fix it.
+- Whether the modem would accept the internet call with a different QMI call config
+  (e.g. `ip type`, `multiplexed`, roaming flag) is untested; requires operator/network
+  context.
 
 ## Files/commits inspected
 
