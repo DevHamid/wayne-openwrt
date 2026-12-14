@@ -63,9 +63,9 @@ images that were produced.
 
 ## Where things actually stand — 14 Dec
 
-- **Wi-Fi works.** On the running system the radio registers and the `wlan0` access point passes traffic.
-- **Cellular does not carry data.** The modem registers and gets a carrier address, but nothing reaches the phone: a request by bare IP address times out, and the modem's own counter shows hundreds of kilobytes received. Two separate defects were found. First, ModemManager refused its own `connection.d/10-report-down` helper because the package shipped it owned by user 1001; both builds now pack every file `root:root` and the build fails if one does not. Second, the rmnet/IPA data path stays unbound even when a connection is made by hand — that one is **not yet explained**, and it is the main open bug.
-- **The update attempt did not succeed.** The 24.10 image was installed on a phone running 25.12.1. The phone has not come back: the USB gadget still appears, but its network interface has no link, SSH times out and the serial console prints nothing. It needs a physical power-cycle or replug before any further device work.
+- **Wi-Fi broadcasts again — after finding a serious bug.** The radio itself was fine; the *guest* access point was being created with an invalid hardware address (`00:00:00:00:00:00`), which made the Wi-Fi daemon fail for the whole radio and take the main network off air with it. With the guest network switched off, `ImmortalWrt` is visible from a second radio at full strength on channel 36. The guest network stays off until the address problem is properly fixed.
+- **Cellular still does not carry data.** The modem connects, `rmnet_data0` now comes up with a carrier address and a default route, and the modem driver registers the interface — but not one packet gets through (0 received, requests time out). The remaining fault is inside the modem's data engine, not routing or DNS.
+- **The update that broke it was recovered.** The phone would not boot after an update from the wrong release line. It was reachable in recovery, so the correct 25.12 image was reinstalled from there: the system partition was rebuilt, the boot image was rewritten and hash-checked against the release, and the phone booted normally with your configuration intact.
 - **Lesson now enforced in the build** instead of in a note: an update from the other system is refused before anything is written.
 
 ## Opening the router now takes you to the modem page — 14 Dec

@@ -855,6 +855,25 @@ The user has confirmed the affected client is **dual-band**. The [7 December inv
 
 A reversible VHT40 trial reached hostapd ENABLED/op_class 116, but a phone reboot interrupted it before a fresh external scan. Removing the AP country setting also reached ENABLED and fresh positive PC reception; the effective PHY country nevertheless remained CN, so this was **not** a CN→US/00 regulatory test. Both volatile trials were discarded on reboot; persisted wireless configuration is unchanged and reads back VHT80/CN. No speculative RF fix was shipped. The reported client's model, effective channel rules, and same-boot baseline/width scans plus association are still needed. Do not treat a reboot's early hostapd absence, an expired scan cache, no-IR, or inconsistent TX-power getters as an established RF cause.
 
+### Nothing broadcasts — not even the primary SSID (guest BSS with a zero BSSID)
+
+The radio looks healthy (`wlan0` type AP, right SSID, 34 dBm, bridged) but no
+channel is set and no client sees any network. In the log:
+
+```
+netifd: wifi-scripts: Preparing interface: phy0-ap1 with MAC: 00:00:00:00:00:00
+hostapd: Failed to set beacon parameters
+hostapd: Interface initialization failed
+```
+
+`/var/run/hostapd-phy0.conf` then carries a second BSS with
+`bssid=00:00:00:00:00:00` (the guest AP). hostapd cannot configure beacons for
+that BSS and aborts the phy's whole BSS setup, so the primary SSID never beacons
+either. Setting `guest_radio0.macaddr` does not propagate. Disable the guest AP
+(`uci set wireless.guest_radio0.disabled=1; uci commit wireless; wifi reload`)
+and the primary SSID returns — verify from a second radio, not from `iw` alone.
+Details: [zero-BSSID evidence](docs/evidence/wayne-guest-bss-zero-mac-20261215.md).
+
 ### AP is present but a client has no address
 
 Check in order: client association and WPA2 handshake; AP interface membership in `br-lan`; `br-lan` address; DHCP scope/lease; then NAT/forwarding to `rmnet_data0`. The bridge hotplug helper accounts for the AP interface name observed at startup. If the PHY is absent, this is an earlier failure and bridge changes cannot fix it.

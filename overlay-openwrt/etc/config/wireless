@@ -25,8 +25,16 @@ config wifi-iface 'default_radio0'
 # "# { AP } <= 3" on phy0, so a second BSSID on radio0 is supported.
 # SSID is derived from the hostname by 93-wifi-guest; network/zone/DHCP
 # live in the guest UCI sections. isolate=1 blocks client-to-client.
+# Guest AP is DISABLED by default. On this radio the second BSS is prepared
+# with an all-zero BSSID (netifd: "Preparing interface: phy0-ap1 with MAC:
+# 00:00:00:00:00:00"); hostapd then logs "Failed to set beacon parameters" and
+# "Interface initialization failed" and the WHOLE phy stops beaconing, so the
+# primary SSID disappears as well. Re-enable only once the BSSID derivation is
+# fixed and verified on device.
+# Evidence: docs/evidence/wayne-guest-bss-zero-mac-20261215.md
 config wifi-iface 'guest_radio0'
 	option device 'radio0'
+	option disabled '1'
 	option mode 'ap'
 	option network 'guest'
 	option ssid 'ImmortalWrt-Guest'
