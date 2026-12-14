@@ -939,6 +939,7 @@ If it already happened, the phone needs physical access (power-cycle / replug); 
 - [Wi-Fi native integration audit](docs/wifi-native-audit.md)
 - [Dual-band safety assessment](docs/wayne-dbs-safety-assessment.md)
 - [Upgrade/release audit](docs/upgrade-release-audit.md)
+- [Parentless IPA ModemManager fix: built, never shipped](docs/evidence/wayne-lte-parentless-ipa-not-shipped-20261214.md)
 - [Deployment diagram source](docs/data/deployment.json) · [rendered diagram](docs/diagrams/deploy.svg)
 - [Generated roadmap](docs/diagrams/roadmap.svg) · [activity](docs/diagrams/activity.svg) · [release timeline](docs/diagrams/timeline.svg)
 - [Orphaned pd-mapper source recovery snapshot](docs/archive/README-pd-mapper-orphan.md) (safety archive; not a build component — see note on the pending import-vs-submodule decision)
