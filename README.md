@@ -124,10 +124,16 @@ The ROM selects the installed **luci-theme-shadcn**.
   QMI NAS signal query; it never presents the allowed-band mask as an active band.
 - Wi-Fi shows each configured AP's SSID, runtime channel and hostapd client count.
   A stopped AP's configured channel is explicitly distinguished from a live channel.
-- Confirmed actions: airplane mode (cellular, Wi-Fi, Bluetooth), mobile data,
+- Confirmed actions: airplane mode (cellular + Bluetooth), mobile data,
   Wi-Fi, Bluetooth radio power, separate **Front flashlight** and **Back flashlight**, restart and
-  graceful power off. Airplane mode saves prior radio/data states in RAM for
-  explicit restoration. The torch is a plain LED, not a radio, so it stays
+  graceful power off. Airplane mode **leaves Wi-Fi running**: with cellular off the
+  AP is this device's only uplink, so its clients keep their path. It saves the
+  prior cellular/data/Bluetooth state in RAM for explicit restoration and records
+  no Wi-Fi radios; a restore file written by an older build still parses, but its
+  `radios[]` is ignored on restore. `status.airplane.verified` is true only when
+  cellular is observed off **and** Wi-Fi is observed up (plus Bluetooth off when
+  supported). The Wi-Fi control stays enabled while airplane mode is on; cellular
+  and Bluetooth controls do not. The torch is a plain LED, not a radio, so it stays
   available in airplane mode. USB management is kept intact; radio toggles are
   temporary until reboot. Power-off requires the physical button to start the
   phone again.
@@ -151,6 +157,9 @@ Assembly and packed-rootfs CI gates require every dashboard file.
 On-device verification includes live tiles plus data/Wi-Fi/airplane/Bluetooth
 round trips and a flashlight on/off round trip through the real ubus control path,
 which drove the rear PM660L torch LED to full scale and back to zero.
+That airplane round trip predates the "Wi-Fi stays up" contract: the new behaviour
+is verified offline with the native ucode fixture (fake hardware, real interpreter)
+and a jsdom render of the modem page, not yet on hardware.
 The front LED is also exposed: `led:torch_2` sets its current (90 mA), while
 `led:switch_1` enables it. Front-only, back-only and simultaneous operation were
 verified through live ubus requests and independent sysfs reads, ending with both

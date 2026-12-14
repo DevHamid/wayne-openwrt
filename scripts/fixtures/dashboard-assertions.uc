@@ -52,14 +52,39 @@ control(request('wifi', false)); check(!wifi().enabled, 'Wi-Fi off uses netifd')
 control(request('wifi', true)); check(wifi().enabled, 'Wi-Fi on uses netifd');
 control(request('data', false)); check(state == 'registered', 'mobile data off reuses existing modem controller');
 control(request('data', true)); check(state == 'connected', 'mobile data on reuses existing modem controller');
+control(request('bluetooth', true)); check(bluetooth().enabled, 'Bluetooth is on before airplane mode so its restore is observable');
+// Airplane mode must take cellular and Bluetooth down and leave Wi-Fi (the only
+// uplink with cellular off) untouched, including its clients.
+function netCalls() { return length(filter(calls, c => c[0] == 'network.wireless' && (c[1] == 'up' || c[1] == 'down'))); };
+let beforeAir = netCalls();
 let on = control(request('airplane', true));
-check(on.ok && status().airplane.verified && files[AIR] != null, 'airplane mode switches radios off and preserves restore state');
-reject(request('wifi', true), 'individual radios cannot override airplane mode');
+check(on.ok && state == 'disabled' && files[AIR] != null && status().airplane.verified, 'airplane mode verifies with cellular off and Wi-Fi still up');
+check(wifi().enabled && netCalls() == beforeAir, 'airplane mode never takes the Wi-Fi radio down');
+check(!bluetooth().enabled, 'airplane mode still turns Bluetooth off');
+let saved = decode(files[AIR]);
+check(saved != null && saved.modem === true && saved.data === true && saved.wifi === false && saved.bluetooth === true && saved.radios == null, 'restore file records cellular/Bluetooth state and no Wi-Fi radios to re-enable');
+check(control(request('wifi', false)).ok && !wifi().enabled && control(request('wifi', true)).ok && wifi().enabled, 'Wi-Fi stays controllable while airplane mode is on');
+reject(request('data', true), 'mobile data cannot be re-enabled while airplane mode is on');
+reject(request('bluetooth', true), 'Bluetooth cannot be re-enabled while airplane mode is on');
+wifi_up = false;
+check(status().airplane.verified === false, 'airplane mode is not verified if Wi-Fi goes down');
+wifi_up = true;
+check(status().airplane.verified === true, 'airplane mode is verified again once Wi-Fi is back up');
 check(control(request('flashlight', true)).ok && flashlight().on, 'flashlight stays usable during airplane mode because the torch is not a radio');
 check(control(request('flashlight', false)).ok && !flashlight().on, 'flashlight turns back off during airplane mode');
+let radioCalls = netCalls();
 let off = control(request('airplane', false));
-check(off.ok && files[AIR] == null && state == 'connected' && wifi().enabled && !bluetooth().enabled, 'airplane restore retains prior data Wi-Fi and blocked Bluetooth states');
-control(request('airplane', true)); fail_data = true;
+check(off.ok && files[AIR] == null && state == 'connected' && bluetooth().enabled && wifi().enabled, 'airplane restore brings cellular and Bluetooth back and leaves Wi-Fi alone');
+check(netCalls() == radioCalls, 'airplane restore never asks netifd to bring a Wi-Fi radio up');
+// A restore file written by the older build carries radios[]. It must parse and be
+// ignored: this build never took Wi-Fi down, so it must not bring it up either.
+wifi_up = false;
+files[AIR] = sprintf('%J', { modem: false, data: false, radios: [{ name: 'radio0', up: true }], bluetooth: false });
+check(status().airplane.verified === false, 'legacy restore file with Wi-Fi down is not verified under the new contract');
+radioCalls = netCalls();
+let legacy = control(request('airplane', false));
+check(legacy.ok && files[AIR] == null && !wifi().enabled && netCalls() == radioCalls, 'legacy radios[] is parsed and ignored, never restored');
+wifi_up = true; control(request('airplane', true)); fail_data = true;
 let failed = false; try { control(request('airplane', false)); } catch (e) { failed = true; }
 check(failed && files[AIR] != null, 'failed JSON data restore retains restore marker even with shell exit zero');
 fail_data = false; control(request('airplane', false));

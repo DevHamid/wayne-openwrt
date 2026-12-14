@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -87,6 +88,29 @@ class DashboardPackaging(unittest.TestCase):
         source = (BASE / 'scripts/assemble-2410.py').read_text()
         self.assertIn('    install_wayne_dashboard(repo, root)', source)
         self.assertIn("luci.main.mediaurlbase='/luci-static/shadcn'", (OVERLAY / 'etc/uci-defaults/99-wayne-dashboard').read_text())
+
+    def test_airplane_backend_never_touches_wifi(self):
+        source = (OVERLAY / 'usr/lib/wayne/dashboard.uc').read_text()
+        body = source[source.index('function airplane('):source.index('function sim_port(')]
+        self.assertNotIn('set_wifi(', body, 'airplane mode must not bring a Wi-Fi radio up or down')
+        self.assertNotIn('radios: []', body, 'restore file must not carry Wi-Fi radios to re-enable')
+        self.assertIn("index(['bluetooth', 'data'], p.action)", source,
+                      'Wi-Fi must stay controllable while airplane mode is on')
+        self.assertIn('w.enabled === true', source,
+                      'airplane verification must require the Wi-Fi radio to be observed up')
+
+    def test_no_ui_copy_promises_wifi_turns_off_with_airplane(self):
+        views = OVERLAY / 'www/luci-static/resources/view'
+        offenders = []
+        for path in views.rglob('*.js'):
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                if 'airplane' not in line.lower():
+                    continue
+                if 'Wi-Fi and Bluetooth' in line or re.search(r"Wi-Fi[^'\"]*turn(s|ed)? off", line):
+                    offenders.append(f'{path.relative_to(OVERLAY)}:{number}: {line.strip()}')
+        self.assertEqual(offenders, [], 'airplane copy must not promise that Wi-Fi turns off')
+        status = (views / 'wayne-modem/status.js').read_text()
+        self.assertIn('Wi-Fi stays on', status, 'airplane prompt must state that Wi-Fi stays on')
 
     @unittest.skipUnless(os.environ.get('UCODE') or shutil.which('ucode'), 'native ucode not installed; run --emit-ucode fixtures on device')
     def test_real_ucode_backend(self):

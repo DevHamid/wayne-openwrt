@@ -113,7 +113,7 @@ return view.extend({
 	updateButtons: function() {
 		var d = this.data || {}, lte = d.lte || {}, wifi = d.wifi || {}, bt = d.bluetooth || {}, air = (d.airplane || {}).enabled;
 		var states = {data:lte.data, wifi:wifi.enabled, bluetooth:bt.enabled, airplane:air, flashlight:(d.flashlight || {}).enabled, flashlight_front:(d.front_flashlight || {}).enabled};
-		var caps = {data:lte.present && lte.enabled !== false && !air, wifi:wifi.available && !wifi.pending && !air, bluetooth:bt.supported && !bt.blocked && !air, airplane:air || (lte.present && wifi.available), flashlight:(d.flashlight || {}).supported, flashlight_front:(d.front_flashlight || {}).supported, restart:(d.power || {}).restart, poweroff:(d.power || {}).poweroff};
+		var caps = {data:lte.present && lte.enabled !== false && !air, wifi:wifi.available && !wifi.pending, bluetooth:bt.supported && !bt.blocked && !air, airplane:air || (lte.present && wifi.available), flashlight:(d.flashlight || {}).supported, flashlight_front:(d.front_flashlight || {}).supported, restart:(d.power || {}).restart, poweroff:(d.power || {}).poweroff};
 		var self = this, fresh = this.lastStatus && Date.now() - this.lastStatus < 30000;
 		Object.keys(this.buttons).forEach(function(k) {
 			var b = self.buttons[k]; b.disabled = !!(!d.ok || !fresh || !self.allowed || !L.hasViewPermission() || self.busy || self.powerPending || !caps[k]);
@@ -130,7 +130,7 @@ return view.extend({
 		var prompts = {
 			data:_('Change mobile data? Disconnecting removes internet access for tethered clients.'),
 			wifi:_('Change Wi-Fi power? Turning it off disconnects wireless clients. Use USB management to restore it.'),
-			airplane:_('Change airplane mode? Cellular, Wi-Fi and Bluetooth will change state; USB management stays available.'),
+			airplane:_('Change airplane mode? Cellular and Bluetooth will change state; Wi-Fi stays on so your wireless clients keep their uplink. USB management stays available.'),
 			bluetooth:_('Change Bluetooth radio power? This does not configure pairing.'),
 			flashlight:_('Change the rear flashlight? Leaving it on drains the battery.'),
 			flashlight_front:_('Change the front flashlight? Leaving it on drains the battery.'),

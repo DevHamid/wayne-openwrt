@@ -160,7 +160,9 @@ function status() {
 	let m = modem(), r = radio(m), w = wifi(), b = bluetooth(), f = flashlight();
 	let saved = decode(readfile(AIR));
 	return { ok: true, uptime: uptime(), battery: battery(), lte: r, wifi: w, bluetooth: b, flashlight: f, front_flashlight: front_flashlight(),
-		airplane: { enabled: !!saved, verified: saved ? r.enabled === false && w.enabled === false && (!b.supported || b.enabled === false) : null },
+		// Airplane mode turns cellular (and Bluetooth) off but deliberately leaves Wi-Fi
+		// up, so "verified" means: modem disabled AND the Wi-Fi radio still on.
+		airplane: { enabled: !!saved, verified: saved ? r.enabled === false && w.enabled === true && (!b.supported || b.enabled === false) : null },
 		power: { restart: stat('/sbin/reboot') != null, poweroff: stat('/sbin/poweroff') != null } };
 };
 // Cheap read-only samples are separate from modem queries and never touch radios.
@@ -278,19 +280,22 @@ function airplane(enabled) {
 		let m = modem();
 		if (!m) die('Modem not available; airplane mode cannot be verified');
 		let w = wifi(), b = bluetooth();
+		// Wi-Fi is never switched off here: with cellular down it is this device's only
+		// uplink, so taking the AP down would strand every wireless client. The check
+		// stays because "verified" requires the Wi-Fi radio to be observed up.
 		if (!w.available) die('Wireless status unavailable; airplane mode cannot be verified');
 		saved = { modem: index(['disabled', 'disabling'], m.generic.state) < 0, data: m.generic.state == 'connected',
-			radios: [], bluetooth: b.supported ? b.enabled : null };
-		for (let r in w.radios) if (r.up) push(saved.radios, r);
+			wifi: false, bluetooth: b.supported ? b.enabled : null };
 		// Save before the first write: even a partial failure has an explicit restore path.
 		if (writefile(AIR, sprintf('%J', saved)) == null) die('Cannot save radio restore state');
 		set_modem(false);
-		set_wifi(false, w.radios);
 		if (b.supported && b.enabled) set_bluetooth(false);
 	} else {
 		if (!saved) die('No airplane-mode restore state exists');
+		// radios[] in a restore file written by an older build is ignored on purpose:
+		// Wi-Fi was never taken down by this build, so it must not be brought up or
+		// down here either.
 		if (saved.modem) set_modem(true);
-		set_wifi(true, saved.radios || []);
 		if (saved.bluetooth === true) set_bluetooth(true);
 		if (saved.data) {
 			let connected = run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'connect']);
@@ -299,7 +304,7 @@ function airplane(enabled) {
 		}
 		unlink(AIR);
 	}
-	return { ok: true, pending: true, detail: enabled ? 'Radios requested off. Check the live states; USB management stays available.' : 'Previous radio states requested. Wi-Fi and LTE registration may take a moment.' };
+	return { ok: true, pending: true, detail: enabled ? 'Cellular and Bluetooth requested off. Wi-Fi stays up for your clients; USB management stays available.' : 'Previous cellular and Bluetooth states requested; Wi-Fi was never interrupted. LTE registration may take a moment.' };
 };
 // Switch which physical USIM carries the data subscription by moving the UIM
 // primary-GW provisioning session to the other slot. Verified on device: this is
@@ -383,7 +388,7 @@ function control(p) {
 	}
 	if (index(['airplane', 'bluetooth', 'data', 'wifi', 'flashlight', 'flashlight_front'], p.action) >= 0 && type(p.enabled) != 'bool') die('enabled must be boolean');
 	if (p.action == 'airplane') return airplane(p.enabled);
-	if (readfile(AIR) != null && index(['bluetooth', 'data', 'wifi'], p.action) >= 0) die('Turn airplane mode off before changing individual radios');
+	if (readfile(AIR) != null && index(['bluetooth', 'data'], p.action) >= 0) die('Turn airplane mode off before changing cellular or Bluetooth');
 	if (p.action == 'flashlight_front') {
 		set_front_flashlight(p.enabled);
 		return { ok: true, verified: true, detail: 'Front torch current and switch read back from sysfs.' };

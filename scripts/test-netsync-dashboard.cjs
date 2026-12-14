@@ -7,7 +7,7 @@ String.prototype.format = function(...args) { let i=0; return this.replace(/%[sd
 const source = fs.readFileSync(path.join(__dirname, '../overlay-openwrt/www/luci-static/resources/view/wayne-modem/status.js'), 'utf8');
 function harness(sourceCode = source) {
  const document = new JSDOM('<!doctype html><html><body></body></html>').window.document;
- const calls = [], timers = [], animations = [];
+ const calls = [], timers = [], animations = [], prompts = [];
  document.defaultView.Element.prototype.animate = function(frames, options) { const animation = {target:this,frames,options,cancelled:false,cancel(){this.cancelled=true;}}; animations.push(animation); return animation; };
  const motion = {matches:false};
  function E(tag, attrs = {}, children = []) {
@@ -30,8 +30,8 @@ function harness(sourceCode = source) {
  const files = {exec: (bin,args) => { calls.push({bin,args}); return Promise.resolve({code:0,stdout:JSON.stringify(bin.endsWith('wayne-radio-status') ? sample.radio : sample.modem)}); }};
  const uci = {load:()=>Promise.resolve(),get:()=> 'real.apn',set:(...args)=>calls.push({uci:args}),save:()=>Promise.resolve(),apply:()=>Promise.resolve()};
  const page = new Function('view','rpc','fs','ui','uci','poll','dom','E','_','L','window','document',sourceCode)(
- {extend:x=>x},rpc,files,{addNotification:()=>{},awaitReconnect:()=>{},createHandlerFn:(o,k,...a)=>e=>o[k](...a,e)},uci,{add:f=>timers.push(f)}, {content:(n,c)=>n.replaceChildren(c)},E,x=>x,{resource:x=>'/resources/'+x,url:(...x)=>'/cgi-bin/luci/'+x.join('/'),hasViewPermission:()=>true,bind:(f,o)=>f.bind(o)},{confirm:()=>true,matchMedia:()=>motion},document);
- return {page,sample,calls,document,timers,animations,motion};
+ {extend:x=>x},rpc,files,{addNotification:()=>{},awaitReconnect:()=>{},createHandlerFn:(o,k,...a)=>e=>o[k](...a,e)},uci,{add:f=>timers.push(f)}, {content:(n,c)=>n.replaceChildren(c)},E,x=>x,{resource:x=>'/resources/'+x,url:(...x)=>'/cgi-bin/luci/'+x.join('/'),hasViewPermission:()=>true,bind:(f,o)=>f.bind(o)},{confirm:m=>{prompts.push(m);return true;},matchMedia:()=>motion},document);
+ return {page,sample,calls,document,timers,animations,motion,prompts};
 }
 if (require.main === module) (async () => {
  const h = harness(), {page,sample,calls,document} = h;
@@ -77,6 +77,23 @@ if (require.main === module) (async () => {
  assert.match(css,/@keyframes modem-rf-flow/); assert.match(css,/animation: modem-rf-flow/);
  assert.match(css,/prefers-reduced-motion: reduce/);
  assert.match(css,/data-motion="paused"/);
+
+ // Airplane mode gates cellular and Bluetooth only: Wi-Fi is the uplink that keeps
+ // wireless clients connected, so its control and readout must stay live.
+ sample.status.airplane={enabled:true,verified:true};
+ await page.refresh();
+ assert.equal(page.buttons.wifi.disabled,false,'Wi-Fi must stay controllable while airplane mode is on');
+ assert.equal(page.buttons.data.disabled,true,'cellular is gated while airplane mode is on');
+ assert.equal(page.buttons.airplane.disabled,false);
+ assert.match(page.buttons.wifi.querySelector('span').textContent,/On/,'Wi-Fi state stays readable during airplane mode');
+ await page.request('airplane');
+ const airPrompt=h.prompts.filter(p=>/airplane mode/i.test(p)).pop()||'';
+ assert.match(airPrompt,/Wi-Fi stays on/i,'airplane prompt must state that Wi-Fi stays on');
+ assert.doesNotMatch(airPrompt,/Wi-Fi and Bluetooth/i,'airplane prompt must not promise Wi-Fi turns off');
+ assert.ok(calls.some(c=>c.object==='wayne.dashboard'&&c.method==='control'&&c.args[0]==='airplane'));
+ sample.status.airplane={enabled:false,verified:null};
+ await page.refresh();
+ assert.equal(page.buttons.data.disabled,false,'cellular returns after airplane mode is off');
 
  await page.request('data');
  assert.ok(calls.some(c=>c.object==='wayne.dashboard' && c.method==='control' && c.args[0]==='data' && c.args[2]==='confirm-dashboard-action'));

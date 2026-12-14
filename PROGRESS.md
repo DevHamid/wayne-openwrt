@@ -1,8 +1,31 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 12 December 2026**
+**Plain-English status · 14 December 2026**
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
+
+## Airplane mode no longer kills your Wi-Fi — 14 Dec
+
+Turning airplane mode on now switches off **cellular and Bluetooth only**. The
+Wi-Fi hotspot stays up, so anything already connected — laptop, TV, another phone
+— keeps its link and keeps reaching the modem. Before this change the hotspot went
+dark the moment you tapped the button, which left the device with no uplink at all.
+
+Turning airplane mode off brings cellular back (and Bluetooth, if it was on).
+Wi-Fi was never interrupted, so nothing is dropped and nothing needs re-enabling.
+The Wi-Fi button on the modem page also stays usable while airplane mode is on:
+you can still stop or start the hotspot yourself, while the cellular and Bluetooth
+buttons stay locked until airplane mode is off.
+
+The status endpoint now reports airplane mode as "verified" only when it can see
+cellular off **and** Wi-Fi still up, so a claim of success can no longer hide a
+dead hotspot.
+
+Verified offline: the dashboard backend ran through the real ucode interpreter
+against fake hardware (59 checks), and the modem page was rendered in a headless
+browser to confirm the Wi-Fi button stays enabled and the confirmation dialog tells
+the truth. **Not yet verified on the phone** — that needs a build containing this
+change.
 
 ## Automatic low-battery shutdown — merged to main (12 Dec)
 
