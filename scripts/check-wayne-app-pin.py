@@ -86,12 +86,32 @@ def check_pin(apk, temp):
     return len(payload)
 
 
+def _vkey(version):
+    """Sort key for apk/opkg versions such as 1.3.1-r1 (digits as ints)."""
+    base, _, rev = str(version).partition('-r')
+    nums = tuple(int(''.join(c for c in part if c.isdigit()) or 0)
+                 for part in base.split('.'))
+    return nums + (int(rev) if rev.isdigit() else 0,)
+
+
+def newest(records, name, key='name'):
+    """The newest published record for one package.
+
+    Both feed indexes keep every published version, and they are not sorted
+    newest-first: taking the first match pins the OLDEST build, which is exactly
+    how a 1.3.1 pin was checked against 1.2.0-r2.
+    """
+    matches = [r for r in records if r.get(key) == name]
+    assert matches, 'no record for ' + name
+    # opkg records spell the field 'Version', apk's adbdump uses 'version'
+    return max(matches, key=lambda r: _vkey(r.get('version') or r.get('Version')))
+
+
 def check_apk_lane(apk, size, temp):
     index = temp / 'lane.adb'
     index.write_bytes(fetch(LANE_INDEX))
-    listed = {p['name']: p for p in adbdump(apk, index)['packages']}
-    entry = listed.get(assembly.WAYNE_APP_NAME)
-    assert entry, 'the 25.12 APK lane index does not list ' + assembly.WAYNE_APP_NAME
+    listed = adbdump(apk, index)['packages']
+    entry = newest(listed, assembly.WAYNE_APP_NAME)
     assert entry['version'] == assembly.WAYNE_APP_VERSION, (
         f'lane index serves {entry["version"]}, the ROM pins '
         f'{assembly.WAYNE_APP_VERSION} — the pin is stale')
@@ -102,9 +122,7 @@ def check_apk_lane(apk, size, temp):
 
 def check_opkg_index():
     text = gzip.decompress(fetch(OPKG_INDEX)).decode()
-    entry = next((p for p in package_fields(text)
-                  if p.get('Package') == assembly.WAYNE_APP_NAME), None)
-    assert entry, 'the 24.10 opkg index does not list ' + assembly.WAYNE_APP_NAME
+    entry = newest(package_fields(text), assembly.WAYNE_APP_NAME, key='Package')
     assert entry['Version'] == assembly.WAYNE_APP_VERSION, (
         f'opkg index serves {entry["Version"]}, the ROM pins '
         f'{assembly.WAYNE_APP_VERSION} — the pin is stale')

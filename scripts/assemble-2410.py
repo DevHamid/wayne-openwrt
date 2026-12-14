@@ -220,6 +220,41 @@ def package_fields(text):
             yield fields
 
 
+def version_key(version):
+    """Sort key for opkg versions such as 1.3.1-r2 (digits compared as ints)."""
+    base, _, rev = str(version).partition('-r')
+    nums = tuple(int(''.join(ch for ch in part if ch.isdigit()) or 0)
+                 for part in base.split('.'))
+    return nums + (int(rev) if rev.isdigit() else 0,)
+
+
+def index_packages(fields, base):
+    """Map Package -> newest index record from one feed.
+
+    The feed keeps every published version in the same Packages file, so a plain
+    setdefault() would pin the OLDEST build forever: 1.2.0-r2 is listed before
+    1.3.1-r1, and the 24.10 image shipped 1.2.0-r2 while the pin said 1.3.1.
+    """
+    index = {}
+    for p in fields:
+        cur = index.get(p['Package'])
+        if cur is None or version_key(p['Version']) > version_key(cur['Version']):
+            index[p['Package']] = dict(p, _base=base)
+    return index
+
+
+def merge_index(index, fields, base):
+    """Fold one feed's NEWEST record per package into a shared index.
+
+    Feed priority is unchanged: the first feed that carries a name wins, which is
+    what makes the wayne feed's patched modemmanager shadow the stock build. Only
+    the per-feed choice changed -- newest version, not first line in the file.
+    """
+    for name, record in index_packages(fields, base).items():
+        index.setdefault(name, record)
+    return index
+
+
 def disable_wifi_autostart(root):
     """Keep native detection/LuCI, but require explicit radio enablement.
 
@@ -290,8 +325,8 @@ def install_legacy_firewall(root):
     installed = {p['Package']: p for p in old}
     index = {}
     for base in (BASE, TARGET_PACKAGES):
-        for p in package_fields(gzip.decompress(fetch(base + 'Packages.gz')).decode()):
-            index.setdefault(p['Package'], dict(p, _base=base))
+        merge_index(index, package_fields(
+            gzip.decompress(fetch(base + 'Packages.gz')).decode()), base)
     added, visiting = {}, set()
 
     def install(name):
@@ -393,7 +428,8 @@ def install_wifi(root):
     status = root / 'usr/lib/opkg/status'
     old = list(package_fields(status.read_text()))
     installed = {p['Package']: p for p in old}
-    index = {p['Package']: p for p in package_fields(gzip.decompress(fetch(BASE + 'Packages.gz')).decode())}
+    index = index_packages(package_fields(
+        gzip.decompress(fetch(BASE + 'Packages.gz')).decode()), BASE)
     requested = ['iw', 'iwinfo', 'wpad-basic-mbedtls', 'wifi-scripts', 'wireless-regdb']
     added, visiting = {}, set()
 
@@ -580,8 +616,7 @@ def install_modem(root):
     index = {}
     for base in PKG_REPOS.values():
         text = gzip.decompress(fetch(base + 'Packages.gz')).decode()
-        for p in package_fields(text):
-            index.setdefault(p['Package'], dict(p, _base=base))
+        merge_index(index, package_fields(text), base)
     requested = ['modemmanager', 'luci-proto-modemmanager', 'qmi-utils',
                  'luci-theme-aurora', 'luci-app-aurora-config',
                  'luci-theme-shadcn']
@@ -681,8 +716,7 @@ def install_utils(root):
     # feed are still refused by the install() guard below.
     for base in (*PKG_REPOS.values(), TARGET_PACKAGES):
         text = gzip.decompress(fetch(base + 'Packages.gz')).decode()
-        for p in package_fields(text):
-            index.setdefault(p['Package'], dict(p, _base=base))
+        merge_index(index, package_fields(text), base)
     # NB: no 'wget' — it's a busybox applet on OpenWrt, not a standalone package
     # (feeds only ship wget-nossl/wget-ssl). Requesting 'wget' fails install_utils
     # with "Package not found in any feed". busybox wget is already present.
