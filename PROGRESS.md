@@ -920,3 +920,21 @@ feature. We copied the exact files and the uncommitted changes into
 `docs/archive/` and pushed them to GitHub so they can't disappear. No router
 behaviour changes. Whether to properly fold this code into the project (or wire
 it up as a real submodule) is still an open decision.
+
+## The dashboard now looks like an app, not a page inside a page (2026-12-15)
+
+Until now the router's own blue top bar sat above our dashboard, so the screen
+looked like our app was pasted into someone else's window. It isn't any more:
+opening Wayne Modem Manager hides the router's top bar and lets our dashboard
+use the whole screen — our own header, clock, status ring and rail are the only
+chrome you see.
+
+You don't lose the way around the router. The rail on the right now ends with a
+**Menu** button (three lines, under Thermal). Tap it on a phone and the router's
+navigation drawer slides in from the side, exactly as the theme normally does;
+on a wide screen it collapses or expands the router's sidebar. We drive the
+theme's own button instead of building a second menu, so closing with Escape,
+the dimmed backdrop and the "which page am I on" highlighting all still work.
+
+Leaving our page puts the normal top bar back, so every other LuCI page is
+unchanged. Shipped as package 1.3.1-r1.

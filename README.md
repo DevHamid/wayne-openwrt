@@ -456,14 +456,28 @@ lowest-`order` eligible child of `admin`. The override is therefore menu metadat
 only: no patched dispatcher, no hand-written HTML, no extra CGI.
 
 One package owns the whole group. `luci-app-wayne-modemmanager` (installed from
-the wayne feed) ships the parent entry and all three tabs; this repo contributes
-only the group's parent and the SMS Manager entry.
+the wayne feed) ships the parent entry and the Dashboard view; this repo
+contributes only the group's parent and the SMS Manager entry.
 
 | File | Owner | Change | Why |
 |---|---|---|---|
 | `usr/share/luci/menu.d/wayne-modem-section.json` | ROM | `admin/modem` order `30 → 1`; the old `admin/modem/dashboard` entry removed | the Modem group outranks stock Status (order 10), so `/` resolves into it |
-| `usr/share/luci/menu.d/luci-app-wayne-modemmanager.json` | package | `admin/modem/wayne` (order 5, `alias` → `admin/modem/wayne/dashboard`) + `dashboard`/`modem`/`radio` tabs (orders 10/20/30) | one menu entry, one ACL object (`luci-app-wayne-modemmanager`) for every page |
+| `usr/share/luci/menu.d/luci-app-wayne-modemmanager.json` | package | `admin/modem/wayne` (order 5, `alias` → `admin/modem/wayne/dashboard`) + `dashboard` view (order 10) | one menu entry, one ACL object (`luci-app-wayne-modemmanager`) for every page |
 | `usr/share/luci/menu.d/luci-app-sms-manager.json` | ROM | unchanged | shares the group without competing for the landing page (order 20+) |
+
+**Viewport ownership (2026-12-15).** The dashboard view does not sit inside the
+theme's chrome. On render it adds `body.wayne-fullbleed`, whose rules hide
+`header`/`.card-header` and zero the padding, card radius and shadow on
+`#maincontent`, `#main-wrapper` and `.content-card`; a `MutationObserver` removes
+the class when the host node leaves the DOM, so every other LuCI page keeps the
+normal header. The theme's own navigation is still reachable: the app's right
+rail carries a **Menu** item below Thermal that clicks the theme's real control —
+`#sidebar-hamburger` below 768px (opens `#sidebar[data-drawer-open]`),
+`#sidebar-toggle-btn` on desktop (flips `#sidebar[data-collapsed]`) — rather than
+drawing a second drawer, so shadcn keeps owning aria state, Escape handling and
+the overlay. Verified against a shadcn-shaped harness at 1200px and 390px:
+desktop click hits the toggle button and flips `data-collapsed`, narrow click
+hits the hamburger and sets `data-drawer-open="true"`.
 
 Fallback chain, all resolved by the dispatcher at request time (no redirect
 loop, no 404):
