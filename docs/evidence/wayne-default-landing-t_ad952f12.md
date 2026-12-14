@@ -90,3 +90,14 @@ stable whether or not the package is installed; only the rendered view changes.
 - The sibling package's own `menu.d` entry (no `fs` gate) is outside this repo;
   if the package is installed with its view file missing, the landing page would
   render a broken view. That case is the package's to gate.
+
+## CI (commit `c703078` on main)
+
+- `Modem menu and dashboard offline tests` — **success**, including the new
+  `python3 scripts/test-landing.py -v` step (run 49221078756).
+- `Build OpenWrt Wayne` — failed in `Download busybox-static (aarch64, Alpine
+  prebuilt)` (run 49221078860). The identical step failed the same way on the
+  parent commit `7f91c42` (run 49215152548), so this is the known transient
+  external-download failure, not a regression from this change. It means the
+  full-image path (and `check-router-rootfs.py` against a real assembled rootfs)
+  did not run for this commit.
