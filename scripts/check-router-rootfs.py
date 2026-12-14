@@ -63,6 +63,26 @@ def check_community_services(root):
     assert os.readlink(root / 'etc/rc.d/S99dockerd') == '../init.d/dockerd'
 
 
+def check_packaged_ownership(root):
+    """Every packaged system file must be root-owned.
+
+    The managed ModemManager ipk is built by the SDK on a CI runner and keeps the
+    build user's ids (1001:1001). ModemManager refuses to run connection.d helpers
+    that are not owned by root, which stalls netifd's setup and drops the bearer,
+    so a non-root file here is a data-path defect, not a cosmetic one.
+    """
+    offenders = []
+    for name in ('bin', 'etc', 'lib', 'sbin', 'usr', 'www'):
+        base = root / name
+        if not base.is_dir():
+            continue
+        for path in base.rglob('*'):
+            info = path.lstat()
+            if info.st_uid or info.st_gid:
+                offenders.append(f'{path.relative_to(root)}:{info.st_uid}:{info.st_gid}')
+    assert not offenders, 'Non-root ownership in packaged tree: ' + ', '.join(offenders[:10])
+
+
 def check_modem_services(root):
     """Gate the installed dbus override and the complete LuCI menu/view/ACL chain."""
     repo = Path(__file__).resolve().parents[1]
@@ -263,6 +283,7 @@ def check_one_wayne_ui_package(root):
 
 def check(root):
     check_community_services(root)
+    check_packaged_ownership(root)
     check_modem_services(root)
     check_one_wayne_ui_package(root)
     check_power_storage(root)
