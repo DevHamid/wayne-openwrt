@@ -4,6 +4,43 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## Two builds, one download page — 14 Dec
+
+Both current builds are published and downloadable from the project's Releases
+page, and each release page links to the other one:
+
+- **[24.10.4 build](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-24.10.4-beta10)** — the
+  normal one, uses the older `opkg` package manager.
+- **[25.12.1 TESTBUILD](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-25.12.1-beta10)** — the
+  newer system, uses `apk`. Still a test build.
+
+Each page has four things worth downloading: `wayne-openwrt-rom.zip` (the
+flashable one for recovery), `wayne-sysupgrade.bin` (the update image for a phone
+that already runs Wayne), `rootfs.tar.gz` and `rom-boot.img` (the pieces, for
+inspection or a manual install).
+
+If you only remember two numbers, these are the flashables:
+
+| Build | File | SHA256 |
+|---|---|---|
+| 24.10.4 | `wayne-openwrt-rom.zip` | `492d362434335c710af6b030a8dd0e0bd08d92e17fd994a1b9937774cfde0751` |
+| 24.10.4 | `wayne-sysupgrade.bin` | `2b79262d5738bd939737ed7e4005e6ceca0f7f18dfd88522e5906c749782797e` |
+| 25.12.1 | `wayne-openwrt-rom.zip` | `45de63d465c47bc96815d0faa7b4bc818f579dace09d7770f39c0a5869e5a49d` |
+| 25.12.1 | `wayne-sysupgrade.bin` | `729cb98eccd201d5c429be87cf91e45f2207c5bc3f3f424776effa57a303559b` |
+
+Both builds come from the same source commit and the same kernel, so they differ
+only in the system on top. The experimental USB rescue files
+(`boot-usb.img`, `rootfs-usb.img.xz`) sit on the 24.10.4 page; that track has
+never been tried on a phone.
+
+**Neither build has been flashed or booted.** They were downloaded back from the
+release page and checked byte-for-byte (every checksum above was re-computed
+locally, each ZIP opens cleanly and contains exactly the published boot image and
+rootfs, and the update image's header carries the same boot checksum), and the
+rootfs was unpacked to confirm this week's changes are really inside. That is
+packaging proof, not a device result. Back up first, and keep a known-good
+recovery route.
+
 ## Opening the router now takes you to the modem page — 14 Dec
 
 Type `192.168.1.1` into a browser and you land on the **Pocket Modem** page, not on

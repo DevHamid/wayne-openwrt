@@ -705,6 +705,11 @@ gh workflow run build-2512-split-rom.yml --ref main \
   -f release_tag=testbuild-25.12.1-20261208-1
 ```
 
+`source_sha` must be the head SHA of the `source_run` you pass. The workflow
+default is a literal, not a lookup, so an omitted `source_sha` asserts against
+the wrong commit and fails `Verify source run and kernel provenance`. Read it
+back with `gh run view <source_run> --json headSha -q .headSha` and pass that.
+
 25 permits only a `testbuild-25.12.1-*` release tag (or empty for artifact-only).
 Its Actions artifact is `wayne-openwrt-25.12.1-testbuild-rom`; 24 keeps
 `wayne-openwrt-2410-rom`. Each contains a matched `wayne-openwrt-rom.zip` and
@@ -785,6 +790,22 @@ migration, power-loss rollback, and 25 cold-boot/radio behavior are unqualified:
 prefer the full recovery ZIP for switching lines, with independent backups and a
 known-working 24 ZIP for returning. A green CI result is packaging evidence,
 not a claim that 25 was flashed or its modem/Wi-Fi tested.
+
+**Current pair — `testbuild-24.10.4-beta10` + `testbuild-25.12.1-beta10` (14 December 2026):**
+both tags point at `166348079d2803baca9ae0054d5fe3304ede7069` and reuse the kernel
+from source run `49224303026`, so the two lanes are the same tree and the same
+kernel with different userspace. Each release carries `wayne-openwrt-rom.zip`,
+`wayne-sysupgrade.bin`, `rootfs.tar.gz`, `rom-boot.img` and `MANIFEST`; the USB
+rescue track (`boot-usb.img`, `rootfs-usb.img.xz`, `usb-initramfs.cpio.gz`,
+`USB-BOOT.md`) is attached to the 24.10.4 tag only. Both release bodies open with
+a two-lane table linking the other tag. Verified from the published bytes: asset
+digests, ZIP CRC and members, and each ZIP's `boot/boot.img` / `system/rootfs.tar.gz`
+hashing to that lane's published `rom-boot.img` / `rootfs.tar.gz`; the WAYNEUP1
+header's embedded boot digest matches too. The extracted rootfs was checked for
+this cycle's changes (menu landing order, hostname menu titles, radio
+`state_settable`, guest Wi-Fi, status includes, airplane-mode rule, APK userspace
+on 25). Evidence: [release note](docs/evidence/wayne-release-beta10-2410-2512-usb.md).
+Nothing here was flashed or booted.
 
 ## 7. Troubleshooting by layer
 
