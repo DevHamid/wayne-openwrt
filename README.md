@@ -883,10 +883,10 @@ connection-status report makes the bearer look not-connected, so the proto never
 setup, times out and disables the modem. Check with
 `find /usr/lib/ModemManager /usr/libexec/ModemManager -not -user root`.
 
-Fix (in the build, not on the device): `assemble-2410.py::normalise_ownership()` restores
-`0:0` across `bin etc lib sbin usr www` after all installs, and
-`check-router-rootfs.py::check_packaged_ownership()` fails the assembly if any packaged file
-is still non-root, so it cannot regress silently.
+Fix (in the build, not on the device): the rootfs is packed with
+`--owner=0 --group=0 --numeric-owner`, and `scripts/check-archive-ownership.py` fails the
+assembly if any archive entry is not `root:root`, so it cannot regress silently. A plain
+`chown` in the assembler is not enough — CI runs as the runner user and cannot chown to root.
 
 ### LTE bearer is up but the data path carries nothing
 

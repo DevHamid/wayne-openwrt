@@ -373,9 +373,14 @@ jobs:
           mkdir -p build/rom/boot build/rom/system build/rom/META-INF/com/google/android
           cp build/rom-boot.img build/rom/boot/boot.img
           tar -czf build/rom/system/rootfs.tar.gz \
+            --owner=0 --group=0 --numeric-owner \
             --exclude=./proc --exclude=./sys --exclude=./dev --exclude=./tmp \
             --exclude=./mnt --exclude=./init --exclude=./rom --exclude=./usb-gadget.sh \
             -C build/openwrt .
+          # ModemManager refuses connection.d helpers that are not root-owned, and
+          # the managed ipk carries the CI build user's ids, so force root:root at
+          # pack time and prove the archive really carries it.
+          python3 scripts/check-archive-ownership.py build/rom/system/rootfs.tar.gz
           T=build/rom/system/rootfs.tar.gz
           # Verify the actual archive, not only its source overlay/staging tree.
           G=build/packed-upgrade-gate

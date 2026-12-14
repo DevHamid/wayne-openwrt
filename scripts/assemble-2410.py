@@ -781,36 +781,6 @@ def install_utils(root):
     return [{k: p[k] for k in ('Package', 'Version', 'Filename', 'SHA256sum')} for p in added.values()]
 
 
-def normalise_ownership(root):
-    """Restore root:root on the packaged system tree.
-
-    The managed ModemManager ipk is compiled by the SDK on a GitHub runner, so its
-    payload records the build user's ids (1001:1001) instead of root; opkg installs
-    those numbers verbatim. ModemManager then refuses to execute any helper in
-    /usr/lib/ModemManager/connection.d that is not owned by root:
-
-        Cannot run connection status report operation from
-        /usr/lib/ModemManager/connection.d/10-report-down: File ... not owned by root
-
-    A refused connection-status report makes the bearer look not-connected, so
-    netifd's modemmanager proto never finishes setup, times out and disables the
-    modem again -- the data path never comes back. Normalise every packaged
-    directory to 0:0; only the runtime dirs (/tmp, /var, /overlay) keep their own
-    ownership and are not touched here.
-    """
-    changed = 0
-    for name in ('bin', 'etc', 'lib', 'sbin', 'usr', 'www'):
-        base = root / name
-        if not base.is_dir():
-            continue
-        for path in base.rglob('*'):
-            info = path.lstat()
-            if info.st_uid or info.st_gid:
-                os.chown(path, 0, 0, follow_symlinks=False)
-                changed += 1
-    return changed
-
-
 def copy(repo, root, source, target, executable=True):
     path = root / target
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1224,11 +1194,6 @@ def main():
     # Apply OTA overrides AFTER all packages, shared with the 25 APK assembler.
     subprocess.run([sys.executable, str(repo / 'scripts/wayne-upgrade.py'),
                     str(root), '--install'], check=True)
-    # Root ownership must be restored before the gate inspects the tree: the
-    # managed ModemManager ipk carries the CI build user's ids (1001:1001), and
-    # ModemManager silently refuses to run its connection.d helpers when they
-    # are not owned by root -- which stalls netifd's setup and kills the bearer.
-    normalise_ownership(root)
     subprocess.run([sys.executable, str(repo / 'scripts/check-router-rootfs.py'),
                     str(root)], check=True)
     provenance = {
