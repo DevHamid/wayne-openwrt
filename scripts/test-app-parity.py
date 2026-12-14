@@ -36,6 +36,10 @@ class ParityTests(unittest.TestCase):
         assembly = load('assemble-2512')
         requested_25 = {assembly.dep_name(value) for value in assembly.REQUESTED}
         requested_25.add('luci-app-sms-manager')  # locally built native APK
+        # The merged modem app is installed the same way: fetched by pinned
+        # commit+checksum from the feed and added as a local APK, so it never
+        # appears in REQUESTED (which only names repo-resolved packages).
+        requested_25.add(assembly.WAYNE_APP_NAME)
         self.assertEqual(gate.requested_24() - requested_25, set())
         self.assertEqual(assembly.OMITTED, [])
 
