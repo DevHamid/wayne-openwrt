@@ -444,6 +444,53 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 
+### Landing page: the router opens on the modem page (14 December 2026)
+
+`http://192.168.1.1/` now lands on the Pocket Modem page instead of
+Status → Overview. LuCI 24.10 has **no default-page key**: `/etc/config/luci`
+holds only `lang` / `mediaurlbase` / `resourcebase` / `ubuspath`, and the shipped
+`/www/index.html` is a plain meta-refresh to `cgi-bin/luci/` (no JS, no
+`index_page` in `/etc/config/uhttpd`). The landing page is whatever
+`resolve_page()` → `resolve_firstchild()` in
+`/usr/share/ucode/luci/dispatcher.uc` pick for an empty request path — the
+lowest-`order` eligible child of `admin`. The override is therefore menu metadata
+only: no patched dispatcher, no hand-written HTML, no extra CGI.
+
+| File | Change | Why |
+|---|---|---|
+| `usr/share/luci/menu.d/wayne-modem-section.json` | `admin/modem` order `30 → 1`; `admin/modem/dashboard` order `1 → 20` | the Modem group outranks stock Status (order 10); inside the group the modem page (order 5) outranks the old dashboard view |
+| `usr/share/luci/menu.d/luci-app-wayne-modem.json` | `depends.fs` OR-gate on `view/wayne-modem/modem.js` **or** `view/wayne-modem/connection.js` | the route is offered only while one of the two views is actually installed |
+| `usr/share/luci/menu.d/luci-app-wayne-radio.json` | `depends.fs` on `view/wayne-modem/radio.js` | stops the group resolving to a page whose view is missing |
+
+Fallback chain, all resolved by the dispatcher at request time (no redirect
+loop, no 404):
+
+1. `luci-app-wayne-modem` from `DevHamid/wayne-opkg-feed` installed (it ships
+   `view/wayne-modem/modem.js`) → `/cgi-bin/luci/admin/modem/wayne-modem` → the
+   overhauled page.
+2. Package absent → the same route resolves to the ROM's own
+   `view/wayne-modem/connection.js` (the pre-existing Wayne Modem page).
+3. Neither view present → the Modem group has no eligible child and `admin`
+   falls through to stock **Status → Overview**.
+
+To make Status → Overview the home page again, set `"order": 30` (any value
+`>= 10`) on `admin/modem` in
+`overlay-openwrt/usr/share/luci/menu.d/wayne-modem-section.json` and rebuild.
+On a running device, edit `/usr/share/luci/menu.d/wayne-modem-section.json` in
+place — the menu index cache is keyed on the file's inode/mtime/size, so no
+`/tmp/luci-indexcache` cleanup is needed.
+
+Offline verification: `scripts/test-landing.py` reimplements the dispatcher's
+`build_pagetree` / `check_depends` / `node_weight` / `resolve_firstchild` and
+asserts the three outcomes plus the revert recipe over the stock 24.10.4 menu set
+(`scripts/fixtures/luci-2410-menu-base.json`, merged verbatim from the release
+rootfs tarball) and this repo's `menu.d` files;
+`check-router-rootfs.py` asserts the same ordering in the assembled image. The
+25.12 lane uses the same overlay files and was checked against its own pinned
+rootfs tarball (identical `/www/index.html`, dispatcher `node_weight`, and
+`admin/*` orders). **Not verified on hardware** — this change was not flashed or
+rebooted.
+
 ### Radio policy persistence (combined band/mode reboot test failed)
 
 Applied band masks and allowed/preferred network modes now save readback-verified
@@ -780,6 +827,7 @@ Use the recovery ZIP for a full baseline install. The custom bundle is accepted 
 - [Crash and SSR analysis](docs/crash-analysis-20261126.md)
 - [Warm-reboot hang: DWC3/ECM source analysis](docs/warm-reboot-hang-dwc3-ecm.md) ([patch](docs/warm-reboot-hang-dwc3-ecm.patch) · [Wayne hard-reset workaround](docs/warm-reboot-hang-wayne-hard-reset-workaround.patch))
 - [LuCI Wireless design/evidence](docs/luci-wireless.md)
+- [Default landing page (modem page as home)](docs/evidence/wayne-default-landing-t_ad952f12.md)
 - [Wi-Fi native integration audit](docs/wifi-native-audit.md)
 - [Dual-band safety assessment](docs/wayne-dbs-safety-assessment.md)
 - [Upgrade/release audit](docs/upgrade-release-audit.md)

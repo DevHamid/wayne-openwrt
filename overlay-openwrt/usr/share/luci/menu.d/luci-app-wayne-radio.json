@@ -9,7 +9,10 @@
     "depends": {
       "acl": [
         "luci-app-wayne-radio"
-      ]
+      ],
+      "fs": {
+        "/www/luci-static/resources/view/wayne-modem/radio.js": "file"
+      }
     }
   }
 }

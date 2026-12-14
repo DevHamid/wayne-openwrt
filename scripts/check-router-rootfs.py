@@ -84,6 +84,13 @@ def check_modem_services(root):
         menus.update(json.loads(path.read_text()))
     assert 'admin/modem' in menus, 'dedicated Modem parent missing'
     assert menus['admin/modem']['action']['type'] == 'firstchild'
+    # Landing page: LuCI resolves "/" to the lowest-order child of admin, so the
+    # Modem group must sort ahead of stock Status (order 10) and the modem page
+    # ahead of the old dashboard view inside the group.
+    assert menus['admin/modem']['order'] < 10, \
+        'Modem group must sort before stock Status (order 10) or "/" lands on Overview'
+    assert menus['admin/modem/wayne-modem']['order'] < menus['admin/modem/dashboard']['order'], \
+        'modem page must sort before the dashboard view inside the Modem group'
     assert menus['admin/modem/dashboard']['action'] == {'type': 'view', 'path': 'wayne-modem/status'}
     assert menus['admin/modem/wayne-radio']['depends']['acl'] == ['luci-app-wayne-radio']
     sms = menus['admin/modem/luci-app-sms-manager']

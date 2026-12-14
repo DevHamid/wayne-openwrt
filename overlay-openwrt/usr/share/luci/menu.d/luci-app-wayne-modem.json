@@ -7,7 +7,11 @@
 			"path": "wayne-modem/connection"
 		},
 		"depends": {
-			"acl": [ "luci-app-wayne-modem" ]
+			"acl": [ "luci-app-wayne-modem" ],
+			"fs": [
+				{ "/www/luci-static/resources/view/wayne-modem/modem.js": "file" },
+				{ "/www/luci-static/resources/view/wayne-modem/connection.js": "file" }
+			]
 		}
 	}
 }

@@ -211,6 +211,7 @@ jobs:
           node scripts/test-wayne-wireless.cjs
           python3 scripts/test-luci-wireless.py -v
           python3 scripts/test-dashboard.py -v
+          python3 scripts/test-landing.py -v
           python3 scripts/test-power-storage.py -v
           python3 scripts/test-storage-rw.py -v
           node scripts/test-cellular-menu.js

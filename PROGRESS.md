@@ -4,6 +4,39 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## Opening the router now takes you to the modem page — 14 Dec
+
+Type `192.168.1.1` into a browser and you land on the **Pocket Modem** page, not on
+Status → Overview. That is the page you actually open this box for: signal, data
+bearer, and the connect/disconnect controls.
+
+Nothing was hacked to do it. LuCI (the router's web UI) has no "home page"
+setting, so the page you land on is simply the first item in its own menu. We
+moved the Modem section to the front of that menu, which makes it both the first
+tab and the landing page. The order of the tabs is now: **Modem, Status, System,
+…**, and inside Modem the consolidated page comes before the old dashboard.
+
+It degrades safely:
+
+- If the new modem page package is installed, you land on it.
+- If it is not installed, the same menu entry opens the existing Wayne Modem page
+  that shipped before.
+- If neither page is present on the device, you get the plain stock
+  Status → Overview page — no dead link, no error page, no redirect loop.
+
+You can undo it: set the Modem menu order back to 30 in
+`/usr/share/luci/menu.d/wayne-modem-section.json` (or in the repo's
+`overlay-openwrt/usr/share/luci/menu.d/wayne-modem-section.json` before building)
+and the landing page returns to Status → Overview.
+
+Verified offline: a new test (`scripts/test-landing.py`) copies how LuCI 24.10
+picks that first menu entry and checks all three cases plus the undo recipe
+against the real stock menu files from the ImmortalWrt 24.10.4 release image; the
+image gate that inspects a built rootfs checks the same ordering. The 25.12 test
+build uses the same files and was checked against its own pinned image. **Not yet
+verified on the phone** — this needs a build containing the change, and no flash
+or reboot was done for it.
+
 ## Airplane mode no longer kills your Wi-Fi — 14 Dec
 
 Turning airplane mode on now switches off **cellular and Bluetooth only**. The

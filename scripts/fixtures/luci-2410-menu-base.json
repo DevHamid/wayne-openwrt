@@ -1,0 +1,745 @@
+{
+	"admin/system/attendedsysupgrade": {
+		"title": "Attended Sysupgrade",
+		"order": 60,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-attendedsysupgrade"
+			],
+			"uci": {
+				"attendedsysupgrade": true
+			}
+		}
+	},
+	"admin/system/attendedsysupgrade/overview": {
+		"title": "Overview",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "attendedsysupgrade/overview"
+		}
+	},
+	"admin/system/attendedsysupgrade/configuration": {
+		"title": "Configuration",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "attendedsysupgrade/configuration"
+		}
+	},
+	"admin/network/firewall": {
+		"title": "Firewall",
+		"order": 60,
+		"action": {
+			"type": "alias",
+			"path": "admin/network/firewall/zones"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-firewall"
+			],
+			"fs": {
+				"/sbin/fw3": "executable"
+			},
+			"uci": {
+				"firewall": true
+			}
+		}
+	},
+	"admin/network/firewall/zones": {
+		"title": "General Settings",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "firewall/zones"
+		}
+	},
+	"admin/network/firewall/forwards": {
+		"title": "Port Forwards",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "firewall/forwards"
+		}
+	},
+	"admin/network/firewall/rules": {
+		"title": "Traffic Rules",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "firewall/rules"
+		}
+	},
+	"admin/network/firewall/snats": {
+		"title": "NAT Rules",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "firewall/snats"
+		}
+	},
+	"admin/network/firewall/ipsets": {
+		"title": "IP Sets",
+		"order": 45,
+		"action": {
+			"type": "view",
+			"path": "firewall/ipsets"
+		}
+	},
+	"admin/network/firewall/custom": {
+		"title": "Custom Rules",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "firewall/custom"
+		},
+		"depends": {
+			"fs": {
+				"/usr/share/fw3/helpers.conf": "file"
+			}
+		}
+	},
+	"admin/system/package-manager": {
+		"title": "Software",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "package-manager"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-package-manager"
+			]
+		}
+	},
+	"admin": {
+		"title": "Administration",
+		"order": 10,
+		"action": {
+			"type": "firstchild",
+			"recurse": true
+		},
+		"auth": {
+			"methods": [
+				"cookie:sysauth_https",
+				"cookie:sysauth_http"
+			],
+			"login": true
+		}
+	},
+	"admin/status": {
+		"title": "Status",
+		"order": 10,
+		"action": {
+			"type": "firstchild",
+			"preferred": "overview",
+			"recurse": true
+		}
+	},
+	"admin/system": {
+		"title": "System",
+		"order": 20,
+		"action": {
+			"type": "firstchild",
+			"preferred": "system",
+			"recurse": true
+		}
+	},
+	"admin/services": {
+		"title": "Services",
+		"order": 30,
+		"action": {
+			"type": "firstchild",
+			"recurse": true
+		}
+	},
+	"admin/nas": {
+		"title": "NAS",
+		"order": 40,
+		"action": {
+			"type": "firstchild",
+			"recurse": true
+		}
+	},
+	"admin/vpn": {
+		"title": "VPN",
+		"order": 50,
+		"action": {
+			"type": "firstchild",
+			"recurse": true
+		}
+	},
+	"admin/network": {
+		"title": "Network",
+		"order": 60,
+		"action": {
+			"type": "firstchild",
+			"recurse": true
+		}
+	},
+	"admin/translations/*": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.admin.index",
+			"function": "action_translations"
+		},
+		"auth": {}
+	},
+	"admin/ubus/*": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.admin.index",
+			"function": "action_ubus"
+		},
+		"auth": {}
+	},
+	"admin/logout": {
+		"title": "Log out",
+		"order": 999,
+		"action": {
+			"type": "function",
+			"module": "luci.controller.admin.index",
+			"function": "action_logout"
+		},
+		"depends": {
+			"acl": [
+				"luci-base"
+			]
+		},
+		"firstchild_ineligible": true
+	},
+	"admin/uci": {
+		"action": {
+			"type": "firstchild"
+		}
+	},
+	"admin/uci/revert": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.admin.uci",
+			"function": "action_revert",
+			"post": true
+		}
+	},
+	"admin/uci/apply_rollback": {
+		"cors": true,
+		"action": {
+			"type": "function",
+			"module": "luci.controller.admin.uci",
+			"function": "action_apply_rollback",
+			"post": true
+		},
+		"auth": {
+			"methods": [
+				"cookie:sysauth_https",
+				"cookie:sysauth_http"
+			]
+		}
+	},
+	"admin/uci/apply_unchecked": {
+		"cors": true,
+		"action": {
+			"type": "function",
+			"module": "luci.controller.admin.uci",
+			"function": "action_apply_unchecked",
+			"post": true
+		},
+		"auth": {
+			"methods": [
+				"cookie:sysauth_https",
+				"cookie:sysauth_http"
+			]
+		}
+	},
+	"admin/uci/confirm": {
+		"cors": true,
+		"action": {
+			"type": "function",
+			"module": "luci.controller.admin.uci",
+			"function": "action_confirm"
+		},
+		"auth": {}
+	},
+	"admin/menu": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.admin.index",
+			"function": "action_menu"
+		},
+		"auth": {}
+	},
+	"admin/network/switch": {
+		"title": "Switch",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "network/switch"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-network-config"
+			],
+			"fs": {
+				"/sbin/swconfig": "executable"
+			},
+			"uci": {
+				"network": {
+					"@switch": true
+				}
+			}
+		}
+	},
+	"admin/network/wireless": {
+		"title": "Wireless",
+		"order": 15,
+		"action": {
+			"type": "view",
+			"path": "network/wireless"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-network-config"
+			],
+			"uci": {
+				"wireless": {
+					"@wifi-device": true
+				}
+			}
+		}
+	},
+	"admin/network/remote_addr/*": {
+		"action": {
+			"type": "call",
+			"module": "luci.controller.admin.network",
+			"function": "remote_addr"
+		}
+	},
+	"admin/network/network": {
+		"title": "Interfaces",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "network/interfaces"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-network-config"
+			]
+		}
+	},
+	"admin/network/routes": {
+		"title": "Routing",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "network/routes"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-network-config"
+			]
+		}
+	},
+	"admin/network/dhcp": {
+		"title": "DHCP and DNS",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "network/dhcp"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-network-dhcp"
+			],
+			"fs": {
+				"/usr/sbin/dnsmasq": "executable"
+			},
+			"uci": {
+				"dhcp": true
+			}
+		}
+	},
+	"admin/network/diagnostics": {
+		"title": "Diagnostics",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "network/diagnostics"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-network-diagnostics"
+			]
+		}
+	},
+	"admin/status/overview": {
+		"title": "Overview",
+		"order": 1,
+		"action": {
+			"type": "template",
+			"path": "admin_status/index"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-status-index"
+			]
+		}
+	},
+	"admin/status/routes": {
+		"title": "Routing",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "status/routes"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-status-routes"
+			]
+		}
+	},
+	"admin/status/iptables": {
+		"title": "Firewall",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "status/iptables"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-status-firewall"
+			],
+			"fs": [
+				{
+					"/usr/sbin/nft": "absent",
+					"/usr/sbin/iptables": "executable"
+				},
+				{
+					"/usr/sbin/nft": "absent",
+					"/usr/sbin/ip6tables": "executable"
+				}
+			]
+		}
+	},
+	"admin/status/nftables": {
+		"title": "Firewall",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "status/nftables"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-status-firewall"
+			],
+			"fs": {
+				"/usr/sbin/nft": "executable"
+			}
+		}
+	},
+	"admin/status/nftables/iptables": {
+		"action": {
+			"type": "view",
+			"path": "status/iptables"
+		}
+	},
+	"admin/status/logs": {
+		"title": "System Log",
+		"order": 4,
+		"action": {
+			"type": "alias",
+			"path": "admin/status/logs/syslog"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-status-logs"
+			]
+		}
+	},
+	"admin/status/logs/syslog": {
+		"title": "System Log",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "status/syslog"
+		}
+	},
+	"admin/status/logs/dmesg": {
+		"title": "Kernel Log",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "status/dmesg"
+		}
+	},
+	"admin/status/processes": {
+		"title": "Processes",
+		"order": 6,
+		"action": {
+			"type": "view",
+			"path": "status/processes"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-status-processes"
+			]
+		}
+	},
+	"admin/status/channel_analysis": {
+		"title": "Channel Analysis",
+		"order": 7,
+		"action": {
+			"type": "view",
+			"path": "status/channel_analysis"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-status-channel_analysis"
+			],
+			"uci": {
+				"wireless": {
+					"@wifi-device": true
+				}
+			}
+		}
+	},
+	"admin/status/realtime": {
+		"title": "Realtime Graphs",
+		"order": 7,
+		"action": {
+			"type": "alias",
+			"path": "admin/status/realtime/load"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-status-realtime"
+			]
+		}
+	},
+	"admin/status/realtime/load": {
+		"title": "Load",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "status/load"
+		}
+	},
+	"admin/status/realtime/bandwidth": {
+		"title": "Bandwidth",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "status/bandwidth"
+		}
+	},
+	"admin/status/realtime/wireless": {
+		"title": "Wireless",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "status/wireless"
+		},
+		"depends": {
+			"uci": {
+				"wireless": {
+					"@wifi-device": true
+				}
+			}
+		}
+	},
+	"admin/status/realtime/connections": {
+		"title": "Connections",
+		"order": 4,
+		"action": {
+			"type": "view",
+			"path": "status/connections"
+		}
+	},
+	"admin/system/system": {
+		"title": "System",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "system/system"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-config"
+			]
+		}
+	},
+	"admin/system/admin": {
+		"title": "Administration",
+		"order": 2,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-config",
+				"luci-mod-system-ssh"
+			]
+		}
+	},
+	"admin/system/admin/password": {
+		"title": "Router Password",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "system/password"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-config"
+			]
+		}
+	},
+	"admin/system/admin/dropbear": {
+		"title": "SSH Access",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "system/dropbear"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-ssh"
+			],
+			"fs": {
+				"/usr/sbin/dropbear": "executable"
+			}
+		}
+	},
+	"admin/system/admin/sshkeys": {
+		"title": "SSH-Keys",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "system/sshkeys"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-ssh"
+			],
+			"fs": {
+				"/usr/sbin/dropbear": "executable"
+			}
+		}
+	},
+	"admin/system/admin/uhttpd": {
+		"title": "HTTP(S) Access",
+		"order": 4,
+		"action": {
+			"type": "view",
+			"path": "system/uhttpd"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-uhttpd"
+			],
+			"fs": {
+				"/usr/sbin/uhttpd": "executable"
+			}
+		}
+	},
+	"admin/system/admin/repokeys": {
+		"title": "Repo Public Keys",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "system/repokeys"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-repokeys"
+			]
+		}
+	},
+	"admin/system/startup": {
+		"title": "Startup",
+		"order": 45,
+		"action": {
+			"type": "view",
+			"path": "system/startup"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-init"
+			]
+		}
+	},
+	"admin/system/crontab": {
+		"title": "Scheduled Tasks",
+		"order": 46,
+		"action": {
+			"type": "view",
+			"path": "system/crontab"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-cron"
+			]
+		}
+	},
+	"admin/system/mounts": {
+		"title": "Mount Points",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "system/mounts"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-mounts"
+			],
+			"fs": {
+				"/sbin/block": "executable"
+			}
+		}
+	},
+	"admin/system/leds": {
+		"title": "LED Configuration",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "system/leds"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-config"
+			],
+			"fs": {
+				"/sys/class/leds": "directory"
+			}
+		}
+	},
+	"admin/system/flash": {
+		"title": "Backup / Flash Firmware",
+		"order": 70,
+		"action": {
+			"type": "view",
+			"path": "system/flash"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-flash"
+			]
+		}
+	},
+	"admin/system/reboot": {
+		"title": "Reboot",
+		"order": 90,
+		"action": {
+			"type": "view",
+			"path": "system/reboot"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-system-reboot"
+			]
+		}
+	}
+}
