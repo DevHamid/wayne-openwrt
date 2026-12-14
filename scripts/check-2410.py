@@ -31,6 +31,7 @@ def check(image_path, source_kernel, expected_ujail=None, max_mib=32):
         'usr/sbin/iw', 'usr/bin/iwinfo', 'usr/sbin/wpad', 'etc/init.d/wpad',
         'sbin/wifi', 'lib/wifi/mac80211.uc', 'usr/share/hostap/wifi-detect.uc', 'etc/wayne-build.json',
         'etc/config/wireless', 'etc/uci-defaults/92-wifi-network',
+        'etc/uci-defaults/93-wifi-guest',
         'lib/firmware/wlan/qca_cld/wlanmdsp.mbn',
         'lib/firmware/wlan/qca_cld/bdwlan30.bin',
         # Radio stack + WLAN loader: required for modem bring-up and to keep

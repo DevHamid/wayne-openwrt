@@ -41,3 +41,13 @@ config dhcp 'usb0'
 	option dhcpv4 'server'
 	option ra 'disabled'
 	option dhcpv6 'disabled'
+
+# Guest pool on the isolated guest subnet.
+config dhcp 'guest'
+	option interface 'guest'
+	option start '100'
+	option limit '60'
+	option leasetime '12h'
+	option dhcpv4 'server'
+	option ra 'disabled'
+	option dhcpv6 'disabled'

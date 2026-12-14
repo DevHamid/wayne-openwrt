@@ -20,3 +20,17 @@ config wifi-iface 'default_radio0'
 	option ssid 'ImmortalWrt'
 	option encryption 'psk2'
 	option key 'test1234'
+
+# Guest AP on the same PHY (multi-VAP). The vendor qcacld advertises
+# "# { AP } <= 3" on phy0, so a second BSSID on radio0 is supported.
+# SSID is derived from the hostname by 93-wifi-guest; network/zone/DHCP
+# live in the guest UCI sections. isolate=1 blocks client-to-client.
+config wifi-iface 'guest_radio0'
+	option device 'radio0'
+	option mode 'ap'
+	option network 'guest'
+	option ssid 'ImmortalWrt-Guest'
+	option encryption 'psk2'
+	option key 'guest1234'
+	option isolate '1'
+	option disabled '0'

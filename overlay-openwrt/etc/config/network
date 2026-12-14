@@ -32,3 +32,16 @@ config interface 'wwan'
 	option allowedauth 'none'
 	option allow_roaming '0'
 	option auto '1'
+
+# Guest network: isolated bridge on its own subnet. The wifi-iface
+# guest_radio0 attaches here (netifd bridges it into br-guest).
+config device 'br_guest'
+	option name 'br-guest'
+	option type 'bridge'
+	option bridge_empty '1'
+
+config interface 'guest'
+	option device 'br-guest'
+	option proto 'static'
+	option ipaddr '172.16.16.1'
+	option netmask '255.255.255.0'

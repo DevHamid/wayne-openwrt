@@ -27,6 +27,37 @@ config zone 'wan'
 	option forward 'REJECT'
 	option masq '1'
 
+# Guest zone: internet via wan only, no lan/usb0 access. input REJECT
+# still lets DHCP/DNS through via the explicit rules below.
+config zone 'guest'
+	option name 'guest'
+	option network 'guest'
+	option family 'ipv4'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+
+config forwarding 'guest_wan'
+	option src 'guest'
+	option dest 'wan'
+
+config rule 'guest_dhcp'
+	option name 'Allow-DHCP-Guest'
+	option src 'guest'
+	option proto 'udp'
+	option src_port '67-68'
+	option dest_port '67-68'
+	option target 'ACCEPT'
+	option family 'ipv4'
+
+config rule 'guest_dns'
+	option name 'Allow-DNS-Guest'
+	option src 'guest'
+	option proto 'tcpudp'
+	option dest_port '53'
+	option target 'ACCEPT'
+	option family 'ipv4'
+
 config forwarding 'lan_wan'
 	option src 'lan'
 	option dest 'wan'
