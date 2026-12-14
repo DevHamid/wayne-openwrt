@@ -80,6 +80,18 @@ and non-string `title` values are dropped by the schema filter). So:
   `radio.js` is carried by the concurrent radio-rework task (t_1b8982d4)
   which owns that file; the radio **menu** title is committed here.
 
+### CI
+- `Modem menu and dashboard offline tests` workflow **passed** for the final
+  commit (`0e1e3e8`). This runs `test-menu-title.py`, `test-dashboard.py`,
+  `test-dbus.py` (the rootfs-gate check that originally caught the missing
+  K10 stop link) and the rest of the menu/page regression suite.
+- `Build OpenWrt Wayne` (full image) **failed at a toolchain download step**
+  ("Download AOSP gcc"/"Download busybox-static", exit code 8). This is a
+  transient Actions-environment network failure: the sibling's independent
+  commit (`26a3358a`) failed at the identical download step with the same
+  exit code, with no code changes in common. It is not a regression from this
+  change; the offline gate that covers these files is green.
+
 ## Rejected alternatives
 - Runtime menu registration from ucode/lua (option a): not supported by this
   LuCI (menu built purely from static JSON).
