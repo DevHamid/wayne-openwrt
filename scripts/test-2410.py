@@ -425,45 +425,40 @@ class LuCIAppTests(unittest.TestCase):
         self.assertIn('"ok"', src)
         self.assertIn('exit 0', src)
 
-    def test_luci_app_triple_parses(self):
+    def test_luci_app_triple_ships_in_the_feed_package(self):
+        """The UI triple moved to luci-app-wayne-modemmanager; the ROM keeps backends.
+
+        The overlay must NOT carry a menu, ACL or view any more — two definitions
+        of the same page is exactly what this integration removed. The package
+        source in wayne-opkg-feed is the single owner; this repo asserts the
+        contract it depends on: both helpers exist and the ACL it relies on
+        grants exec on exactly those two paths.
+        """
         import json
-        menu = json.loads(self.overlay(
-            'usr/share/luci/menu.d/luci-app-wayne-modem.json').read_text())
-        # The ROM now supplies the dedicated parent, independent of SMS packaging.
-        self.assertIn('admin/modem/wayne-modem', menu)
-        entry = menu['admin/modem/wayne-modem']
-        self.assertEqual(entry['action'], {'type': 'view', 'path': 'wayne-modem/connection'})
-        self.assertEqual(entry['depends']['acl'], ['luci-app-wayne-modem'])
-        acl = json.loads(self.overlay(
-            'usr/share/rpcd/acl.d/luci-app-wayne-modem.json').read_text())
-        grants = acl['luci-app-wayne-modem']
-        # status helper = read exec; ctl helper = write exec (least privilege).
-        self.assertIn('/usr/lib/wayne/wayne-modem-status.sh', grants['read']['file'])
-        self.assertIn('/usr/lib/wayne/wayne-modem-ctl.sh', grants['write']['file'])
-
-    def test_view_targets_helpers_and_polls(self):
-        view = self.overlay('www/luci-static/resources/view/wayne-modem/status.js').read_text()
-        self.assertIn('/usr/lib/wayne/wayne-modem-status.sh', view)
-        self.assertIn("object: 'wayne.dashboard', method: 'control'", view)
-        self.assertIn('/usr/lib/wayne/wayne-radio-status', view)
-        self.assertIn("object: 'wayne.charge', method: 'status'", view)
-        self.assertIn('fs.exec', view)
-
-    def test_assembly_ships_luci_app_files(self):
-        src = (BASE / 'scripts/assemble-2410.py').read_text()
         for rel in ('usr/lib/wayne/wayne-modem-status.sh',
-                    'usr/lib/wayne/wayne-modem-ctl.sh',
-                    'usr/share/luci/menu.d/luci-app-wayne-modem.json',
+                    'usr/lib/wayne/wayne-modem-ctl.sh'):
+            self.assertTrue(self.overlay(rel).is_file(), rel)
+        for rel in ('usr/share/luci/menu.d/luci-app-wayne-modem.json',
+                    'usr/share/luci/menu.d/luci-app-wayne-radio.json',
                     'usr/share/rpcd/acl.d/luci-app-wayne-modem.json',
-                    'www/luci-static/resources/view/wayne-modem/status.js'):
+                    'usr/share/rpcd/acl.d/luci-app-wayne-radio.json',
+                    'www/luci-static/resources/view/wayne-modem/status.js',
+                    'www/luci-static/resources/view/wayne-modem/connection.js',
+                    'www/luci-static/resources/view/wayne-modem/radio.js'):
+            self.assertFalse(self.overlay(rel).exists(),
+                             'superseded UI asset must not ship in the overlay: ' + rel)
+
+    def test_assembly_requests_the_package_and_strips_its_kmod(self):
+        src = (BASE / 'scripts/assemble-2410.py').read_text()
+        self.assertIn("'luci-app-wayne-modemmanager'", src,
+                      'assemble-2410.py does not request the merged package')
+        self.assertIn("'luci-app-wayne-modemmanager',\n})", src,
+                      'the merged package is not in KMOD_STRIP_PACKAGES')
+        self.assertIn("'kmod-nf-conntrack',\n})", src,
+                      'kmod-nf-conntrack is not stripped from its Depends')
+        for rel in ('usr/lib/wayne/wayne-modem-status.sh',
+                    'usr/lib/wayne/wayne-modem-ctl.sh'):
             self.assertIn(rel, src, f'assemble-2410.py does not stage {rel}')
-        workflow = (BASE / '.github/workflows/build-2410-split-rom.yml').read_text()
-        for entry in ('./usr/lib/wayne/wayne-modem-status.sh',
-                      './usr/lib/wayne/wayne-modem-ctl.sh',
-                      './usr/share/luci/menu.d/luci-app-wayne-modem.json',
-                      './usr/share/rpcd/acl.d/luci-app-wayne-modem.json',
-                      './www/luci-static/resources/view/wayne-modem/status.js'):
-            self.assertIn(entry, workflow, f'packed-rootfs gate does not require {entry}')
 
     def test_apn_option_present_for_connect_action(self):
         cfg = self.overlay('etc/config/wayne-modem').read_text()
@@ -499,7 +494,7 @@ class UtilityDependencyTests(unittest.TestCase):
             'openssh-sftp-server', 'tcpdump', 'ethtool', 'ip-full', 'htop',
             'procps-ng', 'rsync', 'luci-app-sms-manager', 'ucode', 'ucode-mod-fs',
             'ucode-mod-uci', 'flock', 'rpcd-mod-file', 'sms-tool', 'adguardhome',
-            'luci-app-dockerman',
+            'luci-app-dockerman', 'luci-app-wayne-modemmanager',
         ]
         records = [dict(Package=name, Version='1', Status='install ok installed')
                    for name in present] + providers
@@ -612,9 +607,6 @@ class RadioPackagingTests(unittest.TestCase):
                 'usr/lib/wayne/radio-lib.uc', 'usr/lib/wayne/wayne-radio.uc',
                 'usr/lib/wayne/wayne-radio-status', 'usr/lib/wayne/wayne-radio-ctl',
                 'usr/lib/wayne/wayne-radio-daemon',
-                'usr/share/rpcd/acl.d/luci-app-wayne-radio.json',
-                'usr/share/luci/menu.d/luci-app-wayne-radio.json',
-                'www/luci-static/resources/view/wayne-modem/radio.js',
             ]
             for rel in expected:
                 self.assertEqual((root / rel).read_bytes(), (BASE / 'overlay-openwrt' / rel).read_bytes())
@@ -622,10 +614,11 @@ class RadioPackagingTests(unittest.TestCase):
             self.assertEqual((root / 'etc/rc.d/S99wayne-radio-boot').readlink(), Path('../init.d/wayne-radio-boot'))
             self.assertIn("option reapply_boot '1'", (root / 'etc/config/wayne-radio').read_text())
             self.assertIn("option allow_changes '0'", (root / 'etc/config/wayne-radio').read_text())
-            acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-radio.json').read_text())['luci-app-wayne-radio']
-            self.assertEqual(set(acl['read']['file']), {'/usr/lib/wayne/wayne-radio-status'})
-            self.assertEqual(set(acl['write']['file']), {'/usr/lib/wayne/wayne-radio-ctl'})
-            self.assertNotIn('uci', acl['write'])
+            # The ACL, menu and view now ship inside luci-app-wayne-modemmanager.
+            for rel in ('usr/share/rpcd/acl.d/luci-app-wayne-radio.json',
+                        'usr/share/luci/menu.d/luci-app-wayne-radio.json',
+                        'www/luci-static/resources/view/wayne-modem/radio.js'):
+                self.assertFalse((root / rel).exists(), 'superseded radio UI asset shipped: ' + rel)
             for rel in ['etc/init.d/wayne-radio', 'etc/init.d/wayne-radio-boot',
                         'usr/lib/wayne/wayne-radio-boot', 'usr/lib/wayne/wayne-radio-status',
                         'usr/lib/wayne/wayne-radio-ctl', 'usr/lib/wayne/wayne-radio-daemon']:

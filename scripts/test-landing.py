@@ -154,6 +154,20 @@ def walk(tree: dict, path: list) -> dict:
     return node
 
 
+def follow_alias(tree: dict, path: list, node: dict, limit: int = 8):
+    """dispatcher.uc follows an `alias` action to its target node."""
+    for _ in range(limit):
+        action = node.get('action') or {}
+        if action.get('type') != 'alias':
+            return path, node
+        target = [p for p in (action.get('path') or '').split('/') if p]
+        if not target:
+            raise AssertionError('alias action without a target path')
+        node = walk(tree, target)
+        path = target
+    raise AssertionError('alias loop: ' + '/'.join(path))
+
+
 def resolve_page(tree: dict, request_path=()):
     node = tree
     path: list = []
@@ -167,101 +181,109 @@ def resolve_page(tree: dict, request_path=()):
         found = resolve_firstchild(node, path)
         if found:
             path = found[2]
-    return walk(tree, path), path
+    node = walk(tree, path)
+    path, node = follow_alias(tree, path, node)
+    return node, path
 
 
 def overlay_specs() -> list:
     return [json.loads(p.read_text()) for p in sorted(MENU.glob('*.json'))]
 
 
-def fake_rootfs(views, package_menu=None):
-    """Menu tree for a rootfs holding only `views` and the repo's own configs."""
+# The merged app is installed from the wayne feed; its menu.d file is not part
+# of this repo. This mirrors the shipped contract (one parent + three tabs) so
+# the landing resolution can be proven offline. check-router-rootfs.py is the
+# gate that validates the REAL installed file inside an assembled image.
+PACKAGE_MENU = {
+    'admin/modem/wayne': {
+        'title': 'Wayne Modem Manager', 'order': 5,
+        'action': {'type': 'alias', 'path': 'admin/modem/wayne/dashboard'},
+        'depends': {'acl': ['luci-app-wayne-modemmanager']}},
+    'admin/modem/wayne/dashboard': {
+        'title': 'Dashboard', 'order': 10,
+        'action': {'type': 'view', 'path': 'wayne/dashboard'},
+        'depends': {'acl': ['luci-app-wayne-modemmanager']}},
+    'admin/modem/wayne/modem': {
+        'title': 'Modem & bearer', 'order': 20,
+        'action': {'type': 'view', 'path': 'wayne/modem'},
+        'depends': {'acl': ['luci-app-wayne-modemmanager']}},
+    'admin/modem/wayne/radio': {
+        'title': 'Radio', 'order': 30,
+        'action': {'type': 'view', 'path': 'wayne/radio'},
+        'depends': {'acl': ['luci-app-wayne-modemmanager']}},
+}
+
+
+def fake_rootfs(views=(), package=True):
+    """Menu tree for a rootfs holding the repo's configs and `views`."""
     temp = tempfile.TemporaryDirectory()
     root = Path(temp.name)
-    view_dir = root / 'www/luci-static/resources/view/wayne-modem'
-    view_dir.mkdir(parents=True)
+    for rel in ('www/luci-static/resources/view/wayne-modem',
+                'www/luci-static/resources/view/wayne'):
+        (root / rel).mkdir(parents=True)
     for name in views:
-        (view_dir / name).write_text('// view\n')
+        (root / 'www/luci-static/resources/view/wayne' / name).write_text('// view\n')
     (root / 'etc/config').mkdir(parents=True)
     for path in CONFIG.glob('*'):
         shutil.copy(path, root / 'etc/config' / path.name)
     specs = [json.loads(FIXTURE.read_text())] + overlay_specs()
-    if package_menu is not None:
-        specs = [json.loads(FIXTURE.read_text()), package_menu] + [
-            s for s in overlay_specs() if 'admin/modem/wayne-modem' not in s]
+    if package:
+        specs.append(PACKAGE_MENU)
     return temp, build_tree(specs, root)
 
 
 class LandingPage(unittest.TestCase):
-    def test_landing_is_the_packaged_modem_page(self):
-        """wayne-opkg-feed's luci-app-wayne-modem installed (modem.js present)."""
-        temp, tree = fake_rootfs({'modem.js', 'connection.js', 'status.js', 'radio.js'})
+    def test_landing_is_the_merged_app_dashboard(self):
+        """"/" must open the overhauled modem page, not stock Overview."""
+        temp, tree = fake_rootfs({'dashboard.js', 'modem.js', 'radio.js'})
         with temp:
             node, path = resolve_page(tree)
-        self.assertEqual(path, ['admin', 'modem', 'wayne-modem'])
-        self.assertEqual(node['action'], {'type': 'view', 'path': 'wayne-modem/connection'})
+        self.assertEqual(path, ['admin', 'modem', 'wayne', 'dashboard'])
+        self.assertEqual(node['action'], {'type': 'view', 'path': 'wayne/dashboard'})
 
-    def test_landing_uses_package_route_when_package_owns_the_entry(self):
-        """The sibling package ships its own menu.d entry (route stays the same)."""
-        package_menu = {'admin/modem/wayne-modem': {
-            'title': 'Wayne Modem', 'order': 5,
-            'action': {'type': 'view', 'path': 'wayne-modem/modem'},
-            'depends': {'acl': ['luci-app-wayne-modem']}}}
-        temp, tree = fake_rootfs(
-            {'modem.js', 'connection.js', 'status.js', 'radio.js'}, package_menu)
+    def test_landing_is_reachable_through_the_package_alias(self):
+        """The parent entry is an alias; the landing node is a real view."""
+        temp, tree = fake_rootfs({'dashboard.js', 'modem.js', 'radio.js'})
         with temp:
             node, path = resolve_page(tree)
-        self.assertEqual(path, ['admin', 'modem', 'wayne-modem'])
-        self.assertEqual(node['action']['path'], 'wayne-modem/modem')
+            parent = walk(tree, ['admin', 'modem', 'wayne'])
+        self.assertEqual(parent['action']['type'], 'alias')
+        self.assertEqual(node['action']['type'], 'view')
 
-    def test_landing_falls_back_to_the_rom_connection_view(self):
-        """Package absent: the ROM's own wayne-modem/connection view is the target."""
-        temp, tree = fake_rootfs({'connection.js', 'status.js', 'radio.js'})
-        with temp:
-            node, path = resolve_page(tree)
-        self.assertEqual(path, ['admin', 'modem', 'wayne-modem'])
-        self.assertEqual(node['action']['path'], 'wayne-modem/connection')
-
-    def test_landing_falls_back_to_stock_overview_without_any_modem_view(self):
-        """Neither modem view shipped: no 404, no loop - stock Status/Overview."""
-        temp, tree = fake_rootfs(set())
+    def test_landing_falls_back_to_stock_overview_without_the_package(self):
+        """Package not installed: no 404, no loop - stock Status/Overview."""
+        temp, tree = fake_rootfs(set(), package=False)
         with temp:
             node, path = resolve_page(tree)
         self.assertEqual(path, ['admin', 'status', 'overview'])
         self.assertEqual(node['action']['type'], 'template')
 
     def test_landing_node_is_always_a_rendered_page(self):
-        """A firstchild landing would be the dispatcher's 404 path."""
-        for views in ({'modem.js', 'connection.js', 'status.js', 'radio.js'},
-                      {'connection.js', 'radio.js'}, {'modem.js', 'radio.js'}, set()):
-            temp, tree = fake_rootfs(views)
+        """A firstchild/alias landing would be the dispatcher's 404 path."""
+        for views, package in (({'dashboard.js', 'modem.js', 'radio.js'}, True),
+                               (set(), False)):
+            temp, tree = fake_rootfs(views, package)
             with temp:
                 node, path = resolve_page(tree)
-            self.assertNotEqual(node.get('action', {}).get('type'), 'firstchild', path)
             self.assertIn(node['action']['type'], ('view', 'template'), path)
-
-    def test_modem_entry_is_gated_on_a_view_file(self):
-        """depends.fs alternatives keep the entry satisfiable with either view."""
-        entry = next(s for s in overlay_specs()
-                     if 'admin/modem/wayne-modem' in s)['admin/modem/wayne-modem']
-        alts = entry['depends']['fs']
-        self.assertIsInstance(alts, list, 'OR-gate must be a list of alternatives')
-        self.assertEqual(sorted(next(iter(a)) for a in alts),
-                         ['/www/luci-static/resources/view/wayne-modem/connection.js',
-                          '/www/luci-static/resources/view/wayne-modem/modem.js'])
-        # modem.js is owned by the sibling package; connection.js ships here.
-        self.assertTrue((VIEWS / 'connection.js').is_file())
-        self.assertTrue((VIEWS / 'radio.js').is_file())
 
     def test_modem_group_sorts_before_stock_status(self):
         section = next(s for s in overlay_specs() if 'admin/modem' in s)
         self.assertEqual(section['admin/modem']['action']['type'], 'firstchild')
         self.assertLess(section['admin/modem']['order'], 10)
-        # Within the group the modem page must outrank the old dashboard view.
-        self.assertGreater(section['admin/modem/dashboard']['order'],
-                           next(s for s in overlay_specs()
-                                if 'admin/modem/wayne-modem' in s
-                                )['admin/modem/wayne-modem']['order'])
+        # The app's own parent is the only child of the group, and it must sort
+        # ahead of the SMS Manager entry that shares the group.
+        self.assertLess(PACKAGE_MENU['admin/modem/wayne']['order'], 10)
+        self.assertLess(PACKAGE_MENU['admin/modem/wayne']['order'],
+                        PACKAGE_MENU['admin/modem/wayne/modem']['order'])
+
+    def test_rom_ships_no_competing_modem_view_or_menu(self):
+        """One definition only: the overlay must not shadow the package."""
+        for spec in overlay_specs():
+            for path in spec:
+                self.assertNotIn('wayne-modem', path, 'stale menu entry: ' + path)
+        self.assertEqual(sorted(p.name for p in VIEWS.glob('*.js')),
+                         ['adguardhome.js'] if VIEWS.exists() else [])
 
     def test_revert_recipe_restores_stock_landing(self):
         """README recipe: set admin/modem order back above admin/status (10)."""
@@ -270,14 +292,14 @@ class LandingPage(unittest.TestCase):
         modem['admin/modem']['order'] = 30
         temp = tempfile.TemporaryDirectory()
         root = Path(temp.name)
-        view_dir = root / 'www/luci-static/resources/view/wayne-modem'
+        view_dir = root / 'www/luci-static/resources/view/wayne'
         view_dir.mkdir(parents=True)
-        for name in ('modem.js', 'connection.js', 'status.js', 'radio.js'):
+        for name in ('dashboard.js', 'modem.js', 'radio.js'):
             (view_dir / name).write_text('// view\n')
         (root / 'etc/config').mkdir(parents=True)
         for path in CONFIG.glob('*'):
             shutil.copy(path, root / 'etc/config' / path.name)
-        tree = build_tree([json.loads(FIXTURE.read_text())] + specs, root)
+        tree = build_tree([json.loads(FIXTURE.read_text())] + specs + [PACKAGE_MENU], root)
         with temp:
             _, path = resolve_page(tree)
         self.assertEqual(path, ['admin', 'status', 'overview'])

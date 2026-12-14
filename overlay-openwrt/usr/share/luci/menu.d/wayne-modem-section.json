@@ -6,21 +6,5 @@
       "type": "firstchild",
       "recurse": true
     }
-  },
-  "admin/modem/dashboard": {
-    "title": "Dashboard",
-    "order": 20,
-    "action": {
-      "type": "view",
-      "path": "wayne-modem/status"
-    },
-    "depends": {
-      "acl": [
-        "luci-app-wayne-modem"
-      ],
-      "fs": {
-        "/www/luci-static/resources/view/wayne-modem/status.js": "file"
-      }
-    }
   }
 }

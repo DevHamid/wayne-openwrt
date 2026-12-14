@@ -22,11 +22,9 @@ const HOSTNAME = hostname();
 const stem = (kind) => HOSTNAME != '' ? HOSTNAME + "'s " + kind : 'Pocket ' + kind;
 
 const FILES = {
-	'/usr/share/luci/menu.d/luci-app-wayne-modem.json': {
-		'admin/modem/wayne-modem': { title: stem('Modem') },
-	},
-	'/usr/share/luci/menu.d/luci-app-wayne-radio.json': {
-		'admin/modem/wayne-radio': { title: stem('Radio') },
+	// One package, one menu file: the parent entry is what the sidebar shows.
+	'/usr/share/luci/menu.d/luci-app-wayne-modemmanager.json': {
+		'admin/modem/wayne': { title: stem('Modem') },
 	},
 };
 

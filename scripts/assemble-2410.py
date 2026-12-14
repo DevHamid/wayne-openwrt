@@ -101,6 +101,11 @@ KMOD_STRIP_PACKAGES = frozenset({
     # btrfs-progs (docker storage driver) hard-deps kmod-fs-btrfs; the vendor
     # kernel has no btrfs, so strip it — Docker falls back to overlay2 (built in).
     'btrfs-progs', 'btrfs-progs-extra', 'iptables-mod-extra',
+    # luci-app-wayne-modemmanager declares kmod-nf-conntrack so a stock image
+    # pulls the module in; the vendor 4.19 kernel builds conntrack in (it is
+    # what fw3/xtables-legacy already rely on), so the kmod package must not be
+    # requested — the app's runtime deps are all userspace.
+    'luci-app-wayne-modemmanager',
 })
 # iptables/ip6tables virtual frontends are already supplied by the installed
 # legacy firewall stack. Keep iptables-mod-extra: Docker needs its addrtype
@@ -117,6 +122,8 @@ KMOD_STRIP = frozenset({
     'kmod-nf-ipvs', 'kmod-fs-btrfs', 'kmod-usb-serial', 'kmod-usb-serial-option',
     'kmod-ipt-extra', 'kmod-ip6tables', 'kmod-ip6tables-nat',
     'kmod-ipt-conntrack', 'kmod-ipt-filter', 'kmod-ip-opt',
+    # Conntrack is built into the vendor 4.19 kernel (fw3/xtables-legacy use it).
+    'kmod-nf-conntrack',
 })
 
 
@@ -679,6 +686,12 @@ def install_utils(root):
                  'luci-app-sms-manager',
                  'ucode', 'ucode-mod-fs', 'ucode-mod-uci', 'flock', 'rpcd-mod-file',
                  'sms-tool',  # sms-manager reads SMS via sms-tool (official feed).
+                 # The dedicated modem app (dashboard + modem + radio tabs) from
+                 # the wayne feed. It replaces luci-app-wayne-modem and
+                 # luci-app-wayne-radio: one package, one ACL, one menu entry.
+                 # Its kmod-nf-conntrack dep is stripped via KMOD_STRIP_PACKAGES
+                 # because conntrack is built into the vendor kernel.
+                 'luci-app-wayne-modemmanager',
                  # Requested app packages (kanban: "add 8 LuCI apps").
                  # Official 24.10 feeds:
                  'adguardhome',           # packages feed; DNS ad-blocking
@@ -826,8 +839,6 @@ def install_wayne_dashboard(repo, root):
         'usr/lib/wayne/dashboard.uc',
         'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json',
         'www/luci-static/resources/view/status/include/10_system.js',
-        'www/luci-static/resources/view/wayne-modem/dashboard.css',
-        'www/luci-static/resources/view/wayne-modem/modem-house.svg',
         'etc/uci-defaults/99-wayne-dashboard',
     ]
     for path in paths:
@@ -846,10 +857,7 @@ def install_wayne_modem_menu(repo, root):
     on the next page load.
     """
     paths = ['usr/share/luci/menu.d/' + name + '.json' for name in (
-        'wayne-modem-section', 'luci-app-wayne-modem',
-        'luci-app-wayne-radio', 'luci-app-sms-manager')]
-    paths += ['www/luci-static/resources/view/wayne-modem/' + name + '.js'
-              for name in ('status', 'connection', 'radio')]
+        'wayne-modem-section', 'luci-app-sms-manager')]
     for path in paths:
         copy(repo, root, 'overlay-openwrt/' + path, path, executable=False)
     # Hostname-derived menu titles (boot + first-boot + live uci commit).
@@ -877,9 +885,6 @@ def install_wayne_radio(repo, root):
         'usr/lib/wayne/radio-lib.uc', 'usr/lib/wayne/wayne-radio.uc',
         'usr/lib/wayne/wayne-radio-status', 'usr/lib/wayne/wayne-radio-ctl',
         'usr/lib/wayne/wayne-radio-daemon',
-        'usr/share/rpcd/acl.d/luci-app-wayne-radio.json',
-        'usr/share/luci/menu.d/luci-app-wayne-radio.json',
-        'www/luci-static/resources/view/wayne-modem/radio.js',
     ]
     executable = {'etc/init.d/wayne-radio', 'etc/init.d/wayne-radio-boot',
                   'usr/lib/wayne/wayne-radio-boot',
@@ -1057,16 +1062,14 @@ def main():
         # modem state already lives in ModemManager, so the page queries it on
         # demand (client-side poll) instead of a resident poller. status.sh is a
         # read action; ctl.sh (connect/disconnect/enable/disable/restart-mm) is a
-        # write action. The menu/acl/view are the standard LuCI client-side app
-        # triple — see acl.d/luci-app-wayne-modem.json which grants file.exec on
-        # exactly these two helpers and uci on wayne-modem. Verified on device:
+        # write action. The menu/ACL/view triple now ships inside the
+        # luci-app-wayne-modemmanager package from the wayne feed, whose
+        # acl.d/luci-app-wayne-modemmanager.json grants file.exec on exactly
+        # these two helpers plus the radio helpers. Verified on device:
         # status.sh emits valid JSON through rpcd file.exec; ctl.sh
         # connect/disconnect cycle re-establishes the rmnet_data0 bearer.
         ('overlay-openwrt/usr/lib/wayne/wayne-modem-status.sh', 'usr/lib/wayne/wayne-modem-status.sh'),
         ('overlay-openwrt/usr/lib/wayne/wayne-modem-ctl.sh', 'usr/lib/wayne/wayne-modem-ctl.sh'),
-        ('overlay-openwrt/usr/share/luci/menu.d/luci-app-wayne-modem.json', 'usr/share/luci/menu.d/luci-app-wayne-modem.json', False),
-        ('overlay-openwrt/usr/share/rpcd/acl.d/luci-app-wayne-modem.json', 'usr/share/rpcd/acl.d/luci-app-wayne-modem.json', False),
-        ('overlay-openwrt/www/luci-static/resources/view/wayne-modem/status.js', 'www/luci-static/resources/view/wayne-modem/status.js', False),
         ('modem/rmtfs', 'etc/init.d/rmtfs'),
         ('scripts/modem-boot-trigger.init', 'etc/init.d/modem-boot-trigger'),
         # Keep one persistent QRTR QMI proxy under procd before ModemManager's

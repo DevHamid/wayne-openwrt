@@ -439,14 +439,13 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 | Page | Purpose | Current status |
 |---|---|---|
 | **Network → Wireless** | Native OpenWrt wireless configuration: SSID, security, band/channel, enablement. | The tested AP uses WPA2 and is editable here. A clean-flash PHY failure still blocks the page from managing a working radio until the kernel fix is installed. |
-| **Network → Wayne Modem** | Live modem status and control: state, registration, LTE RSRP/RSRQ/RSSI/SNR, and the connected data bearer (interface, IPv4/IPv6 address, gateway, DNS, MTU, RX/TX bytes, session duration). Connect/Disconnect/Enable/Disable and APN are here. | Reads the **connected data bearer** (the bearer carrying `rmnet_data0`), not the empty default-attach EPS bearer, so the data fields show live values. Verified on device: `rmnet_data0`, `10.104.107.151/28`, gateway, DNS, MTU 1500, growing RX/TX. IPv6 shows `--` when the carrier assigns none. |
-| **Network → Wayne Radio** | Radio readout (operator, serving + neighboring cells, active RF band/frequency, SIM slots) plus band-mask, network-mode and data-SIM controls. | Band-mask and network-mode controls are armed-gated (arm once, then live), validated against the modem's supported list, and read back after apply. The write state is published by `radio-lib.uc` (`write_state`: registered / connected / enabled / searching), so an armed, connected modem is settable — the setter drops the bearer and MM re-registers; `connecting`/detached states stay refused and `searching` stays settable as the recovery path after a mask that excluded the serving band. A verified setting is saved to UCI and, with **boot re-apply on by default**, restored after the modem registers (best effort: unadvertised values are skipped, serving-band coverage is checked, registration must hold or the previous policy is restored once). Data-SIM switching runs the qualified UIM primary-GW path through the radio write endpoint (`wayne-radio-ctl sim`), so it needs the `luci-app-wayne-radio` write grant only — not the dashboard ACL. Exact EARFCN/PCI lock is **not offered at all**: stock MM/qmicli has no channel setter, so the page states the limitation as text instead of showing a dead input. |
+| **Modem → Wayne Modem Manager** | One package (`luci-app-wayne-modemmanager` from the wayne feed), one menu entry, three tabs: **Dashboard** (live LTE signal, traffic, device vitals, quick actions), **Modem & bearer** (state, registration, connected bearer: interface, IPv4/IPv6, gateway, DNS, MTU, RX/TX, session; connect/disconnect/enable/disable, APN), **Radio** (operator, serving + neighbouring cells, active band/frequency, SIM slots; band-mask, network-mode and data-SIM controls). | Reads the **connected data bearer** (the one carrying `rmnet_data0`), not the empty default-attach EPS bearer, so data fields show live values. Radio writes are armed-gated (arm once, then live), validated against the modem's supported list and read back after apply; the write state is published by `radio-lib.uc` (`state_settable`), so an armed connected modem is settable while `connecting`/detached stay refused. A verified setting is saved to UCI and, with boot re-apply on by default, restored after registration (unadvertised values skipped, serving-band coverage checked, previous policy restored once on failure). Data-SIM switching runs the qualified UIM primary-GW path through the radio write endpoint. Exact EARFCN/PCI lock is **not offered**: stock MM/qmicli has no channel setter, so the page states the limitation as text instead of a dead input. The legacy `luci-app-wayne-modem` / `luci-app-wayne-radio` packages, menus, ACLs and views were removed from the ROM. |
 
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 
 ### Landing page: the router opens on the modem page (14 December 2026)
 
-`http://192.168.1.1/` now lands on the Pocket Modem page instead of
+`http://192.168.1.1/` now lands on the merged modem page instead of
 Status → Overview. LuCI 24.10 has **no default-page key**: `/etc/config/luci`
 holds only `lang` / `mediaurlbase` / `resourcebase` / `ubuspath`, and the shipped
 `/www/index.html` is a plain meta-refresh to `cgi-bin/luci/` (no JS, no
@@ -456,22 +455,32 @@ holds only `lang` / `mediaurlbase` / `resourcebase` / `ubuspath`, and the shippe
 lowest-`order` eligible child of `admin`. The override is therefore menu metadata
 only: no patched dispatcher, no hand-written HTML, no extra CGI.
 
-| File | Change | Why |
-|---|---|---|
-| `usr/share/luci/menu.d/wayne-modem-section.json` | `admin/modem` order `30 → 1`; `admin/modem/dashboard` order `1 → 20` | the Modem group outranks stock Status (order 10); inside the group the modem page (order 5) outranks the old dashboard view |
-| `usr/share/luci/menu.d/luci-app-wayne-modem.json` | `depends.fs` OR-gate on `view/wayne-modem/modem.js` **or** `view/wayne-modem/connection.js` | the route is offered only while one of the two views is actually installed |
-| `usr/share/luci/menu.d/luci-app-wayne-radio.json` | `depends.fs` on `view/wayne-modem/radio.js` | stops the group resolving to a page whose view is missing |
+One package owns the whole group. `luci-app-wayne-modemmanager` (installed from
+the wayne feed) ships the parent entry and all three tabs; this repo contributes
+only the group's parent and the SMS Manager entry.
+
+| File | Owner | Change | Why |
+|---|---|---|---|
+| `usr/share/luci/menu.d/wayne-modem-section.json` | ROM | `admin/modem` order `30 → 1`; the old `admin/modem/dashboard` entry removed | the Modem group outranks stock Status (order 10), so `/` resolves into it |
+| `usr/share/luci/menu.d/luci-app-wayne-modemmanager.json` | package | `admin/modem/wayne` (order 5, `alias` → `admin/modem/wayne/dashboard`) + `dashboard`/`modem`/`radio` tabs (orders 10/20/30) | one menu entry, one ACL object (`luci-app-wayne-modemmanager`) for every page |
+| `usr/share/luci/menu.d/luci-app-sms-manager.json` | ROM | unchanged | shares the group without competing for the landing page (order 20+) |
 
 Fallback chain, all resolved by the dispatcher at request time (no redirect
 loop, no 404):
 
-1. `luci-app-wayne-modem` from `DevHamid/wayne-opkg-feed` installed (it ships
-   `view/wayne-modem/modem.js`) → `/cgi-bin/luci/admin/modem/wayne-modem` → the
-   overhauled page.
-2. Package absent → the same route resolves to the ROM's own
-   `view/wayne-modem/connection.js` (the pre-existing Wayne Modem page).
-3. Neither view present → the Modem group has no eligible child and `admin`
-   falls through to stock **Status → Overview**.
+1. Package installed → `admin` → `admin/modem` (firstchild) → `admin/modem/wayne`
+   (alias) → `/cgi-bin/luci/admin/modem/wayne/dashboard` → the overhauled page.
+2. Package absent → the Modem group has no eligible child, so `admin` falls
+   through to stock **Status → Overview**. The ROM no longer ships a fallback
+   modem view: a missing package must not silently present a second, divergent
+   modem UI.
+
+The legacy `luci-app-wayne-modem` / `luci-app-wayne-radio` menu files, ACLs and
+views (`view/wayne-modem/{status,connection,radio}.js`, `dashboard.css`,
+`modem-house.svg`) were **deleted** from the overlay; the package ships
+`view/wayne/{dashboard,modem,radio}.js`, `modem.css` and `modem-house.svg`
+instead. `scripts/test-2410.py` and `assemble-2512.py` both assert those paths
+are absent, so a partial revert cannot ship two definitions of the same page.
 
 To make Status → Overview the home page again, set `"order": 30` (any value
 `>= 10`) on `admin/modem` in
@@ -481,11 +490,13 @@ place — the menu index cache is keyed on the file's inode/mtime/size, so no
 `/tmp/luci-indexcache` cleanup is needed.
 
 Offline verification: `scripts/test-landing.py` reimplements the dispatcher's
-`build_pagetree` / `check_depends` / `node_weight` / `resolve_firstchild` and
-asserts the three outcomes plus the revert recipe over the stock 24.10.4 menu set
+`build_pagetree` / `check_depends` / `node_weight` / `resolve_firstchild` plus
+`alias` following, and asserts the package-present and package-absent outcomes
+plus the revert recipe over the stock 24.10.4 menu set
 (`scripts/fixtures/luci-2410-menu-base.json`, merged verbatim from the release
-rootfs tarball) and this repo's `menu.d` files;
-`check-router-rootfs.py` asserts the same ordering in the assembled image. The
+rootfs tarball), this repo's `menu.d` files and the package's menu contract;
+`check-router-rootfs.py` asserts the same ordering in the assembled image,
+against the **real** installed `luci-app-wayne-modemmanager.json`. The
 25.12 lane uses the same overlay files and was checked against its own pinned
 rootfs tarball (identical `/www/index.html`, dispatcher `node_weight`, and
 `admin/*` orders). **Not verified on hardware** — this change was not flashed or

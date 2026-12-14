@@ -51,15 +51,22 @@ Nothing was hacked to do it. LuCI (the router's web UI) has no "home page"
 setting, so the page you land on is simply the first item in its own menu. We
 moved the Modem section to the front of that menu, which makes it both the first
 tab and the landing page. The order of the tabs is now: **Modem, Status, System,
-…**, and inside Modem the consolidated page comes before the old dashboard.
+…**, and Modem now has **one** entry — the new app — instead of the old jumble of
+separate modem, radio and dashboard pages.
+
+That one app has three tabs of its own: **Dashboard** (signal, traffic, device
+vitals, quick actions), **Modem & bearer** (connection state, addresses, DNS,
+connect/disconnect, APN) and **Radio** (operator, cells, band, SIM slots, plus the
+band/mode/SIM controls). One package, one menu entry, one permission set — so the
+radio controls no longer need a different login permission from the modem page.
 
 It degrades safely:
 
-- If the new modem page package is installed, you land on it.
-- If it is not installed, the same menu entry opens the existing Wayne Modem page
-  that shipped before.
-- If neither page is present on the device, you get the plain stock
-  Status → Overview page — no dead link, no error page, no redirect loop.
+- If the new app is installed, you land on its Dashboard.
+- If it is not installed, you get the plain stock Status → Overview page — no dead
+  link, no error page, no redirect loop. The old Wayne Modem / Wayne Radio pages
+  were removed on purpose: a half-installed system should not quietly show you a
+  second, different modem page that behaves differently.
 
 You can undo it: set the Modem menu order back to 30 in
 `/usr/share/luci/menu.d/wayne-modem-section.json` (or in the repo's
@@ -67,12 +74,13 @@ You can undo it: set the Modem menu order back to 30 in
 and the landing page returns to Status → Overview.
 
 Verified offline: a new test (`scripts/test-landing.py`) copies how LuCI 24.10
-picks that first menu entry and checks all three cases plus the undo recipe
-against the real stock menu files from the ImmortalWrt 24.10.4 release image; the
-image gate that inspects a built rootfs checks the same ordering. The 25.12 test
-build uses the same files and was checked against its own pinned image. **Not yet
-verified on the phone** — this needs a build containing the change, and no flash
-or reboot was done for it.
+picks that first menu entry — including the menu alias the new app uses — and
+checks the installed and not-installed cases plus the undo recipe against the real
+stock menu files from the ImmortalWrt 24.10.4 release image; the image gate that
+inspects a built rootfs checks the same ordering against the app's real installed
+menu file. The 25.12 test build uses the same files and was checked against its own
+pinned image. **Not yet verified on the phone** — this needs a build containing the
+change, and no flash or reboot was done for it.
 
 ## Airplane mode no longer kills your Wi-Fi — 14 Dec
 

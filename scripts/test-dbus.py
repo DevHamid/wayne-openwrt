@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline dbus init/packaging regressions; not target procd or hardware proof."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
@@ -78,12 +79,36 @@ procd_close_instance() { :; }
             assembly.copy(BASE, root, 'overlay-openwrt/' + migration, migration)
             (root / 'usr/bin/dbus-daemon').touch()
             (root / 'etc/rc.d/S60dbus').symlink_to('../init.d/dbus')
-            for rel in ('usr/share/luci/menu.d/luci-app-wayne-modem.json',
-                        'usr/share/luci/menu.d/luci-proto-modemmanager.json',
-                        'usr/share/rpcd/acl.d/luci-app-wayne-modem.json',
+            for rel in ('usr/share/luci/menu.d/luci-proto-modemmanager.json',
                         'www/luci-static/resources/view/modemmanager/status.js',
-                        'www/luci-static/resources/view/wayne-modem/status.js'):
+                        'usr/lib/wayne/wayne-modem-status.sh',
+                        'usr/lib/wayne/wayne-modem-ctl.sh'):
                 assembly.copy(BASE, root, 'overlay-openwrt/' + rel, rel, False)
+            # The merged app is installed from the wayne feed, so stage what the
+            # package would drop on disk: its menu.d, its ACL and its three views.
+            menu = {'admin/modem/wayne': {
+                        'title': 'Wayne Modem Manager', 'order': 5,
+                        'action': {'type': 'alias', 'path': 'admin/modem/wayne/dashboard'},
+                        'depends': {'acl': ['luci-app-wayne-modemmanager']}}}
+            for tab, path, order in (('dashboard', 'wayne/dashboard', 10),
+                                     ('modem', 'wayne/modem', 20),
+                                     ('radio', 'wayne/radio', 30)):
+                menu['admin/modem/wayne/' + tab] = {
+                    'title': tab.title(), 'order': order,
+                    'action': {'type': 'view', 'path': path},
+                    'depends': {'acl': ['luci-app-wayne-modemmanager']}}
+                view = root / ('www/luci-static/resources/view/' + path + '.js')
+                view.parent.mkdir(parents=True, exist_ok=True)
+                view.write_text('// view\n')
+            (root / 'usr/share/luci/menu.d/luci-app-wayne-modemmanager.json').write_text(
+                json.dumps(menu, indent='\t'))
+            acl = {'luci-app-wayne-modemmanager': {
+                'description': 'Wayne modem manager',
+                'read': {'file': {'/usr/lib/wayne/wayne-modem-status.sh': ['exec']}},
+                'write': {'file': {'/usr/lib/wayne/wayne-modem-ctl.sh': ['exec']}}}}
+            (root / 'usr/share/rpcd/acl.d').mkdir(parents=True)
+            (root / 'usr/share/rpcd/acl.d/luci-app-wayne-modemmanager.json').write_text(
+                json.dumps(acl, indent=2))
             assembly.install_wayne_modem_menu(BASE, root)
             parent = root / 'usr/share/luci/menu.d/wayne-modem-section.json'
             parent.unlink()

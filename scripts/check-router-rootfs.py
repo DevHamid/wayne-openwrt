@@ -85,24 +85,34 @@ def check_modem_services(root):
     assert 'admin/modem' in menus, 'dedicated Modem parent missing'
     assert menus['admin/modem']['action']['type'] == 'firstchild'
     # Landing page: LuCI resolves "/" to the lowest-order child of admin, so the
-    # Modem group must sort ahead of stock Status (order 10) and the modem page
-    # ahead of the old dashboard view inside the group.
+    # Modem group must sort ahead of stock Status (order 10), and its first child
+    # (the merged app's Dashboard) is then what "/" opens.
     assert menus['admin/modem']['order'] < 10, \
         'Modem group must sort before stock Status (order 10) or "/" lands on Overview'
-    assert menus['admin/modem/wayne-modem']['order'] < menus['admin/modem/dashboard']['order'], \
-        'modem page must sort before the dashboard view inside the Modem group'
-    assert menus['admin/modem/dashboard']['action'] == {'type': 'view', 'path': 'wayne-modem/status'}
-    assert menus['admin/modem/wayne-radio']['depends']['acl'] == ['luci-app-wayne-radio']
+    # One package owns the whole group: luci-app-wayne-modemmanager ships the
+    # parent and all three tabs. The legacy wayne-modem / wayne-radio apps are
+    # gone, so their menu files and views must not exist at all.
+    app = menus['admin/modem/wayne']
+    assert app['action'] == {'type': 'alias', 'path': 'admin/modem/wayne/dashboard'}
+    assert app['depends']['acl'] == ['luci-app-wayne-modemmanager']
+    for tab, path in (('dashboard', 'wayne/dashboard'),
+                      ('modem', 'wayne/modem'),
+                      ('radio', 'wayne/radio')):
+        entry = menus['admin/modem/wayne/' + tab]
+        assert entry['action'] == {'type': 'view', 'path': path}, tab
+        assert entry['depends']['acl'] == ['luci-app-wayne-modemmanager'], tab
+        assert (root / ('www/luci-static/resources/view/' + path + '.js')).is_file(), path
+    assert menus['admin/modem/wayne']['order'] < menus['admin/modem/wayne/dashboard']['order']
+    for stale in ('admin/modem/dashboard', 'admin/modem/wayne-modem', 'admin/modem/wayne-radio'):
+        assert stale not in menus, 'superseded menu entry still shipped: ' + stale
     sms = menus['admin/modem/luci-app-sms-manager']
     assert sms['depends']['acl'] == ['luci-app-sms-manager']
     assert sms['depends']['uci'] == {'sms_manager': True}
-    entry = menus['admin/modem/wayne-modem']
-    assert entry['action'] == {'type': 'view', 'path': 'wayne-modem/connection'}
-    assert (root / 'www/luci-static/resources/view/wayne-modem/connection.js').is_file()
-    assert entry['depends']['acl'] == ['luci-app-wayne-modem']
-    assert (root / 'www/luci-static/resources/view/wayne-modem/status.js').is_file()
-    acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-modem.json').read_text())
-    grants = acl['luci-app-wayne-modem']
+    # The ROM keeps both backend helpers; the package's ACL is what grants them.
+    assert (root / 'usr/lib/wayne/wayne-modem-status.sh').is_file()
+    assert (root / 'usr/lib/wayne/wayne-modem-ctl.sh').is_file()
+    acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-modemmanager.json').read_text())
+    grants = acl['luci-app-wayne-modemmanager']
     assert 'exec' in grants['read']['file']['/usr/lib/wayne/wayne-modem-status.sh']
     assert 'exec' in grants['write']['file']['/usr/lib/wayne/wayne-modem-ctl.sh']
     check_cellular_menu(root)

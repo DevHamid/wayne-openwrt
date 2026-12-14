@@ -27,8 +27,6 @@ class DashboardPackaging(unittest.TestCase):
                 'usr/libexec/rpcd/wayne.dashboard', 'usr/lib/wayne/dashboard.uc',
                 'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json',
                 'www/luci-static/resources/view/status/include/10_system.js',
-                'www/luci-static/resources/view/wayne-modem/dashboard.css',
-                'www/luci-static/resources/view/wayne-modem/modem-house.svg',
                 'etc/uci-defaults/99-wayne-dashboard',
             ]
             for rel in expected:
@@ -48,16 +46,16 @@ class DashboardPackaging(unittest.TestCase):
             for path in (root / 'usr/share/luci/menu.d').glob('*.json'):
                 menus.update(json.loads(path.read_text()))
             self.assertEqual(menus['admin/modem']['action']['type'], 'firstchild')
-            expected = {'dashboard': 'Dashboard', 'wayne-modem': 'Pocket Modem',
-                        'wayne-radio': 'Pocket Radio', 'luci-app-sms-manager': 'SMS Manager'}
-            for name, title in expected.items():
-                entry = menus['admin/modem/' + name]
-                self.assertEqual(entry['title'], title)
-                self.assertTrue(entry['depends']['acl'])
-                if entry['action']['type'] == 'view' and not name.startswith('luci-app-sms-manager/'):
-                    view = root / ('www/luci-static/resources/view/' + entry['action']['path'] + '.js')
-                    self.assertTrue(view.is_file(), str(view))
-                    self.assertEqual(view.read_bytes(), (OVERLAY / view.relative_to(root)).read_bytes())
+            # The merged app (luci-app-wayne-modemmanager) ships the group's only
+            # page from the wayne feed; this repo contributes the parent and SMS.
+            top = {k for k in menus if k.count('/') <= 2}
+            self.assertEqual(sorted(top), ['admin/modem', 'admin/modem/luci-app-sms-manager'])
+            sms = menus['admin/modem/luci-app-sms-manager']
+            self.assertEqual(sms['title'], 'SMS Manager')
+            self.assertTrue(sms['depends']['acl'])
+            for stale in ('admin/modem/dashboard', 'admin/modem/wayne-modem',
+                          'admin/modem/wayne-radio'):
+                self.assertNotIn(stale, menus, 'superseded menu entry: ' + stale)
             # Hostname-derived title generator is staged with the menu.
             for rel in ('usr/lib/wayne/wayne-menu-title.uc',
                         'etc/init.d/wayne-menu-title',
@@ -109,8 +107,12 @@ class DashboardPackaging(unittest.TestCase):
                 if 'Wi-Fi and Bluetooth' in line or re.search(r"Wi-Fi[^'\"]*turn(s|ed)? off", line):
                     offenders.append(f'{path.relative_to(OVERLAY)}:{number}: {line.strip()}')
         self.assertEqual(offenders, [], 'airplane copy must not promise that Wi-Fi turns off')
-        status = (views / 'wayne-modem/status.js').read_text()
-        self.assertIn('Wi-Fi stays on', status, 'airplane prompt must state that Wi-Fi stays on')
+        # The modem page that carries the prompt now ships in the wayne feed
+        # package; this repo owns the backend that must keep Wi-Fi up.
+        backend = (OVERLAY / 'usr/lib/wayne/dashboard.uc').read_text()
+        self.assertIn('Wi-Fi is never switched off here', backend)
+        self.assertIn('wifi: false', backend,
+                      'airplane restore state must record that Wi-Fi was never touched')
 
     @unittest.skipUnless(os.environ.get('UCODE') or shutil.which('ucode'), 'native ucode not installed; run --emit-ucode fixtures on device')
     def test_real_ucode_backend(self):

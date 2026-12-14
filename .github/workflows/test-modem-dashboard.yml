@@ -48,6 +48,6 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/modem-tests/node_modules
         run: |
-          node scripts/test-netsync-dashboard.cjs
           node scripts/test-wayne-radio.cjs
-          node scripts/test-modem-dashboard-browser.cjs
+          # The merged modem/radio UI and its render gates live in the wayne feed
+          # package repo (.github/workflows/check-wayne-ui.yml): one owner, one gate.
