@@ -64,15 +64,15 @@ SMS_SOURCE_SHA256 = 'ee06c8d6ab9c8ef8a66ed37490eab14510e983c5d1f28c2174ee698bcca
 SMS_APK_VERSION = '1.0.9-r1'
 # The dedicated modem app (dashboard + modem + radio) is published by
 # wayne-opkg-feed's 25.12 SDK lane. It is fetched by pinned commit and
-# checksum and installed as-is: 1.2.0-r2 declares no kmod dependency, so the
+# checksum and installed as-is: 1.3.1-r1 declares no kmod dependency, so the
 # payload the SDK produced is exactly what this image installs.
-WAYNE_APP_COMMIT = '355fc2400f8e02ab96ac2911eab4fa9bcbf060bb'
+WAYNE_APP_COMMIT = '9596273e52b1f133155edd56d973bbfa31375399'
 WAYNE_APP_NAME = 'luci-app-wayne-modemmanager'
-WAYNE_APP_VERSION = '1.2.0-r2'
+WAYNE_APP_VERSION = '1.3.1-r1'
 WAYNE_APP_URL = ('https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/' +
                  WAYNE_APP_COMMIT + '/apk/25.12/aarch64_generic/' +
                  WAYNE_APP_NAME + '-' + WAYNE_APP_VERSION + '.apk')
-WAYNE_APP_SHA256 = '5651add2825d6e8d514556a0d35c2bec86cbb1c1992cbdedc632db85ce9474c2'
+WAYNE_APP_SHA256 = '9d6e14f9ee6574829def396cf0bbd911f2c67f61d02364907dd7b4051a229088'
 WAYNE_APP_REQUIRED = (
     'usr/share/luci/menu.d/luci-app-wayne-modemmanager.json',
     'usr/share/rpcd/acl.d/luci-app-wayne-modemmanager.json',

@@ -45,9 +45,10 @@ three tabs — Dashboard, Modem, Radio — instead of separate Modem and Radio
 entries that could drift apart. The old `luci-app-wayne-modem` and
 `luci-app-wayne-radio` files are gone from the build.
 
-Both builds install version **1.2.0-r2**. The earlier r1 build was made before
-the screens were switched to live device data, so it still showed invented
-numbers; it has been removed from the feed so nothing can pick it up again. Two
+Both builds install version **1.3.1-r1**, the build that also gives the
+dashboard the whole screen and puts the navigation Menu in our own rail. Earlier
+builds stay published as history; 1.2.0-r2 was the last one before the chrome
+change. Two
 automatic checks now stop a mistake like that: one compares the pinned download
 with what the feed actually publishes (for both the 24.10 and 25.12 builds), and
 one confirms the finished image has exactly one Wayne app installed and no

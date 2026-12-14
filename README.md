@@ -497,7 +497,7 @@ instead. `scripts/test-2410.py` and `assemble-2512.py` both assert those paths
 are absent, so a partial revert cannot ship two definitions of the same page.
 
 The app is a **feed pin, not a vendored copy**. Both lanes install
-`luci-app-wayne-modemmanager` **1.2.0-r2**: 24.10 resolves it from
+`luci-app-wayne-modemmanager` **1.3.1-r1**: 24.10 resolves it from
 `aarch64_generic/Packages(.gz)` by name, 25.12 from a commit+checksum pin in
 `assemble-2512.py` (`WAYNE_APP_COMMIT`, `WAYNE_APP_SHA256` =
 `5651add2825d…`, 396 500 B — the SDK build is byte-reproducible across
