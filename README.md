@@ -497,6 +497,11 @@ image installs exactly one `luci-app-wayne*` package
 (`opkg list-installed | grep wayne` / `apk list`) with no kmod dependency —
 the vendor 4.19 kernel has no modules to offer, and r2 needs none.
 
+Both lanes were assembled with this change and finished green — 24.10 in Actions
+run 49325863352 (`wayne-sysupgrade.bin` 229 440 271 B), 25.12 in run 49323243540
+(`wayne-sysupgrade.bin` 227 654 780 B) — so each gate above ran against the
+package that build actually downloaded. Neither image has been booted.
+
 To make Status → Overview the home page again, set `"order": 30` (any value
 `>= 10`) on `admin/modem` in
 `overlay-openwrt/usr/share/luci/menu.d/wayne-modem-section.json` and rebuild.

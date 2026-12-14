@@ -60,6 +60,11 @@ leftover copies of the old pages. In plain terms: the build fails instead of
 shipping a screen full of fake data.
 
 **Not flashed or booted yet** — these are build-time checks, not a device result.
+Both images were rebuilt with this change and finished green: 24.10 in Actions
+run 49325863352 (`wayne-sysupgrade.bin`, 229 440 271 B) and 25.12 in run
+49323243540 (`wayne-sysupgrade.bin`, 227 654 780 B). Each assembly ran those two
+checks against the package it had just downloaded, so the app really is inside
+the images that were produced. Nobody has booted either image on the phone.
 
 ## Opening the router now takes you to the modem page — 14 Dec
 
