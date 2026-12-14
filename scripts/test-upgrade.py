@@ -363,16 +363,23 @@ class PlatformHookTests(unittest.TestCase):
         seen = calls.read_text() if calls.exists() else ''
         return result, seen
 
-    def image_for_lane(self, lane):
-        """A container whose rootfs payload really carries etc/wayne-build.json."""
+    def image_for_lane(self, lane, dot_prefix=True):
+        """A container whose rootfs payload really carries etc/wayne-build.json.
+
+        The assembler stores members as './etc/...', so that is the default
+        fixture layout; the bare-name variant covers hand-built payloads.
+        """
         tree = Path(tempfile.mkdtemp(dir=self.root))
         (tree / 'etc').mkdir()
         (tree / 'etc/wayne-build.json').write_text(
             json.dumps({'rootfs': lane, 'kernel_sha256': 'x'}, indent=2) + '\n')
-        rootfs = self.root / f'rootfs-{lane}.tar.gz'
+        rootfs = self.root / f'rootfs-{lane}-{int(dot_prefix)}.tar.gz'
         with tarfile.open(rootfs, 'w:gz') as archive:
-            archive.add(tree / 'etc', arcname='etc')
-        image = self.root / f'image-{lane}.bin'
+            if dot_prefix:
+                archive.add(tree, arcname='.')
+            else:
+                archive.add(tree / 'etc', arcname='etc')
+        image = self.root / f'image-{lane}-{int(dot_prefix)}.bin'
         subprocess.run([sys.executable, str(BASE / 'scripts/make-sysupgrade-bin.py'),
                         str(self.boot), str(rootfs), str(image)],
                        check=True, capture_output=True)
@@ -418,6 +425,16 @@ class PlatformHookTests(unittest.TestCase):
         result, _ = self.run_hook('platform_check_image', str(self.image),
                                   env_extra=self.provenance_for_lane('25.12.1'))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_lane_is_read_with_and_without_dot_prefix(self):
+        """Shipped payloads use './etc/...'; a bare-name payload must also work."""
+        env = self.provenance_for_lane('25.12.1')
+        for dot in (True, False):
+            with self.subTest(dot_prefix=dot):
+                image = self.image_for_lane('24.10.4', dot_prefix=dot)
+                result, _ = self.run_hook('platform_check_image', str(image), env_extra=env)
+                self.assertNotEqual(result.returncode, 0,
+                                    f'lane not read from payload (dot_prefix={dot})')
 
     def test_image_check_without_od_uses_hexdump(self):
         tools = self.byte_reader_tools()

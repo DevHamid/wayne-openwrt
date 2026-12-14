@@ -69,8 +69,17 @@ wayup_error() {
 # past the cross-release guard. Prints nothing when the payload carries no
 # manifest (hand-built fixtures, older images).
 wayup_image_lane() {
-    tail -c "+$(( WAYUP_HEADER + $2 + 1 ))" "$1" 2>/dev/null |
-        tar -xzOf - etc/wayne-build.json 2>/dev/null |
+    local payload out
+    payload="+$(( WAYUP_HEADER + $2 + 1 ))"
+    # The assembler stores rootfs members as './etc/...', so the bare name
+    # matches nothing on a shipped image and the guard would silently degrade to
+    # accept. Try the real layout first (one decompression pass), then the bare
+    # name for hand-built payloads.
+    out=$(tail -c "$payload" "$1" 2>/dev/null |
+        tar -xzOf - ./etc/wayne-build.json 2>/dev/null)
+    [ -n "$out" ] || out=$(tail -c "$payload" "$1" 2>/dev/null |
+        tar -xzOf - etc/wayne-build.json 2>/dev/null)
+    printf '%s\n' "$out" |
         sed -n 's/.*"rootfs"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
         head -n 1
 }
