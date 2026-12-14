@@ -244,6 +244,10 @@ def install_wayne_wireless(root, repo):
          'etc/uci-defaults/92-wifi-network')
     copy(repo, root, 'overlay-openwrt/etc/uci-defaults/93-wifi-guest',
          'etc/uci-defaults/93-wifi-guest')
+    # Disables the guest AP on every install path, including OTA (which keeps
+    # /etc/config): a second BSS with a zero BSSID takes the whole phy off air.
+    copy(repo, root, 'overlay-openwrt/etc/uci-defaults/94-wifi-guest-disabled',
+         'etc/uci-defaults/94-wifi-guest-disabled')
     # Installed after wpad's package: persist the vendor-kernel no-jail policy.
     copy(repo, root, 'overlay-openwrt/etc/init.d/wpad', 'etc/init.d/wpad')
 
