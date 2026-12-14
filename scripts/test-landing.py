@@ -13,9 +13,8 @@ This test reimplements that slice of the dispatcher (build_pagetree,
 check_fs_depends, check_uci_depends, node_weight, resolve_firstchild,
 resolve_page) and asserts the menu set this repo ships resolves to:
 
-  package installed  -> admin/modem/wayne-modem   (view wayne-modem/modem)
-  package absent     -> admin/modem/wayne-modem   (view wayne-modem/connection)
-  no modem views     -> admin/status/overview     (stock LuCI, no 404, no loop)
+  package installed  -> admin/modem/wayne         (alias -> view wayne/dashboard)
+  package absent     -> admin/status/overview     (stock LuCI, no 404, no loop)
 
 The stock half of the tree comes from scripts/fixtures/luci-2410-menu-base.json,
 a verbatim merge of the menu.d/*.json files inside the

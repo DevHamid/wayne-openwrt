@@ -2977,8 +2977,10 @@
     "admin/services/adguardhome",
     "admin/system/aurora",
     "admin/status/modemmanager",
-    "admin/modem/wayne-modem",
-    "admin/modem/wayne-radio",
+    "admin/modem/wayne",
+    "admin/modem/wayne/dashboard",
+    "admin/modem/wayne/modem",
+    "admin/modem/wayne/radio",
     "admin/modem/luci-app-sms-manager",
     "admin/system/package-manager",
     "admin/network/firewall",
@@ -3009,6 +3011,7 @@
     "24 ROM run 48005904979 / community run 47987897198",
     "25 is a read-only live metadata capture; runtime functionality is not inferred from menus",
     "24 Wayne Modem relocated from admin/modem to admin/network by current shared assembler",
-    "luci-mod-dashboard exists in feed but is NOT requested/installed by 24; not a parity gap"
+    "luci-mod-dashboard exists in feed but is NOT requested/installed by 24; not a parity gap",
+    "wayne-modem + wayne-radio merged into luci-app-wayne-modemmanager; the parity routes are now admin/modem/wayne (alias -> dashboard) plus its three tabs"
   ]
 }
