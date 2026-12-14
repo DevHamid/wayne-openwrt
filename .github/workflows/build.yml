@@ -81,16 +81,9 @@ jobs:
 
       - name: Download busybox-static (aarch64, Alpine prebuilt)
         run: |
-          mkdir -p tc
-          wget -q \
-            https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64/busybox-static-1.37.0-r20.apk \
-            -O tc/busybox.apk
-          # .apk is a tar.gz: bin/busybox.static inside (verified layout)
-          tar -xzf tc/busybox.apk -C tc bin/busybox.static
-          mv tc/bin/busybox.static tc/busybox
-          chmod +x tc/busybox
-          # Runner is x86_64; this AArch64 binary must NOT execute here.
-          readelf -h tc/busybox | grep 'Machine:.*AArch64'
+          # Alpine prunes superseded revisions, so the URL is resolved from the
+          # package index instead of pinned (a stale pin 404'd every run).
+          sh scripts/fetch-busybox-static.sh tc/busybox
 
       - name: Assemble debug initramfs (tiny shell)
         run: |
@@ -818,14 +811,7 @@ jobs:
       - name: Download busybox-static (aarch64) for 23.05 /init shebang
         run: |
           set -euo pipefail
-          mkdir -p tc
-          wget -q \
-            https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64/busybox-static-1.37.0-r20.apk \
-            -O tc/busybox.apk
-          tar -xzf tc/busybox.apk -C tc bin/busybox.static
-          mv tc/bin/busybox.static tc/busybox
-          chmod +x tc/busybox
-          readelf -h tc/busybox | grep 'Machine:.*AArch64'
+          sh scripts/fetch-busybox-static.sh tc/busybox
 
       - name: Download wifi userspace packages (aarch64_generic feed)
         run: |
@@ -989,14 +975,7 @@ jobs:
       - name: Download static BusyBox for the bootstrap wrapper
         run: |
           set -euo pipefail
-          mkdir -p tc
-          wget -q \
-            https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64/busybox-static-1.37.0-r20.apk \
-            -O tc/busybox.apk
-          tar -xzf tc/busybox.apk -C tc bin/busybox.static
-          mv tc/bin/busybox.static tc/busybox
-          chmod +x tc/busybox
-          readelf -h tc/busybox | grep 'Machine:.*AArch64'
+          sh scripts/fetch-busybox-static.sh tc/busybox
 
       - name: Build wayne-uim-activate userspace (staged for assemble)
         run: |
