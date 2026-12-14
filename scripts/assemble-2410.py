@@ -864,6 +864,9 @@ def install_wayne_modem_menu(repo, root):
     link = rc / 'S95wayne-menu-title'
     link.unlink(missing_ok=True)
     link.symlink_to('../init.d/wayne-menu-title')
+    link = rc / 'K10wayne-menu-title'
+    link.unlink(missing_ok=True)
+    link.symlink_to('../init.d/wayne-menu-title')
 
 
 def install_wayne_radio(repo, root):

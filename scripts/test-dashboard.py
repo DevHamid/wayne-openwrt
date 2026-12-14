@@ -65,6 +65,8 @@ class DashboardPackaging(unittest.TestCase):
                 self.assertTrue((root / rel).is_file(), rel)
             self.assertEqual((root / 'etc/rc.d/S95wayne-menu-title').readlink(),
                              Path('../init.d/wayne-menu-title'))
+            self.assertEqual((root / 'etc/rc.d/K10wayne-menu-title').readlink(),
+                             Path('../init.d/wayne-menu-title'))
             self.assertFalse(any(path.startswith('admin/network/wayne-') for path in menus))
             sms = menus['admin/modem/luci-app-sms-manager']
             self.assertEqual(sms['depends']['uci'], {'sms_manager': True})
