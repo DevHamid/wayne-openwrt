@@ -28,7 +28,11 @@ for (let i = 0; i < length(invalid); i++) {
 	check(refused, 'refuse invalid control ' + i);
 }
 g.state = 'connected';
+check(length(plan_change(g, 'bands', 'eutran-1')) == 1, 'connected modem stays settable');
+g.state = 'connecting';
 let blocked = false;
 try { plan_change(g, 'bands', 'eutran-1'); } catch (e) { blocked = true; }
-check(blocked, 'active bearer refusal');
+check(blocked, 'transient attach refusal');
+check(make_status({ generic: { plugin: 'qcom-soc', state: 'connected' } }, {}, [], '', { slots: [] }).state_settable == true, 'status publishes settable state');
+check(make_status({ generic: { plugin: 'qcom-soc', state: 'connecting' } }, {}, [], '', { slots: [] }).state_settable == false, 'status refuses transient attach');
 print('PASS native ucode checks=', checks, '; sockets opened=0\n');

@@ -4,12 +4,14 @@
 'require ui';
 'require dom';
 'require poll';
-'require rpc';
-var dashboardControl = rpc.declare({ object: 'wayne.dashboard', method: 'control', params: ['action', 'enabled', 'confirmation'], expect: {} });
-var dashboardCanWrite = rpc.declare({ object: 'session', method: 'access', params: ['scope', 'object', 'function'], expect: { access: false } });
-
+'require uci';
 var STATUS = '/usr/lib/wayne/wayne-radio-status';
 var CONTROL = '/usr/lib/wayne/wayne-radio-ctl';
+
+function modemLabel(kind) {
+	var hn = uci.get('system', '@system[0]', 'hostname');
+	return (hn != null && hn.trim() !== '') ? hn.trim() + "'s " + kind : 'Pocket ' + kind;
+}
 
 function shown(value) {
 	return value == null || value === '' || value === '--' ? '--' : String(value);
@@ -33,16 +35,16 @@ return view.extend({
 		});
 	},
 	load: function() {
-		return Promise.all([this.fetchStatus(), dashboardCanWrite('ubus', 'wayne.dashboard', 'control').catch(function() { return false; })]).then(function(result) {
-			// rpc.declare() unwraps the access key to a boolean.
-			result[0].dashboard_write_allowed = result[1] === true;
-			return result[0];
-		});
+		// The page needs no session.access probe: every write goes through
+		// /usr/lib/wayne/wayne-radio-ctl, so rpcd enforces the luci-app-wayne-radio
+		// ACL write group on the exec itself. Asking for the wayne.dashboard ubus
+		// grant here (which this ACL never carries) is what greyed the SIM button.
+		return this.fetchStatus();
 	},
 	isFresh: function(data) { return data.cache_stale === false && data.age_seconds != null && data.age_seconds >= 0 && data.age_seconds < 180; },
 	readout: function(d) {
 		if (!d.present) return E('div', { 'class': 'alert-message warning' },
-			(d.errors || [_('Wayne modem not available')]).join('; '));
+			(d.errors || [_('Modem not available')]).join('; '));
 		var c = d.serving || {}, rf = d.rf || {}, f = rf.frequency || {};
 		var lte = (d.signal || {}).lte || {}, sq = d.signal_quality || {};
 		var sim = d.sim || {}, slots = sim.slots || [];
@@ -75,7 +77,7 @@ return view.extend({
 				withUnit(n.rsrp, 'dBm'), withUnit(n.rsrq, 'dB')].map(function(v) { return E('td', {}, shown(v)); })));
 		});
 		var output = [ table(rows), E('p', {}, _('Cell and RF queries are sequential. Signal is cached by MM; the collector never enables polling or changes radio state. Neighbor PCI is not a global Cell ID.')) ];
-		if (!this.isFresh(d)) output.unshift(E('div', { 'class': 'alert-message warning' }, _('Cached data is stale; radio controls are disabled.')));
+		if (!this.isFresh(d)) output.unshift(E('div', { 'class': 'alert-message warning' }, _('Cached data is stale; band, mode and SIM controls are disabled until a fresh sample arrives. Arming stays available.')));
 		if ((d.errors || []).length) output.push(E('p', { 'class': 'alert-message warning' }, d.errors.join('; ')));
 		output.push(section(_('Serving and neighboring LTE measurements'), table(neighbors)));
 		if (d.last_change) output.push(E('p', {}, _('Last setting request: ') + shown(d.last_change.detail)));
@@ -85,8 +87,10 @@ return view.extend({
 		var self = this;
 		if (!this.simButton || this.simButton.disabled || !window.confirm(_('Switch to the other SIM? Mobile data disconnects and reconnects; the modem may change network.'))) return Promise.resolve();
 		this.busy = true; this.simSwitchPending = true; this.updateButtons();
-		return dashboardControl('sim', false, 'confirm-sim-switch').then(function(result) {
-			ui.addNotification(null, E('p', {}, result.detail || _('No result')), result.ok ? 'info' : 'error');
+		return fs.exec(CONTROL, ['sim', '', 'confirm-radio-change']).then(function(r) {
+			var result;
+			try { result = JSON.parse(r.stdout); } catch (e) { result = {ok: false, detail: r.stderr || _('Backend busy or unavailable')}; }
+			ui.addNotification(null, E('p', {}, shown(result.detail)), result.ok ? 'info' : 'error');
 			return self.refresh();
 		}).catch(function(error) { ui.addNotification(null, E('p', {}, String(error)), 'error'); }).then(function() { self.busy = false; self.simSwitchPending = false; self.updateButtons(); });
 	},
@@ -121,20 +125,25 @@ return view.extend({
 	},
 	updateButtons: function() {
 		var d = this.data || {}, caps = d.capabilities || {};
-		var permitted = !this.busy && d.present && this.isFresh(d) && L.hasViewPermission();
-		var safe = permitted && d.write_enabled && ['registered', 'enabled', 'searching'].indexOf(d.state) >= 0;
+		// Arming is a local UCI latch, so it must never depend on a fresh RF
+		// sample: only presence, view permission and a free (not busy) page.
+		var armable = !this.busy && d.present && L.hasViewPermission();
+		var permitted = armable && this.isFresh(d);
+		// state_settable is computed once, in radio-lib.uc, from the states this
+		// modem actually reports (registered/connected/enabled/searching).
+		var safe = permitted && d.write_enabled && d.state_settable === true;
 		if (this.armButton) {
-			this.armButton.disabled = !permitted;
+			this.armButton.disabled = !armable;
 			this.armButton.textContent = d.write_enabled ? _('Disarm radio writes') : _('Arm radio writes');
 		}
-		if (this.simButton) this.simButton.disabled = !permitted || !d.write_enabled || !caps.sim_switch || d.dashboard_write_allowed !== true;
+		if (this.simButton) this.simButton.disabled = !permitted || !d.write_enabled || !caps.sim_switch;
 		if (this.bandButton) this.bandButton.disabled = !safe || !caps.bands;
 		if (this.modeButton) this.modeButton.disabled = !safe || !caps.modes;
 		if (this.persistButton) {
-			this.persistButton.disabled = !permitted;
+			this.persistButton.disabled = !armable;
 			this.persistButton.textContent = d.reapply_boot ? _('Disable boot re-apply') : _('Enable boot re-apply');
 		}
-		if (this.clearButton) this.clearButton.disabled = !permitted || !d.saved_policy || (!d.saved_policy.bands && !d.saved_policy.mode);
+		if (this.clearButton) this.clearButton.disabled = !armable || !d.saved_policy || (!d.saved_policy.bands && !d.saved_policy.mode);
 	},
 	savedPolicyText: function(d) {
 		var p = d.saved_policy || {}, bits = [];
@@ -176,29 +185,34 @@ return view.extend({
 		this.clearButton = E('button', { 'class': 'cbi-button', 'click': function() {
 			return self.runAction('clear', '');
 		}}, _('Clear saved policy'));
+		// The state that allows a write is computed by the backend (radio-lib.uc
+		// write_state); the page only explains the current refusal.
+		var stateNote = d.state_settable === true ? null : E('p', { 'class': 'alert-message warning' },
+			_('Modem state "') + shown(d.state) + _('" is not settled. Band and mode controls unlock once ModemManager reports registered, connected, enabled or searching.'));
+		var bandContent = [ this.bandSelect, E('p', {}, [all, ' ', restore]), this.bandButton,
+			E('p', {}, _('A single LTE band restricts the frequency range; it does not lock an EARFCN, tower or PCI. Preserve non-LTE bands if you want fallback.')) ];
+		if (stateNote) bandContent.push(stateNote);
 		return E('div', {}, [
-			E('p', { 'class': 'alert-message warning' }, _('Band, mode and SIM changes require armed radio writes. Disconnect the data bearer before applying band or mode policy. SIM switching has its own confirmation and reconnects mobile data.')),
+			E('p', { 'class': 'alert-message warning' }, _('Band, mode and SIM changes require armed radio writes: arm once here, then the controls stay live until you disarm. Applying a band or mode policy drops the active data bearer and the modem re-registers by itself; a mask that excludes the serving band loses service until you re-select bands. SIM switching has its own confirmation and reconnects mobile data.')),
 			this.armButton,
 			section(_('Persistence across reboot'), [
 				E('p', {}, this.savedPolicyText(d)),
-				E('p', {}, _('Applied band/mode choices are saved to UCI. Enable boot re-apply to restore modem-volatile choices after registration. Restore is skipped if it excludes the serving band/access technology, cannot be validated, or a data bearer is already active. If registration is lost, the previous policy is restored once and boot re-apply is disabled. No modem reset or reboot is attempted.')),
+				E('p', {}, _('Applied band/mode choices are saved to UCI. Boot re-apply is enabled by default: the last verified policy is restored after registration. Restore is skipped if it excludes the serving band/access technology, cannot be validated, or a data bearer is already active. If registration is lost, the previous policy is restored once and boot re-apply is disabled. No modem reset or reboot is attempted.')),
 				this.persistButton, ' ', this.clearButton,
 				d.boot_apply && d.boot_apply.ts ? E('p', {}, _('Last boot re-apply: ') + shown(d.boot_apply.detail)) : ''
 			]),
-			section(_('Band / frequency-range selection'), [ this.bandSelect, E('p', {}, [all, ' ', restore]), this.bandButton,
-				E('p', {}, _('A single LTE band restricts the frequency range; it does not lock an EARFCN, tower or PCI. Preserve non-LTE bands if you want fallback.')) ]),
+			section(_('Band / frequency-range selection'), bandContent),
 			section(_('Network-mode lock / preference'), [ this.modeSelect, ' ', this.modeButton,
 				E('p', {}, (d.capabilities || {}).lte_only ? _('LTE-only is advertised.') : _('LTE-only is not advertised by this modem. Only the exact supported mode/preference combinations are offered.')) ]),
 			section(_('Dual-SIM selection'), [ E('p', {}, _('Current data SIM: ') + shown((d.sim || {}).primary_gw_slot)), this.simButton, E('p', {}, (d.capabilities || {}).sim_switch ? _('Switches to the alternate usable USIM. No arbitrary target slot is selected.') : d.sim_switch_reason || _('Two usable USIMs are required.')) ]),
-			section(_('Exact frequency / cell lock'), [E('input', { disabled: '', placeholder: 'EARFCN / PCI', 'aria-label': _('Exact channel lock unavailable') }), E('p', {}, d.channel_lock_reason || _('Exact channel locking is not qualified.')) ])
+			section(_('Exact frequency / cell lock'), [ E('p', {}, d.channel_lock_reason || _('Exact channel locking is not available on this modem.')) ])
 		]);
 	},
 	refresh: function() {
 		var self = this;
 		return this.fetchStatus().then(function(data) {
-			var before = JSON.stringify([self.data.supported_bands, self.data.modes, self.data.sim, self.data.previous, self.data.saved_policy, self.data.reapply_boot, self.data.boot_apply]);
-			var after = JSON.stringify([data.supported_bands, data.modes, data.sim, data.previous, data.saved_policy, data.reapply_boot, data.boot_apply]);
-			data.dashboard_write_allowed = self.data.dashboard_write_allowed === true;
+			var before = JSON.stringify([self.data.supported_bands, self.data.modes, self.data.sim, self.data.previous, self.data.saved_policy, self.data.reapply_boot, self.data.boot_apply, self.data.state_settable]);
+			var after = JSON.stringify([data.supported_bands, data.modes, data.sim, data.previous, data.saved_policy, data.reapply_boot, data.boot_apply, data.state_settable]);
 			self.data = data; dom.content(self.statusNode, self.readout(data));
 			if (before !== after && (!self.busy || self.simSwitchPending)) dom.content(self.controlNode, self.controls(data));
 			self.updateButtons();
@@ -213,7 +227,7 @@ return view.extend({
 		this.controlNode = E('div', {}, this.controls(data));
 		this.updateButtons();
 		poll.add(L.bind(this.refresh, this), 10);
-		return E('div', { 'class': 'cbi-map' }, [ E('h2', {}, _('Wayne Radio')), this.statusNode, this.controlNode ]);
+		return E('div', { 'class': 'cbi-map' }, [ E('h2', {}, modemLabel('Radio')), this.statusNode, this.controlNode ]);
 	},
 	handleSaveApply: null,
 	handleSave: null,

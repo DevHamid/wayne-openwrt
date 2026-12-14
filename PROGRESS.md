@@ -26,6 +26,42 @@ against fake hardware (59 checks), and the modem page was rendered in a headless
 browser to confirm the Wi-Fi button stays enabled and the confirmation dialog tells
 the truth. **Not yet verified on the phone** — that needs a build containing this
 change.
+## Radio page controls are no longer greyed out — merged to main (14 Dec)
+
+On **Network → Wayne Radio**, three things were locked for no good reason and
+one control was a lie:
+
+- **Band and network-mode selection** greyed out whenever the modem was
+  *connected* — which is the normal state of a pocket modem. The page kept its
+  own list of "safe" states that could never contain the real one. The backend
+  now publishes that decision (`state_settable`) and the page just reads it, so
+  one source of truth. A connected modem is settable: applying a mask drops the
+  data bearer and the modem re-registers by itself. `connecting` stays refused
+  (wait a few seconds); `searching` stays settable on purpose, because that is
+  how you recover after a mask that excluded the serving band.
+- **Switch to other SIM** needed a *dashboard* permission that the Radio page's
+  own permission set never grants. The switch now runs through the radio write
+  endpoint (`wayne-radio-ctl sim`), which reuses the already-qualified UIM
+  primary-GW path, so the Radio page needs only its own write permission.
+- **Arming is one click.** The arm button no longer waits for a fresh radio
+  sample, and once armed the controls stay live (the arm flag is saved in UCI).
+  The arm interlock itself was kept on purpose: it is what makes a wrong band
+  mask survivable, so the shipped default is still "not armed".
+- **Exact EARFCN / PCI lock**: the disabled `EARFCN / PCI` input is gone. Stock
+  ModemManager and qmicli simply have no channel setter, so the page now says so
+  in words instead of showing a permanently disabled box.
+- **Boot re-apply of a saved band/mode policy is ON by default** in the shipped
+  config (it survives `sysupgrade -c`; `/etc/config/` is in the keep list).
+
+Verified offline (`node scripts/test-wayne-radio.cjs`, 25 passed;
+`python3 scripts/test-2410.py`, 38 tests; `python3 scripts/test-dashboard.py`, 5
+tests) and on the phone's own `ucode` with the new library (24 native checks,
+no QRTR/QMI socket opened). A real captured radio snapshot replayed through both
+the old and the new view shows the exact before/after: old view + connected modem
+= band/mode disabled; new view = enabled, and the SIM button no longer asks the
+dashboard for permission. **Not** verified: a live browser render, a real band
+write, a real SIM switch, or a reboot with the new ROM — the running image still
+carries the old view. [Evidence note](docs/evidence/wayne-radio-gating-20261214.md).
 
 ## Automatic low-battery shutdown — merged to main (12 Dec)
 

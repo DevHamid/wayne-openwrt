@@ -41,7 +41,15 @@ test('band planner accepts only supported band tokens and refuses unsafe state',
   assert.throws(() => c.plan_change(g, 'bands', 'eutran-99'));
   assert.throws(() => c.plan_change(g, 'bands', ''));
   assert.throws(() => c.plan_change(g, 'bands', 'eutran-1|eutran-1'));
-  assert.throws(() => c.plan_change({...g, state: 'connected'}, 'bands', 'eutran-1'));
+  // 'connected' is the normal state of this pocket modem: the setter drops the
+  // bearer and MM re-registers, so it must stay settable. 'searching' is the
+  // recovery path after a mask excluded the serving band.
+  for (const state of ['connected', 'searching', 'enabled']) {
+    assert.deepEqual(plain(c.plan_change({...g, state}, 'bands', 'eutran-1')), ['--set-current-bands=eutran-1'], state + ' must stay settable');
+  }
+  for (const state of ['connecting', 'disconnected', 'locked', 'disabled']) {
+    assert.throws(() => c.plan_change({...g, state}, 'bands', 'eutran-1'), state + ' must be refused');
+  }
   assert.throws(() => c.plan_change({...g, plugin: 'generic'}, 'bands', 'eutran-1'));
   assert.deepEqual(plain(c.plan_change(g, 'modes', '2g|3g|4g;4g')), ['--set-allowed-modes=2g|3g|4g', '--set-preferred-mode=4g']);
   assert.throws(() => c.plan_change(g, 'modes', '4g;none'), 'unadvertised LTE-only must be refused');
@@ -77,6 +85,9 @@ test('snapshot output is allowlisted and preserves serving cell vs neighbors', (
   assert.equal(out.serving.cell_id, 72996641); assert.equal(out.cells.length, 2);
   assert.equal(out.capabilities.sim_switch, false); assert.equal(out.capabilities.channel_lock, false);
   assert.equal(out.capabilities.lte_only, false);
+  // The view consumes this flag instead of keeping its own copy of the state list.
+  assert.equal(out.state_settable, true, 'a connected modem must publish a settable state');
+  assert.equal(c.make_status({...info, generic:{...info.generic, state:'connecting'}}, {}, [], '', {slots:[]}).state_settable, false);
   assert.ok(!JSON.stringify(out).includes('PRIVATE'));
 });
 test('backend refuses an unarmed write before opening any modem command', () => {
@@ -94,7 +105,7 @@ test('backend refuses an unarmed write before opening any modem command', () => 
   assert.equal(JSON.parse(output.join('')).ok, false);
   assert.equal(calls.length, 0);
 });
-test('installed UI renders readout and does not offer unsupported SIM/channel writes', () => {
+test('installed UI renders readout and ships no dead channel-lock control', () => {
   const uiPath = path.join(__dirname, '../overlay-openwrt/www/luci-static/resources/view/wayne-modem/radio.js');
   assert.ok(fs.existsSync(uiPath), 'LuCI radio page must be shipped');
   const text = fs.readFileSync(uiPath, 'utf8');
@@ -102,10 +113,27 @@ test('installed UI renders readout and does not offer unsupported SIM/channel wr
   assert.ok(text.includes('EARFCN'));
   assert.ok(text.includes('sim_switch_reason'));
   assert.ok(!text.includes('innerHTML'));
+  // The exact channel lock is unavailable on this firmware: ship the reason as
+  // text, never a permanently disabled input that implies a feature exists.
+  assert.ok(!/E\('input'/.test(text), 'no dead input may be shipped on the radio page');
+  assert.ok(!text.includes('EARFCN / PCI'));
+  assert.ok(text.includes('channel_lock_reason'));
+  // The view must consume the backend's state flag instead of its own list.
+  assert.ok(text.includes('state_settable'));
+  assert.ok(!text.includes("['registered', 'enabled', 'searching']"));
+  // No dashboard ACL probe: writes go through the radio endpoint.
+  assert.ok(!text.includes("object: 'wayne.dashboard'"), 'the view must not declare a dashboard rpc');
+  assert.ok(!text.includes('dashboard_write_allowed'));
+  assert.ok(text.includes('fs.exec(CONTROL'));
   const page = new Function('view', 'rpc', text)({extend: x => x}, {declare: () => () => Promise.resolve({})});
   assert.equal(typeof page.render, 'function');
   assert.equal(page.isFresh({cache_stale:false,age_seconds:10,ts:1}), true);
   assert.equal(page.isFresh({cache_stale:true,age_seconds:1000}), false);
+});
+test('shipped config arms nothing but re-applies the saved policy by default', () => {
+  const cfg = fs.readFileSync(path.join(__dirname, '../overlay-openwrt/etc/config/wayne-radio'), 'utf8');
+  assert.match(cfg, /option reapply_boot '1'/, 'boot re-apply must be on by default');
+  assert.match(cfg, /option allow_changes '0'/, 'the arm interlock must not be removed');
 });
 
 function backend(args, options = {}) {
@@ -153,6 +181,12 @@ function backend(args, options = {}) {
       else if (command.includes('--nas-get-lte-cphy-ca-info')) text = "Primary Cell Info\nPhysical Cell ID: '44'\nLTE Band: 'eutran-1'\nNo Secondary Cells\n";
       else if (command.includes('--nas-get-rf-band-info')) text = "Radio Interface: 'lte'\nActive Band Class: 'eutran-1'\nActive Channel: '500'\n";
       else if (command.includes('--uim-get-card-status')) text = "Primary GW: slot '1', application '1'\nSlot [1]:\nCard state: 'present'\n";
+      else if (command.includes('wayne.dashboard') && command.includes('control')) {
+        if (!command.includes('"action":"sim"') || !command.includes('"confirmation":"confirm-sim-switch"'))
+          throw new Error('SIM action must carry the dashboard confirmation token: ' + command);
+        text = JSON.stringify(options.simResult || { ok: true, verified: true,
+          detail: 'SIM provisioning moved to slot 2 and mobile data reconnected' });
+      }
       else if (command.includes('--output-json')) text = JSON.stringify({modem:info});
       else if (command.includes('/bin/sleep')) { if (options.registrationLost) {generic.state = 'searching'; info['3gpp']['registration-state'] = 'searching';} }
       else if (command.includes('logger')) { calls.push(command); return {read: () => '', close: () => 0}; }
@@ -185,7 +219,7 @@ test('control validates confirmation and capabilities, sends one setter, then ve
   const failed = backend(['control','bands','eutran-1','confirm-radio-change'],{writeFailure:true});
   assert.equal(failed.result.ok,false);
   assert.equal(failed.calls.filter(x => x.includes('--set-current-bands')).length,1);
-  for (const [action,value,confirm] of [['sim','2','confirm-radio-change'],['frequency','500','confirm-radio-change'],['bands','eutran-1','no']]) {
+  for (const [action,value,confirm] of [['frequency','500','confirm-radio-change'],['bands','eutran-1','no'],['sim','','no']]) {
     const no = backend(['control',action,value,confirm]);
     assert.equal(no.result.ok,false); assert.equal(no.calls.length,0);
   }
@@ -193,6 +227,24 @@ test('control validates confirmation and capabilities, sends one setter, then ve
     const no = backend(['control',action,value,'confirm-radio-change']);
     assert.equal(no.result.ok,false); assert.ok(!no.calls.some(x => x.includes('--set-')));
   }
+});
+
+test('SIM switch is routed through the radio write endpoint, not the dashboard ACL', () => {
+  const ok = backend(['control', 'sim', '', 'confirm-radio-change']);
+  assert.equal(ok.result.ok, true);
+  assert.equal(ok.result.action, 'sim');
+  assert.match(ok.result.detail, /slot 2/);
+  assert.equal(ok.calls.filter(x => x.includes('wayne.dashboard')).length, 1);
+  assert.ok(!ok.calls.some(x => /--uim-change-provisioning|--set-/.test(x)),
+    'the radio backend must not re-implement the UIM request');
+  const refused = backend(['control', 'sim', '', 'confirm-radio-change'], { armed: false });
+  assert.equal(refused.result.ok, false);
+  assert.match(refused.result.detail, /disarmed/);
+  assert.equal(refused.calls.length, 0);
+  const failed = backend(['control', 'sim', '', 'confirm-radio-change'],
+    { simResult: { ok: false, detail: 'A second USIM must be present to switch; only 1 card is usable' } });
+  assert.equal(failed.result.ok, false);
+  assert.match(failed.result.detail, /second USIM/);
 });
 
 test('a verified band or mode change is stored for boot re-apply; an unverified one is not', () => {
@@ -313,7 +365,7 @@ test('cache freshness uses device uptime, not the skewed device wall clock', () 
   assert.equal(stale.result.cache_stale, true);
   assert.equal(backend(['cached']).result.present, false);
 });
-function radioHarness(access = true, options = {}) {
+function radioHarness(options = {}) {
   const calls = [];
   // Model LuCI dom.append semantics: arrays are accepted only at the immediate
   // E() child boundary. Nested arrays become text, reproducing the original bug.
@@ -333,65 +385,94 @@ function radioHarness(access = true, options = {}) {
     return el;
   }
   const uiPath = path.join(__dirname, '../overlay-openwrt/www/luci-static/resources/view/wayne-modem/radio.js');
-  const page = new Function('view', 'rpc', 'E', '_', 'L', 'poll', 'window', 'ui', 'dom', fs.readFileSync(uiPath, 'utf8'))(
-    {extend: x => x}, {declare: spec => (...args) => {
-      calls.push({object:spec.object, method:spec.method, args});
-      if (spec.object === 'session') {
-        assert.deepEqual(spec.expect, {access:false});
-        // LuCI rpc.declare() extracts the expect key: callers receive a boolean,
-        // not the raw session.access response object { access: true }.
-        return access instanceof Error ? Promise.reject(access) : Promise.resolve(access);
-      }
-      return Promise.resolve({ok:true, detail:'SIM request accepted'});
-    }}, E, x => x,
+  const page = new Function('view', 'rpc', 'E', '_', 'L', 'poll', 'window', 'ui', 'dom', 'fs', 'uci', fs.readFileSync(uiPath, 'utf8'))(
+    {extend: x => x},
+    // Any rpc.declare() left in the view would be recorded here; the page must
+    // not need one at all: writes go through the ACLed file endpoint.
+    {declare: spec => (...args) => { calls.push({object:spec.object, method:spec.method, args}); return Promise.resolve({ok:true}); }},
+    E, x => x,
     {hasViewPermission: () => options.writable !== false, bind: (f, self) => f.bind(self)}, {add: () => {}},
     {confirm: () => true}, {addNotification: () => {}},
-    {content: (node, child) => { node.children = []; node.appendChild(child); }});
-  const data = {present:true, cache_stale:false, age_seconds:1, ts:100, state:'registered', write_enabled:true,
-    supported_bands:['eutran-1'], current_bands:['eutran-1'], modes:[{value:'4g;none',label:'LTE'}],
-    capabilities:{bands:true,modes:true,sim_switch:true}, dashboard_write_allowed:true, sim:{slots:[]}};
+    {content: (node, child) => { node.children = []; node.appendChild(child); }},
+    {exec: (script, args) => {
+      calls.push({exec: script, args});
+      if (options.execDenied) return Promise.reject(new Error('Permission denied'));
+      if (options.execFailure) return Promise.resolve({code: 1, stdout: 'not json', stderr: 'Backend busy'});
+      return Promise.resolve({code: 0, stderr: '',
+        stdout: JSON.stringify(options.execResult || {ok: true, verified: true, detail: 'SIM provisioning moved to slot 2'})});
+    }},
+    // Hostname-derived page title (LuCI 'require uci'): no hostname in the fixture.
+    {get: () => null});
+  const data = {present:true, cache_stale:false, age_seconds:1, ts:100, state:'connected', state_settable:true,
+    write_enabled:true, supported_bands:['eutran-1'], current_bands:['eutran-1'],
+    modes:[{value:'4g;none',label:'LTE'}], capabilities:{bands:true,modes:true,sim_switch:true}, sim:{slots:[]}};
   page.fetchStatus = () => Promise.resolve(JSON.parse(JSON.stringify(data)));
   return {page, data, calls};
 }
 test('rendered control tree attaches band/mode selects and buttons without stringified elements', () => {
   const {page, data} = radioHarness();
   const root = page.render(data);
-  for (const node of [page.bandSelect, page.modeSelect, page.bandButton, page.modeButton, page.persistButton, page.simButton]) {
+  for (const node of [page.bandSelect, page.modeSelect, page.bandButton, page.modeButton, page.persistButton, page.simButton, page.armButton]) {
     assert.ok(root.contains(node), 'interactive control must be attached to rendered root');
   }
   assert.ok(!root.textContent.includes('[object '), 'no nested-array HTMLElement placeholders');
   assert.equal(page.simButton.disabled, false);
+  assert.equal(page.bandButton.disabled, false, 'an armed, connected modem must allow band writes');
+  assert.equal(page.modeButton.disabled, false);
   page.data.cache_stale = true; page.updateButtons();
   assert.equal(page.simButton.disabled, true, 'stale SIM state cannot switch');
   assert.equal(page.bandButton.disabled, true);
+  assert.equal(page.armButton.disabled, false, 'arming is a local latch and survives a stale sample');
+});
+test('band and mode gating follows the backend state flag, not a private state list', () => {
+  const {page, data} = radioHarness();
+  for (const state of ['connected', 'registered', 'searching', 'enabled']) {
+    page.render({...data, state, state_settable: true});
+    assert.equal(page.bandButton.disabled, false, state + ' must be settable');
+    assert.equal(page.modeButton.disabled, false, state + ' must be settable');
+  }
+  for (const state of ['connecting', 'disconnected', 'locked']) {
+    page.render({...data, state, state_settable: false});
+    assert.equal(page.bandButton.disabled, true, state + ' must not be settable');
+    assert.equal(page.modeButton.disabled, true, state + ' must not be settable');
+    assert.equal(page.armButton.disabled, false, 'arm stays available while the modem settles');
+  }
+  // A cache written by an older backend carries no flag: fail closed.
+  page.render({...data, state_settable: undefined});
+  assert.equal(page.bandButton.disabled, true);
+  // The arm interlock still gates every write.
+  page.render({...data, write_enabled: false, state_settable: true});
+  assert.equal(page.bandButton.disabled, true);
+  assert.equal(page.modeButton.disabled, true);
+  assert.equal(page.simButton.disabled, true);
+  assert.equal(page.armButton.disabled, false);
 });
 (async function() {
-  const {page, calls} = radioHarness(true);
+  const {page, calls} = radioHarness();
   const loaded = await page.load();
-  assert.equal(loaded.dashboard_write_allowed, true, 'boolean session.access grant must enable dashboard writes');
   page.render(loaded);
   assert.equal(page.simButton.disabled, false, 'SIM switch is enabled on first render, without waiting for a poll');
-  assert.deepEqual(calls[0], {object:'session', method:'access', args:['ubus','wayne.dashboard','control']});
+  assert.equal(calls.some(c => c.object === 'session'), false, 'the page must not probe the dashboard ACL');
   await page.refresh();
-  assert.equal(page.data.dashboard_write_allowed, true, 'polls preserve the session grant');
   await page.switchSim();
-  assert.deepEqual(calls.filter(c => c.object === 'wayne.dashboard'),
-    [{object:'wayne.dashboard', method:'control', args:['sim',false,'confirm-sim-switch']}]);
+  assert.deepEqual(calls.filter(c => c.exec),
+    [{exec:'/usr/lib/wayne/wayne-radio-ctl', args:['sim','', 'confirm-radio-change']}],
+    'SIM switching must go through the radio write endpoint');
   assert.equal(page.simButton.disabled, false, 'switch completion releases the busy gate');
-  tests++; console.log('PASS boolean dashboard grant reaches first render, poll and confirmed SIM action');
+  tests++; console.log('PASS SIM switch uses the radio write endpoint on first render, poll and action');
 
-  for (const access of [false, null, 1, {access:true}, new Error('session denied')]) {
-    const {page, calls} = radioHarness(access);
-    page.render(await page.load());
-    assert.equal(page.data.dashboard_write_allowed, false, 'only a strict boolean grant permits writes');
-    assert.equal(page.simButton.disabled, true);
-    await page.switchSim();
-    assert.equal(calls.some(c => c.object === 'wayne.dashboard'), false);
-  }
-  tests++; console.log('PASS denied, malformed and failed access checks never send a SIM action');
+  const denied = radioHarness({execDenied: true});
+  denied.page.render(await denied.page.load());
+  await denied.page.switchSim();
+  assert.equal(denied.calls.filter(c => c.exec).length, 1, 'a denied exec is not retried');
+  const garbage = radioHarness({execFailure: true});
+  garbage.page.render(await garbage.page.load());
+  await garbage.page.switchSim();
+  assert.equal(garbage.calls.filter(c => c.exec).length, 1);
+  tests++; console.log('PASS a denied or unparsable radio write endpoint is reported once, never retried');
 
   for (const gate of ['stale', 'missing-age', 'absent', 'unsupported', 'read-only', 'busy', 'disarmed']) {
-    const {page, calls} = radioHarness(true, {writable:gate !== 'read-only'});
+    const {page, calls} = radioHarness({writable:gate !== 'read-only'});
     const data = await page.load();
     if (gate === 'stale') data.cache_stale = true;
     if (gate === 'missing-age') delete data.age_seconds;
@@ -402,7 +483,7 @@ test('rendered control tree attaches band/mode selects and buttons without strin
     if (gate === 'busy') { page.busy = true; page.updateButtons(); }
     assert.equal(page.simButton.disabled, true, gate + ' must still disable SIM switching');
     await page.switchSim();
-    assert.equal(calls.some(c => c.object === 'wayne.dashboard'), false, gate + ' cannot send a SIM action');
+    assert.equal(calls.some(c => c.exec), false, gate + ' cannot send a SIM action');
   }
   tests++; console.log('PASS freshness, presence, capability, view permission and busy gates remain enforced');
   console.log('TOTAL ' + tests + ' passed');

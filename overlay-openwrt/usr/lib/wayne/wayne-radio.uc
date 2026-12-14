@@ -238,9 +238,24 @@ function persist_policy(g, action, value) {
 	cfg.set('wayne-radio', 'policy', 'ts', sprintf('%d', time()));
 	return !!(cfg.save('wayne-radio') && cfg.commit('wayne-radio'));
 };
+// SIM switching reuses the Home dashboard's qualified UIM primary-GW path
+// (fresh card read, disconnect, one provisioning request, read-back verify).
+// It is invoked from here so the whole Radio write surface stays behind the
+// luci-app-wayne-radio ACL instead of widening the dashboard ACL for the page.
+function sim_switch() {
+	let r = run(['/usr/bin/ubus', 'call', 'wayne.dashboard', 'control',
+		'{"action":"sim","enabled":false,"confirmation":"confirm-sim-switch"}']);
+	let out = decoded(r.text);
+	if (!out || type(out) != 'object')
+		return { ok: false, action: 'sim', ts: time(),
+			detail: r.rc == 0 ? 'SIM switch returned no result' : 'SIM switch request failed' };
+	out.action = 'sim';
+	if (out.ts == null) out.ts = time();
+	return out;
+};
 function control(action, value, confirmation) {
-	if (index(['arm', 'disarm', 'bands', 'modes', 'clear', 'persist_on', 'persist_off'], action) < 0)
-		die('Unsupported action: SIM and channel writes are disabled on Wayne');
+	if (index(['arm', 'disarm', 'bands', 'modes', 'clear', 'persist_on', 'persist_off', 'sim'], action) < 0)
+		die('Unsupported action: exact EARFCN/PCI channel writes are disabled on Wayne');
 	if (confirmation != 'confirm-radio-change') die('Explicit confirmation required');
 	if (action == 'arm' || action == 'disarm') {
 		cfg.set('wayne-radio', 'main', 'allow_changes', action == 'arm' ? '1' : '0');
@@ -265,6 +280,7 @@ function control(action, value, confirmation) {
 		return { ok: true, applied: false, detail: 'Saved radio policy cleared; the modem keeps its current settings until the next change' };
 	}
 	if (cfg.get('wayne-radio', 'main', 'allow_changes') != '1') die('Radio writes are disarmed');
+	if (action == 'sim') return sim_switch();
 	if (readfile('/sys/class/modem-boot/modem0/state') != 'online\n') die('Modem is not online');
 	let info = overview(), path = info['dbus-path'], g = info.generic;
 	let argv = plan_change(g, action, value);

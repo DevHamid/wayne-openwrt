@@ -349,7 +349,10 @@ with `OK`; shell syntax and `git diff --check` passed. The applied value is writ
 (`wayne-radio.policy`) **only after** verified modem readback; refused values
 are never stored.
 
-Restoring it is opt-in and guarded (`wayne-radio.main.reapply_boot`, default `0`):
+Restoring it is guarded (`wayne-radio.main.reapply_boot`), and since the
+radio-gating fix it ships **enabled** (`'1'`): a saved policy is meant to survive
+a reboot. The test below was run with it set to `0` by hand, so that run proves
+the manual opt-in path, not the shipped default.
 
 - `S99wayne-radio-boot` runs `/usr/lib/wayne/wayne-radio-boot`, which exits unless
   the owner enabled boot re-apply, waits for a registered modem (the DPM/UIM/MM
@@ -437,7 +440,7 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 |---|---|---|
 | **Network → Wireless** | Native OpenWrt wireless configuration: SSID, security, band/channel, enablement. | The tested AP uses WPA2 and is editable here. A clean-flash PHY failure still blocks the page from managing a working radio until the kernel fix is installed. |
 | **Network → Wayne Modem** | Live modem status and control: state, registration, LTE RSRP/RSRQ/RSSI/SNR, and the connected data bearer (interface, IPv4/IPv6 address, gateway, DNS, MTU, RX/TX bytes, session duration). Connect/Disconnect/Enable/Disable and APN are here. | Reads the **connected data bearer** (the bearer carrying `rmnet_data0`), not the empty default-attach EPS bearer, so the data fields show live values. Verified on device: `rmnet_data0`, `10.104.107.151/28`, gateway, DNS, MTU 1500, growing RX/TX. IPv6 shows `--` when the carrier assigns none. |
-| **Network → Wayne Radio** | Radio readout (operator, serving + neighboring cells, active RF band/frequency, SIM slots) plus band-mask and network-mode controls. | Band-mask and network-mode controls are armed-gated, validated against the modem's supported list, and read back after apply; they refuse to run while a bearer is connected. A verified setting is saved to UCI and, when the owner enables **boot re-apply**, restored after the modem registers (best effort: unadvertised values are skipped, serving-band coverage is checked, registration must hold or the previous policy is restored once). SIM switching is disabled pending provisioning/DDS qualification (not proven hardware impossibility); the captured UIM Get Slot Status read returns NotSupported. Exact EARFCN/PCI lock is also disabled because stock MM/qmicli has no qualified channel setter — neither unsupported control is persisted, since there is nothing safe to restore. |
+| **Network → Wayne Radio** | Radio readout (operator, serving + neighboring cells, active RF band/frequency, SIM slots) plus band-mask, network-mode and data-SIM controls. | Band-mask and network-mode controls are armed-gated (arm once, then live), validated against the modem's supported list, and read back after apply. The write state is published by `radio-lib.uc` (`write_state`: registered / connected / enabled / searching), so an armed, connected modem is settable — the setter drops the bearer and MM re-registers; `connecting`/detached states stay refused and `searching` stays settable as the recovery path after a mask that excluded the serving band. A verified setting is saved to UCI and, with **boot re-apply on by default**, restored after the modem registers (best effort: unadvertised values are skipped, serving-band coverage is checked, registration must hold or the previous policy is restored once). Data-SIM switching runs the qualified UIM primary-GW path through the radio write endpoint (`wayne-radio-ctl sim`), so it needs the `luci-app-wayne-radio` write grant only — not the dashboard ACL. Exact EARFCN/PCI lock is **not offered at all**: stock MM/qmicli has no channel setter, so the page states the limitation as text instead of showing a dead input. |
 
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 

@@ -620,7 +620,7 @@ class RadioPackagingTests(unittest.TestCase):
                 self.assertEqual((root / rel).read_bytes(), (BASE / 'overlay-openwrt' / rel).read_bytes())
             self.assertEqual((root / 'etc/rc.d/S96wayne-radio').readlink(), Path('../init.d/wayne-radio'))
             self.assertEqual((root / 'etc/rc.d/S99wayne-radio-boot').readlink(), Path('../init.d/wayne-radio-boot'))
-            self.assertIn("option reapply_boot '0'", (root / 'etc/config/wayne-radio').read_text())
+            self.assertIn("option reapply_boot '1'", (root / 'etc/config/wayne-radio').read_text())
             self.assertIn("option allow_changes '0'", (root / 'etc/config/wayne-radio').read_text())
             acl = json.loads((root / 'usr/share/rpcd/acl.d/luci-app-wayne-radio.json').read_text())['luci-app-wayne-radio']
             self.assertEqual(set(acl['read']['file']), {'/usr/lib/wayne/wayne-radio-status'})

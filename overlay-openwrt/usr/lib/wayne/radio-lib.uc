@@ -34,11 +34,22 @@ export function parse_mode(label) {
 		value: join('|', split(m[1], ', ')) + ';' + m[3] };
 };
 
+// Single source of truth for "a band/mode write is allowed in this MM state".
+// ModemManager reports 'connected' (registered with an active bearer) as the
+// normal state of this pocket modem, so a registered-with-bearer modem must
+// stay settable: the setter drops the bearer and MM re-registers. 'searching'
+// stays settable on purpose - it is the recovery path after a mask that
+// excluded the serving band. Only transient attach ('connecting') and
+// detached/locked states are refused.
+export function write_state(state) {
+	return index(['registered', 'connected', 'enabled', 'searching'], state) >= 0;
+};
+
 // Return an argv, never a shell fragment. No vendor fallback and no retries.
 export function plan_change(g, action, value) {
 	if (g.plugin != 'qcom-soc') die('Not the Wayne qcom-soc modem');
-	if (index(['registered', 'enabled', 'searching'], g.state) < 0)
-		die('Disconnect the active bearer before changing radio settings');
+	if (!write_state(g.state))
+		die('Wait for the modem to finish attaching before changing radio settings');
 	if (action == 'bands') {
 		if (!value || length(value) > 512 || !match(value, /^[a-z0-9-]+(\|[a-z0-9-]+)*$/))
 			die('Invalid band list');
@@ -159,10 +170,13 @@ export function make_status(info, signal, cell_lines, rf_text, sim) {
 		capabilities: { sim_switch: sim_can_switch(sim || {}), channel_lock: false, lte_only: false,
 			bands: length(g['supported-bands'] || []) > 0,
 			modes: length(g['supported-modes'] || []) > 0 },
+		// Published by the backend so the LuCI view never keeps its own copy of
+		// the state list (that drift is what greyed the band/mode buttons).
+		state_settable: write_state(g.state),
 		sim_switch_reason: sim_can_switch(sim || {})
 			? 'Data-SIM switching is supported by moving the UIM primary-GW provisioning session to the other card. Use Switch to other SIM here or Switch SIM on the Pocket Modem home dashboard; both use the same confirmed action.'
 			: 'Data-SIM switching needs a present USIM with a readable application in both slots. Only one card is currently usable.',
-		channel_lock_reason: 'No qualified stock MM/qmicli EARFCN or PCI setter. Band masks restrict frequency ranges, not individual channels or cells.' };
+		channel_lock_reason: 'Not available on Wayne: stock ModemManager and qmicli expose no EARFCN or PCI setter (qmicli --nas-set-system-selection-preference only takes RAT and MCC/MNC). A band mask is the finest lock this page can apply.' };
 	let supported = g['supported-modes'] || [];
 	for (let i = 0; i < length(supported); i++) {
 		let mode = parse_mode(supported[i]);
