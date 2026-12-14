@@ -863,6 +863,46 @@ Check in order: client association and WPA2 handshake; AP interface membership i
 
 Separate SIM activation, LTE registration, data bearer, address, route/DNS, and carrier reachability. A successful HTTPS request to a permitted endpoint establishes the data path for that endpoint; it does not disprove a carrier walled-garden for other destinations. Do not change router software based only on a carrier-denied public test.
 
+### ModemManager refuses a `connection.d` helper ("not owned by root")
+
+Symptom: `netifd`'s `modemmanager` proto reports "modem available at
+/org/freedesktop/ModemManager1/Modem/N" and then hangs until its timeout; the interface
+ends up down with a stale address, the modem is left `disabled`, and
+`logread` carries:
+
+```
+<wrn> [connection status report dispatcher] Cannot run connection status report
+operation from /usr/lib/ModemManager/connection.d/10-report-down:
+File '/usr/lib/ModemManager/connection.d/10-report-down' not owned by root
+```
+
+Cause: the managed ModemManager ipk is compiled by the SDK on a CI runner, so its payload
+records the build user's ids (`1001:1001`) and `opkg` installs them verbatim. ModemManager
+will not execute a `connection.d` helper it does not consider root-owned; the refused
+connection-status report makes the bearer look not-connected, so the proto never completes
+setup, times out and disables the modem. Check with
+`find /usr/lib/ModemManager /usr/libexec/ModemManager -not -user root`.
+
+Fix (in the build, not on the device): `assemble-2410.py::normalise_ownership()` restores
+`0:0` across `bin etc lib sbin usr www` after all installs, and
+`check-router-rootfs.py::check_packaged_ownership()` fails the assembly if any packaged file
+is still non-root, so it cannot regress silently.
+
+### LTE bearer is up but the data path carries nothing
+
+`mmcli` reports `state: connected`, the bearer has an IPv4 address/gateway/MTU, `ip route`
+has the default route and `iptables -t nat` shows MASQUERADE counters rising — yet
+`curl http://1.1.1.1` times out. Compare the two counter planes before touching router
+config: `mmcli -b N` reports `bytes rx/tx` at the QMI layer while
+`/sys/class/net/rmnet_data0/statistics/{rx,tx}_packets` is the host side. On the 25.12.1
+image the modem counted ~467 KB received while the host interface saw no new packets, which
+places the loss in the IPA/rmnet path (endpoint/mux binding), not in routing, NAT or DNS.
+Bringing the link up by hand with the bearer's own address and route reproduces the timeout,
+so this is not a `netifd` addressing bug. ICMP alone is not evidence either way — this
+carrier filters it; test TCP to an IP literal.
+
+
+
 ### Modem restarts or watchdog reports DIAG starvation
 
 Confirm the image contains the current `wayne-diagd` buffer fix and kernel SSR notifier fix. Capture the modem/host logs and pstore evidence around the event. The fixes were made in source for the in-flight build; until tested on that image, treat repeat behavior as unresolved rather than claiming the device is stable.

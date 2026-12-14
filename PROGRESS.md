@@ -892,8 +892,21 @@ Both 24.10.4 and 25.12.1 now carry:
 
 ## Honest status
 
-- Modem is **not** fully working yet — it crash-loops at boot. The fix is in progress at the startup layer (not the kernel).
-- Everything else is in active polish. We publish both a 24 and a 25 build with a flashable zip **and** a sysupgrade image on every release.
+- **Wi-Fi works** on the running test image: the radio registers, `wlan0` broadcasts
+  the `ImmortalWrt` AP and passes traffic (verified live on the device today).
+- **Cellular still has a data-path bug.** The modem attaches, gets an LTE bearer and
+  a carrier IP (Telkomsel, `10.128.249.x`), the default route and NAT are correct —
+  but no reply traffic comes back, so nothing on the internet loads. The modem side
+  receives ~467 KB downlink while the host interface sees none, so the loss is in the
+  IPA/rmnet path, not in routing or DNS.
+- **Fixed today:** a packaging defect that made ModemManager refuse one of its own
+  helper scripts (`10-report-down` was owned by the build user, not root). That refusal
+  made the data connection look failed to the system, which then tore the modem down.
+  The build now restores root ownership and fails if any packaged file is not root-owned.
+- **Known rough edge:** after `ifdown/ifup` the connection can end up down with a stale
+  IP and the modem left disabled; a reboot recovers it. This is next on the list.
+- Everything else is in active polish. We publish both a 24 and a 25 build with a
+  flashable zip **and** a sysupgrade image on every release.
 
 ## Housekeeping (2026-12-12): saved an at-risk source snapshot
 
