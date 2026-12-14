@@ -911,6 +911,22 @@ Confirm the image contains the current `wayne-diagd` buffer fix and kernel SSR n
 
 Use the recovery ZIP for a full baseline install. The custom bundle is accepted only by the Wayne updater; native `/sbin/sysupgrade` and LuCI firmware upload are unsupported for it. See the [upgrade audit](docs/upgrade-release-audit.md) before relying on its rollback behavior.
 
+### The device does not come back after an OTA (wrong release lane)
+
+Both lanes are published from the same workflow, so the wrong asset is easy to grab: a `24.10.4` bundle and a `25.12.1` bundle look identical and both pass the container checks. Installing one over the other is a cross-release swap — the bootstrap carries `/etc/config` across verbatim, so a 25.12 tree ends up running a 24.10 `/etc` (or the reverse) and the system stops before the management link is configured. Observed signature: the USB gadget still enumerates (`Wayne M5`), the ECM interface has **carrier 0**, SSH times out, and the serial console prints nothing.
+
+Prevention (in the ROM since this change): `platform_check_image` reads the lane from the image's own `etc/wayne-build.json` and refuses a container from a different lane before any write, on both `sysupgrade --test` and the real upgrade. Override with `WAYNE_ALLOW_CROSS_RELEASE=1` only for a deliberate lane migration.
+
+Before flashing, confirm the asset matches the running lane:
+
+```sh
+grep rootfs /etc/wayne-build.json          # lane on the device
+ls -l /tmp/wayne-*.bin                      # the file you staged
+```
+
+If it already happened, the phone needs physical access (power-cycle / replug); no software path reaches it.
+
+
 ## 8. Evidence and topic records
 
 - [Current consumer status](PROGRESS.md)

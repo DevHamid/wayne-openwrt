@@ -36,6 +36,9 @@
 # docs/upgrade-release-audit.md before relying on rollback.
 
 WAYUP_MAGIC="WAYNEUP1"
+# Provenance of the RUNNING system; the cross-release guard compares its lane
+# against the image's. Overridable so the offline tests can point it elsewhere.
+WAYNE_PROVENANCE="${WAYNE_PROVENANCE:-/etc/wayne-build.json}"
 WAYUP_VERSION=1
 WAYUP_HEADER=152
 WAYUP_WRAPPER=/usr/lib/wayne/wayne-sysupgrade
@@ -57,6 +60,45 @@ fwtool_check_image() {
 
 wayup_error() {
     echo "platform_check_image: $*" >&2
+    return 1
+}
+
+# wayup_image_lane <image> <boot_size>: read the ROM lane ("24.10", "25.12")
+# from the rootfs payload's own etc/wayne-build.json. The lane is taken from the
+# image contents, never from the filename, so a renamed container cannot slip
+# past the cross-release guard. Prints nothing when the payload carries no
+# manifest (hand-built fixtures, older images).
+wayup_image_lane() {
+    tail -c "+$(( WAYUP_HEADER + $2 + 1 ))" "$1" 2>/dev/null |
+        tar -xzOf - etc/wayne-build.json 2>/dev/null |
+        sed -n 's/.*"rootfs"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
+        head -n 1
+}
+
+# wayup_check_release_lane <image> <boot_size>: refuse a container built for a
+# different ROM lane. Config is carried across the rootfs swap verbatim, so
+# installing a 25.12 tree over a 24.10 /etc (or the reverse) leaves a system
+# whose config no longer matches its rootfs and which does not come back. Both
+# lanes are published from the same workflow, so the wrong asset is easy to
+# grab; this is the guard that stops it before the boot partition is written.
+# WAYNE_ALLOW_CROSS_RELEASE=1 overrides, for a deliberate lane migration.
+wayup_check_release_lane() {
+    local image="$1" boot_size="$2" running image_lane running_lane
+
+    [ "${WAYNE_ALLOW_CROSS_RELEASE:-0}" = "1" ] && return 0
+    [ -r "$WAYNE_PROVENANCE" ] || return 0
+
+    running=$(sed -n 's/.*"rootfs"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+        "$WAYNE_PROVENANCE" 2>/dev/null | head -n 1)
+    [ -n "$running" ] || return 0
+
+    image_lane=$(wayup_image_lane "$image" "$boot_size")
+    [ -n "$image_lane" ] || return 0
+
+    running_lane=$(printf '%s\n' "$running" | cut -d. -f1-2)
+    [ "$running_lane" = "$(printf '%s\n' "$image_lane" | cut -d. -f1-2)" ] && return 0
+
+    wayup_error "image belongs to ROM lane $image_lane but this device runs $running; install the $running_lane asset (WAYNE_ALLOW_CROSS_RELEASE=1 only for a deliberate migration)"
     return 1
 }
 
@@ -120,6 +162,9 @@ wayup_check_image() {
         wayup_error "container length mismatch: $total bytes on disk, header declares $((WAYUP_HEADER + boot_size + rootfs_size))"
         return 1
     }
+
+    # Last gate before any write: same ROM lane as the running system.
+    wayup_check_release_lane "$image" "$boot_size" || return 1
 
     return 0
 }

@@ -2,12 +2,14 @@
 """Offline upgrade contracts; all device entrypoints are fixture-isolated."""
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -336,7 +338,7 @@ class PlatformHookTests(unittest.TestCase):
             decoder.chmod(0o755)
         return tools
 
-    def run_hook(self, function, *args, tools=None):
+    def run_hook(self, function, *args, tools=None, env_extra=None):
         """Source the real platform.sh and call one hook; report rc + output."""
         source = (BASE / 'overlay-openwrt/lib/upgrade/platform.sh').read_text()
         # Re-point the wrapper at a sentinel so platform_do_upgrade can be
@@ -350,12 +352,72 @@ class PlatformHookTests(unittest.TestCase):
         script = self.root / 'hook.sh'
         script.write_text(source + '\n' + function + ' "$@"\n')
         env = dict(os.environ, WRAPPER_CALLS=str(calls))
+        env.pop('WAYNE_PROVENANCE', None)
+        env.pop('WAYNE_ALLOW_CROSS_RELEASE', None)
+        if env_extra:
+            env.update(env_extra)
         if tools is not None:
             env['PATH'] = str(tools)
         result = subprocess.run(['/bin/sh', str(script), *args], env=env,
                                 capture_output=True, text=True, timeout=10)
         seen = calls.read_text() if calls.exists() else ''
         return result, seen
+
+    def image_for_lane(self, lane):
+        """A container whose rootfs payload really carries etc/wayne-build.json."""
+        tree = Path(tempfile.mkdtemp(dir=self.root))
+        (tree / 'etc').mkdir()
+        (tree / 'etc/wayne-build.json').write_text(
+            json.dumps({'rootfs': lane, 'kernel_sha256': 'x'}, indent=2) + '\n')
+        rootfs = self.root / f'rootfs-{lane}.tar.gz'
+        with tarfile.open(rootfs, 'w:gz') as archive:
+            archive.add(tree / 'etc', arcname='etc')
+        image = self.root / f'image-{lane}.bin'
+        subprocess.run([sys.executable, str(BASE / 'scripts/make-sysupgrade-bin.py'),
+                        str(self.boot), str(rootfs), str(image)],
+                       check=True, capture_output=True)
+        return image
+
+    def provenance_for_lane(self, lane):
+        path = self.root / f'wayne-build-{lane}.json'
+        path.write_text(json.dumps({'rootfs': lane}, indent=2) + '\n')
+        return {'WAYNE_PROVENANCE': str(path)}
+
+    def test_cross_release_image_is_refused_before_any_write(self):
+        """A 24.10 container must not install over a 25.12 system."""
+        image = self.image_for_lane('24.10.4')
+        env = self.provenance_for_lane('25.12.1')
+        result, seen = self.run_hook('platform_check_image', str(image), env_extra=env)
+        self.assertNotEqual(result.returncode, 0, 'cross-lane image was accepted')
+        self.assertIn('24.10', result.stderr)
+        self.assertIn('25.12.1', result.stderr)
+        self.assertEqual(seen, '', 'cross-lane image reached wayne-ota')
+        # Same guard on the write path, not just --test.
+        result, seen = self.run_hook('platform_do_upgrade', str(image), env_extra=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(seen, '', 'cross-lane image reached wayne-ota')
+
+    def test_same_lane_image_is_accepted(self):
+        for running, image in (('25.12.1', '25.12.1'), ('24.10.4', '24.10.4'),
+                               ('24.10.4', '24.10.5')):
+            with self.subTest(running=running, image=image):
+                env = self.provenance_for_lane(running)
+                result, _ = self.run_hook('platform_check_image',
+                                          str(self.image_for_lane(image)), env_extra=env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_cross_release_override_is_explicit(self):
+        env = self.provenance_for_lane('25.12.1')
+        env['WAYNE_ALLOW_CROSS_RELEASE'] = '1'
+        result, _ = self.run_hook('platform_check_image',
+                                  str(self.image_for_lane('24.10.4')), env_extra=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_lane_check_degrades_when_manifest_is_absent(self):
+        """Payloads without a provenance file (fixtures, old images) still pass."""
+        result, _ = self.run_hook('platform_check_image', str(self.image),
+                                  env_extra=self.provenance_for_lane('25.12.1'))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_image_check_without_od_uses_hexdump(self):
         tools = self.byte_reader_tools()

@@ -4,42 +4,37 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
-## Two builds, one download page — 14 Dec
+## Two builds, one download page — 14 Dec (beta12)
 
-Both current builds are published and downloadable from the project's Releases
-page, and each release page links to the other one:
+Both current builds are published on the project's Releases page, and each page
+links to the other:
 
-- **[24.10.4 build](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-24.10.4-beta10)** — the
+- **[24.10.4 build](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-24.10.4-beta12)** — the
   normal one, uses the older `opkg` package manager.
-- **[25.12.1 TESTBUILD](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-25.12.1-beta10)** — the
+- **[25.12.1 TESTBUILD](https://github.com/DevHamid/wayne-openwrt/releases/tag/testbuild-25.12.1-beta12)** — the
   newer system, uses `apk`. Still a test build.
 
-Each page has four things worth downloading: `wayne-openwrt-rom.zip` (the
-flashable one for recovery), `wayne-sysupgrade.bin` (the update image for a phone
-that already runs Wayne), `rootfs.tar.gz` and `rom-boot.img` (the pieces, for
-inspection or a manual install).
+Each page has the flashable `wayne-openwrt-rom.zip` (for recovery), the
+`wayne-sysupgrade.bin` update image (for a phone that already runs Wayne),
+`rootfs.tar.gz` and `rom-boot.img`.
 
-If you only remember two numbers, these are the flashables:
+| Build | File | Size | SHA256 |
+|---|---|---|---|
+| 24.10.4 | `wayne-sysupgrade.bin` | 229436664 | `50ddf2915296e4977659ff6041cc938593c4dcb3d3439a13f707b84e47c071c1` |
+| 24.10.4 | `rootfs.tar.gz` | 213888096 | `2f5f08642a1bbe214cedf72a484ad5023529bdb3b899ef9edd1dc19765aa1e7a` |
+| 25.12.1 | `wayne-sysupgrade.bin` | 227653573 | not re-downloaded this round |
+| 25.12.1 | `rootfs.tar.gz` | 213889690 | `5137508c7ec923827c0b8143787ea60d377c62b347da56b8f3b4dafe5ae832a0` |
 
-| Build | File | SHA256 |
-|---|---|---|
-| 24.10.4 | `wayne-openwrt-rom.zip` | `492d362434335c710af6b030a8dd0e0bd08d92e17fd994a1b9937774cfde0751` |
-| 24.10.4 | `wayne-sysupgrade.bin` | `2b79262d5738bd939737ed7e4005e6ceca0f7f18dfd88522e5906c749782797e` |
-| 25.12.1 | `wayne-openwrt-rom.zip` | `45de63d465c47bc96815d0faa7b4bc818f579dace09d7770f39c0a5869e5a49d` |
-| 25.12.1 | `wayne-sysupgrade.bin` | `729cb98eccd201d5c429be87cf91e45f2207c5bc3f3f424776effa57a303559b` |
+The 24.10 update image was downloaded back and its checksum matched the release
+exactly; the 25.12 numbers above come from that release's own `MANIFEST`, not
+from a local re-download.
 
-Both builds come from the same source commit and the same kernel, so they differ
-only in the system on top. The experimental USB rescue files
-(`boot-usb.img`, `rootfs-usb.img.xz`) sit on the 24.10.4 page; that track has
-never been tried on a phone.
+**One more thing both builds now enforce:** the update refuses to install a
+bundle from the *other* system. Before this change a 24.10 image would install
+happily onto a 25.12 phone, which mixes a 25.12 configuration with a 24.10
+system and leaves a device that does not come back. That is exactly what
+happened on 14 December (see "Where things actually stand" below).
 
-**Neither build has been flashed or booted.** They were downloaded back from the
-release page and checked byte-for-byte (every checksum above was re-computed
-locally, each ZIP opens cleanly and contains exactly the published boot image and
-rootfs, and the update image's header carries the same boot checksum), and the
-rootfs was unpacked to confirm this week's changes are really inside. That is
-packaging proof, not a device result. Back up first, and keep a known-good
-recovery route.
 
 ## One app for modem, radio and dashboard — 14 Dec
 
@@ -59,12 +54,19 @@ one confirms the finished image has exactly one Wayne app installed and no
 leftover copies of the old pages. In plain terms: the build fails instead of
 shipping a screen full of fake data.
 
-**Not flashed or booted yet** — these are build-time checks, not a device result.
 Both images were rebuilt with this change and finished green: 24.10 in Actions
-run 49325863352 (`wayne-sysupgrade.bin`, 229 440 271 B) and 25.12 in run
-49323243540 (`wayne-sysupgrade.bin`, 227 654 780 B). Each assembly ran those two
-checks against the package it had just downloaded, so the app really is inside
-the images that were produced. Nobody has booted either image on the phone.
+run 49335768491 and 25.12 in run 49335778625. Each assembly ran those two checks
+against the package it had just downloaded, so the app really is inside the
+images that were produced.
+
+**Build-time checks only** — nothing above is a device result.
+
+## Where things actually stand — 14 Dec
+
+- **Wi-Fi works.** On the running system the radio registers and the `wlan0` access point passes traffic.
+- **Cellular does not carry data.** The modem registers and gets a carrier address, but nothing reaches the phone: a request by bare IP address times out, and the modem's own counter shows hundreds of kilobytes received. Two separate defects were found. First, ModemManager refused its own `connection.d/10-report-down` helper because the package shipped it owned by user 1001; both builds now pack every file `root:root` and the build fails if one does not. Second, the rmnet/IPA data path stays unbound even when a connection is made by hand — that one is **not yet explained**, and it is the main open bug.
+- **The update attempt did not succeed.** The 24.10 image was installed on a phone running 25.12.1. The phone has not come back: the USB gadget still appears, but its network interface has no link, SSH times out and the serial console prints nothing. It needs a physical power-cycle or replug before any further device work.
+- **Lesson now enforced in the build** instead of in a note: an update from the other system is refused before anything is written.
 
 ## Opening the router now takes you to the modem page — 14 Dec
 
