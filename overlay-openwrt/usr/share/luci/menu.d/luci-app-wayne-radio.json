@@ -1,6 +1,6 @@
 {
   "admin/modem/wayne-radio": {
-    "title": "Wayne Radio",
+    "title": "Pocket Radio",
     "order": 25,
     "action": {
       "type": "view",

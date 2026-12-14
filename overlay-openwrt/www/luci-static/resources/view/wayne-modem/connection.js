@@ -3,9 +3,14 @@
 'require fs';
 'require poll';
 'require dom';
+'require uci';
 
 function shown(value) { return value == null || value === '' ? _('Unavailable') : String(value); }
 function row(label, value) { return E('tr', {}, [E('th', {}, label), E('td', {}, shown(value))]); }
+function modemLabel(kind) {
+	var hn = uci.get('system', '@system[0]', 'hostname');
+	return (hn != null && hn.trim() !== '') ? hn.trim() + "'s " + kind : 'Pocket ' + kind;
+}
 
 return view.extend({
 	refresh: function() {
@@ -33,9 +38,9 @@ return view.extend({
 	render: function() {
 		this.body = E('div', {}, _('Loading modem identity and connection…'));
 		this.notice = E('p', {role:'status'});
-		var root = E('div', {}, [E('h2', {}, _('Wayne Modem')), this.body, this.notice,
+		var root = E('div', {}, [E('h2', {}, modemLabel('Modem')), this.body, this.notice,
 			E('a', {'class':'cbi-button', href:L.url('admin','modem','dashboard') + '#ns-connection'}, _('Manage connection and APN on Dashboard')),
-			E('p', {}, _('Band, mode and SIM policy remain in Wayne Radio. This page only reads ModemManager.'))
+			E('p', {}, _('Band, mode and SIM policy remain in the radio page. This page only reads ModemManager.'))
 		]);
 		this.refresh(); poll.add(this.refresh.bind(this), 10); return root;
 	},

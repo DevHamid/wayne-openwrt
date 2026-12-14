@@ -1,6 +1,6 @@
 {
 	"admin/modem/wayne-modem": {
-		"title": "Wayne Modem",
+		"title": "Pocket Modem",
 		"order": 5,
 		"action": {
 			"type": "view",

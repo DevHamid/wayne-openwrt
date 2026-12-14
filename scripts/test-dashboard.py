@@ -47,8 +47,8 @@ class DashboardPackaging(unittest.TestCase):
             for path in (root / 'usr/share/luci/menu.d').glob('*.json'):
                 menus.update(json.loads(path.read_text()))
             self.assertEqual(menus['admin/modem']['action']['type'], 'firstchild')
-            expected = {'dashboard': 'Dashboard', 'wayne-modem': 'Wayne Modem',
-                        'wayne-radio': 'Wayne Radio', 'luci-app-sms-manager': 'SMS Manager'}
+            expected = {'dashboard': 'Dashboard', 'wayne-modem': 'Pocket Modem',
+                        'wayne-radio': 'Pocket Radio', 'luci-app-sms-manager': 'SMS Manager'}
             for name, title in expected.items():
                 entry = menus['admin/modem/' + name]
                 self.assertEqual(entry['title'], title)
@@ -57,6 +57,14 @@ class DashboardPackaging(unittest.TestCase):
                     view = root / ('www/luci-static/resources/view/' + entry['action']['path'] + '.js')
                     self.assertTrue(view.is_file(), str(view))
                     self.assertEqual(view.read_bytes(), (OVERLAY / view.relative_to(root)).read_bytes())
+            # Hostname-derived title generator is staged with the menu.
+            for rel in ('usr/lib/wayne/wayne-menu-title.uc',
+                        'etc/init.d/wayne-menu-title',
+                        'etc/uci-defaults/99-wayne-menu-title',
+                        'etc/hotplug.d/uci/11-wayne-menu-title'):
+                self.assertTrue((root / rel).is_file(), rel)
+            self.assertEqual((root / 'etc/rc.d/S95wayne-menu-title').readlink(),
+                             Path('../init.d/wayne-menu-title'))
             self.assertFalse(any(path.startswith('admin/network/wayne-') for path in menus))
             sms = menus['admin/modem/luci-app-sms-manager']
             self.assertEqual(sms['depends']['uci'], {'sms_manager': True})

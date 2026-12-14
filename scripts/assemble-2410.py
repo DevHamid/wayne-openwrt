@@ -837,7 +837,14 @@ def install_wayne_dashboard(repo, root):
 
 
 def install_wayne_modem_menu(repo, root):
-    """Own the dedicated parent independently of optional community packages."""
+    """Own the dedicated parent independently of optional community packages.
+
+    Also ship the hostname-derived menu-title generator: ucode backend, a boot
+    init job, a first-boot uci-defaults enabler, and a hotplug uci hook so a
+    live `uci commit system` hostname change re-runs it. LuCI's menu index
+    cache invalidates on the JSON file mtime, so a regenerated title shows up
+    on the next page load.
+    """
     paths = ['usr/share/luci/menu.d/' + name + '.json' for name in (
         'wayne-modem-section', 'luci-app-wayne-modem',
         'luci-app-wayne-radio', 'luci-app-sms-manager')]
@@ -845,6 +852,18 @@ def install_wayne_modem_menu(repo, root):
               for name in ('status', 'connection', 'radio')]
     for path in paths:
         copy(repo, root, 'overlay-openwrt/' + path, path, executable=False)
+    # Hostname-derived menu titles (boot + first-boot + live uci commit).
+    for path in ('usr/lib/wayne/wayne-menu-title.uc',
+                 'etc/init.d/wayne-menu-title',
+                 'etc/uci-defaults/99-wayne-menu-title',
+                 'etc/hotplug.d/uci/11-wayne-menu-title'):
+        copy(repo, root, 'overlay-openwrt/' + path, path,
+             executable=not path.endswith('.uc'))
+    rc = root / 'etc/rc.d'
+    rc.mkdir(parents=True, exist_ok=True)
+    link = rc / 'S95wayne-menu-title'
+    link.unlink(missing_ok=True)
+    link.symlink_to('../init.d/wayne-menu-title')
 
 
 def install_wayne_radio(repo, root):

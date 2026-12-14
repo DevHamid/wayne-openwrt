@@ -1,0 +1,10 @@
+#!/bin/sh /etc/rc.common
+START=95
+STOP=10
+
+start() {
+	/usr/bin/ucode /usr/lib/wayne/wayne-menu-title.uc
+}
+stop() {
+	:
+}
