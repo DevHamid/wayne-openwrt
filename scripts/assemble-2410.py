@@ -234,6 +234,8 @@ def install_wayne_wireless(root, repo):
          'etc/config/wireless', executable=False)
     copy(repo, root, 'overlay-openwrt/etc/uci-defaults/92-wifi-network',
          'etc/uci-defaults/92-wifi-network')
+    copy(repo, root, 'overlay-openwrt/etc/uci-defaults/93-wifi-guest',
+         'etc/uci-defaults/93-wifi-guest')
     # Installed after wpad's package: persist the vendor-kernel no-jail policy.
     copy(repo, root, 'overlay-openwrt/etc/init.d/wpad', 'etc/init.d/wpad')
 
@@ -801,7 +803,6 @@ def install_wayne_power_storage(repo, root):
         'usr/lib/wayne/charge-loop', 'usr/lib/wayne/sdcard-mount',
         'usr/libexec/rpcd/wayne.charge',
         'usr/share/rpcd/acl.d/luci-app-wayne-charge.json',
-        'www/luci-static/resources/view/status/include/01_wayne_charge.js',
     )
     for path in paths:
         copy(repo, root, 'overlay-openwrt/' + path, path,
@@ -824,7 +825,6 @@ def install_wayne_dashboard(repo, root):
         'usr/libexec/rpcd/wayne.dashboard',
         'usr/lib/wayne/dashboard.uc',
         'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json',
-        'www/luci-static/resources/view/status/include/00_wayne.js',
         'www/luci-static/resources/view/status/include/10_system.js',
         'www/luci-static/resources/view/wayne-modem/dashboard.css',
         'www/luci-static/resources/view/wayne-modem/modem-house.svg',

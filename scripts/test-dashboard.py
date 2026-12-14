@@ -25,7 +25,6 @@ class DashboardPackaging(unittest.TestCase):
             expected = [
                 'usr/libexec/rpcd/wayne.dashboard', 'usr/lib/wayne/dashboard.uc',
                 'usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json',
-                'www/luci-static/resources/view/status/include/00_wayne.js',
                 'www/luci-static/resources/view/status/include/10_system.js',
                 'www/luci-static/resources/view/wayne-modem/dashboard.css',
                 'www/luci-static/resources/view/wayne-modem/modem-house.svg',
@@ -37,6 +36,8 @@ class DashboardPackaging(unittest.TestCase):
                 self.assertTrue((root / rel).stat().st_mode & 0o111)
                 subprocess.run(['sh', '-n', str(root / rel)], check=True)
             self.assertFalse((root / 'usr/share/luci/menu.d').exists(), 'not a separate menu page')
+            self.assertFalse((root / 'www/luci-static/resources/view/status/include/00_wayne.js').exists(),
+                             'Pocket Modem Overview include must not be shipped')
 
     def test_dedicated_modem_menu_and_sms_are_installed_after_packages(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -72,31 +73,10 @@ class DashboardPackaging(unittest.TestCase):
         advertised = subprocess.check_output(['sh', str(OVERLAY / 'usr/libexec/rpcd/wayne.dashboard'), 'list'], text=True)
         self.assertEqual(set(json.loads(advertised)), {'status', 'metrics', 'signal', 'control'})
 
-    def test_runtime_and_theme_are_wired_into_rom(self):
+    def test_theme_mediaurlbase_is_wired_into_rom(self):
         source = (BASE / 'scripts/assemble-2410.py').read_text()
         self.assertIn('    install_wayne_dashboard(repo, root)', source)
         self.assertIn("luci.main.mediaurlbase='/luci-static/shadcn'", (OVERLAY / 'etc/uci-defaults/99-wayne-dashboard').read_text())
-        ui = (OVERLAY / 'www/luci-static/resources/view/status/include/00_wayne.js').read_text()
-        self.assertNotIn('innerHTML', ui)
-        self.assertNotIn('setInterval', ui)
-
-    def test_responsive_graphics_and_offline_fixture(self):
-        ui = (OVERLAY / 'www/luci-static/resources/view/status/include/00_wayne.js').read_text()
-        self.assertIn("viewBox: '0 0 300 80'", ui)
-        self.assertNotIn("width: '300'", ui)
-        css = (OVERLAY / 'www/luci-static/resources/view/wayne-modem/dashboard.css').read_text()
-        self.assertIn('--wayne-padding: clamp(', css)
-        self.assertIn('--wayne-chart-height: clamp(', css)
-        self.assertIn('max-width: 100%', css)
-        self.assertNotIn('overflow: hidden', css, 'reflow content rather than clipping it')
-        fixture_spec = importlib.util.spec_from_file_location('layout_fixture', BASE / 'scripts/dashboard-layout-fixture.py')
-        assert fixture_spec is not None and fixture_spec.loader is not None
-        fixture = importlib.util.module_from_spec(fixture_spec)
-        fixture_spec.loader.exec_module(fixture)
-        html = fixture.fixture_html()
-        self.assertIn(json.dumps(ui), html, 'render production JS, not a duplicate mock layout')
-        self.assertIn(css, html)
-        self.assertIn('Offline fixture forbids RPC', html)
 
     @unittest.skipUnless(os.environ.get('UCODE') or shutil.which('ucode'), 'native ucode not installed; run --emit-ucode fixtures on device')
     def test_real_ucode_backend(self):

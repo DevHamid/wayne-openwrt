@@ -173,8 +173,7 @@ def check_power_storage(root):
                 'etc/init.d/wayne-sdcard', 'usr/lib/wayne/charge.uc',
                 'usr/lib/wayne/charge-loop', 'usr/lib/wayne/sdcard-mount',
                 'usr/libexec/rpcd/wayne.charge',
-                'usr/share/rpcd/acl.d/luci-app-wayne-charge.json',
-                'www/luci-static/resources/view/status/include/01_wayne_charge.js')
+                'usr/share/rpcd/acl.d/luci-app-wayne-charge.json')
     for path in required:
         assert (root / path).is_file(), f'Missing power/storage file {path}'
     settings = config_sections(root / 'etc/config/wayne-charge')
@@ -197,8 +196,6 @@ def check_power_storage(root):
     assert 'ro,noload' not in mount
     assert mount == (Path(__file__).resolve().parents[1] / 'overlay-openwrt/usr/lib/wayne/sdcard-mount').read_text()
     assert 'e2fsck' not in mount and 'mkfs' not in mount
-    ui = (root / 'www/luci-static/resources/view/status/include/01_wayne_charge.js').read_text()
-    assert 'wayne.charge' in ui and 'confirm-charge-limit' in ui
 
 
 def check_upgrade_validation(root):
@@ -222,6 +219,13 @@ def check(root):
     check_community_services(root)
     check_modem_services(root)
     check_power_storage(root)
+    # Status/Overview must show stock System only. luci-mod-status requires
+    # every .js in view/status/include; the Pocket Modem includes (00_wayne,
+    # 01_wayne_charge) are removed, the stock System include stays.
+    include = root / 'www/luci-static/resources/view/status/include'
+    assert (include / '10_system.js').is_file(), 'stock System include missing'
+    for gone in ('00_wayne.js', '01_wayne_charge.js'):
+        assert not (include / gone).exists(), f'Pocket Modem include must be removed: {gone}'
     check_upgrade_validation(root)
     subprocess.run([sys.executable, str(Path(__file__).with_name('wayne-upgrade.py')),
                     str(root)], check=True)
