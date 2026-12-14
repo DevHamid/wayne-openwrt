@@ -101,10 +101,11 @@ KMOD_STRIP_PACKAGES = frozenset({
     # btrfs-progs (docker storage driver) hard-deps kmod-fs-btrfs; the vendor
     # kernel has no btrfs, so strip it — Docker falls back to overlay2 (built in).
     'btrfs-progs', 'btrfs-progs-extra', 'iptables-mod-extra',
-    # luci-app-wayne-modemmanager declares kmod-nf-conntrack so a stock image
-    # pulls the module in; the vendor 4.19 kernel builds conntrack in (it is
-    # what fw3/xtables-legacy already rely on), so the kmod package must not be
-    # requested — the app's runtime deps are all userspace.
+    # luci-app-wayne-modemmanager is listed as a safety net only: 1.2.0-r2
+    # dropped its kmod-nf-conntrack dep, so nothing is stripped today. If a
+    # future build re-adds a kmod dep (conntrack is built into the vendor 4.19
+    # kernel and the armsr target publishes no kmods), the image keeps the app
+    # instead of failing to resolve a module it can never have.
     'luci-app-wayne-modemmanager',
 })
 # iptables/ip6tables virtual frontends are already supplied by the installed
@@ -689,8 +690,9 @@ def install_utils(root):
                  # The dedicated modem app (dashboard + modem + radio tabs) from
                  # the wayne feed. It replaces luci-app-wayne-modem and
                  # luci-app-wayne-radio: one package, one ACL, one menu entry.
-                 # Its kmod-nf-conntrack dep is stripped via KMOD_STRIP_PACKAGES
-                 # because conntrack is built into the vendor kernel.
+                 # Since 1.2.0-r2 its Depends are all userspace and resolve from
+                 # the feed as published; KMOD_STRIP_PACKAGES holds a no-op
+                 # entry so a re-added kmod dep cannot block the install.
                  'luci-app-wayne-modemmanager',
                  # Requested app packages (kanban: "add 8 LuCI apps").
                  # Official 24.10 feeds:

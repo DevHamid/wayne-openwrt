@@ -41,6 +41,26 @@ rootfs was unpacked to confirm this week's changes are really inside. That is
 packaging proof, not a device result. Back up first, and keep a known-good
 recovery route.
 
+## One app for modem, radio and dashboard — 14 Dec
+
+The modem screens are now one installable app, `luci-app-wayne-modemmanager`,
+and both builds download it from the project's own package feed instead of
+carrying their own copy. So the sidebar has one row (`<hostname>'s Modem`) with
+three tabs — Dashboard, Modem, Radio — instead of separate Modem and Radio
+entries that could drift apart. The old `luci-app-wayne-modem` and
+`luci-app-wayne-radio` files are gone from the build.
+
+Both builds install version **1.2.0-r2**. The earlier r1 build was made before
+the screens were switched to live device data, so it still showed invented
+numbers; it has been removed from the feed so nothing can pick it up again. Two
+automatic checks now stop a mistake like that: one compares the pinned download
+with what the feed actually publishes (for both the 24.10 and 25.12 builds), and
+one confirms the finished image has exactly one Wayne app installed and no
+leftover copies of the old pages. In plain terms: the build fails instead of
+shipping a screen full of fake data.
+
+**Not flashed or booted yet** — these are build-time checks, not a device result.
+
 ## Opening the router now takes you to the modem page — 14 Dec
 
 Type `192.168.1.1` into a browser and you land on the **Pocket Modem** page, not on

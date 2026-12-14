@@ -232,9 +232,39 @@ def check_upgrade_validation(root):
         'WAYNEUP1 validation needs od or hexdump in the shipped rootfs'
 
 
+def check_one_wayne_ui_package(root):
+    """Exactly one Wayne UI package may be installed: the merged app.
+
+    The acceptance line for the merge is `opkg list-installed | grep wayne` /
+    `apk list` showing one package. Two would mean a superseded app came back,
+    and the stale views that came with it would fight the package's own menu.
+    """
+    status = root / 'usr/lib/opkg/status'
+    apkdb = root / 'lib/apk/db/installed'
+    if status.is_file():
+        manager = 'opkg'
+        names = [line.split(':', 1)[1].strip() for line in status.read_text().splitlines()
+                 if line.startswith('Package: ')]
+    else:
+        assert apkdb.is_file(), 'no package database in the assembled rootfs'
+        manager = 'apk'
+        names = [line[2:].strip() for line in apkdb.read_text().splitlines()
+                 if line.startswith('P:')]
+    wayne = sorted(name for name in names if name.startswith('luci-app-wayne'))
+    assert wayne == ['luci-app-wayne-modemmanager'], (
+        f'{manager}: expected exactly one Wayne UI package, found {wayne}')
+    for view in ('wayne/dashboard', 'wayne/modem', 'wayne/radio'):
+        assert (root / f'www/luci-static/resources/view/{view}.js').is_file(), view
+    for stale in ('status.js', 'connection.js', 'radio.js',
+                  'dashboard.css', 'modem-house.svg'):
+        path = root / 'www/luci-static/resources/view/wayne-modem' / stale
+        assert not path.exists(), 'superseded modem asset still shipped: ' + str(path.relative_to(root))
+
+
 def check(root):
     check_community_services(root)
     check_modem_services(root)
+    check_one_wayne_ui_package(root)
     check_power_storage(root)
     # Status/Overview must show stock System only. luci-mod-status requires
     # every .js in view/status/include; the Pocket Modem includes (00_wayne,

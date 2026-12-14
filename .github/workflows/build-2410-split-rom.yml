@@ -283,6 +283,10 @@ jobs:
             test -x "$GITHUB_WORKSPACE/build/wlfw-out/wayne-wlfw"
             MM=$(find build/managed-mm-2512 -name 'modemmanager-*.apk' -print -quit)
             test -n "$MM"
+            # The pinned app must be the one the feed actually serves: a stale
+            # pin would install an older app.js while both indexes advertise the
+            # new one. Runs before assembly so the failure names the drift.
+            python3 scripts/check-wayne-app-pin.py --apk "$RUNNER_TEMP/sbin/apk.static"
             python3 scripts/assemble-2512.py --source source --out build/openwrt --source-run "$SOURCE_RUN" \
               --apk "$RUNNER_TEMP/sbin/apk.static" --managed-mm "$MM"
           else

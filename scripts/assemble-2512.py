@@ -64,17 +64,15 @@ SMS_SOURCE_SHA256 = 'ee06c8d6ab9c8ef8a66ed37490eab14510e983c5d1f28c2174ee698bcca
 SMS_APK_VERSION = '1.0.9-r1'
 # The dedicated modem app (dashboard + modem + radio) is published by
 # wayne-opkg-feed's 25.12 SDK lane. It is fetched by pinned commit and
-# checksum, then repacked with its one unsatisfiable kmod dependency dropped:
-# the vendor 4.19 kernel builds conntrack in, so kmod-nf-conntrack must never
-# be requested from the 6.12 release feed.
-WAYNE_APP_COMMIT = '5eb3cf9a8cf2054163c5299109d1a82817a4e953'
+# checksum and installed as-is: 1.2.0-r2 declares no kmod dependency, so the
+# payload the SDK produced is exactly what this image installs.
+WAYNE_APP_COMMIT = '355fc2400f8e02ab96ac2911eab4fa9bcbf060bb'
 WAYNE_APP_NAME = 'luci-app-wayne-modemmanager'
-WAYNE_APP_VERSION = '1.2.0-r1'
+WAYNE_APP_VERSION = '1.2.0-r2'
 WAYNE_APP_URL = ('https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/' +
                  WAYNE_APP_COMMIT + '/apk/25.12/aarch64_generic/' +
                  WAYNE_APP_NAME + '-' + WAYNE_APP_VERSION + '.apk')
-WAYNE_APP_SHA256 = 'af457f35a4c00bd8c3d1635a77f7139b33834aca27fb6f6135d07928315c25de'
-WAYNE_APP_DROP_DEPS = {'kmod-nf-conntrack'}
+WAYNE_APP_SHA256 = '5651add2825d6e8d514556a0d35c2bec86cbb1c1992cbdedc632db85ce9474c2'
 WAYNE_APP_REQUIRED = (
     'usr/share/luci/menu.d/luci-app-wayne-modemmanager.json',
     'usr/share/rpcd/acl.d/luci-app-wayne-modemmanager.json',
@@ -281,54 +279,47 @@ class ApkPackages:
         subprocess.run(command, check=True)
         return output
 
-    def build_wayne_app_apk(self, temp):
-        """Repack the published modem app with its vendor-kernel kmod dep dropped.
+    def fetch_wayne_app_apk(self, temp):
+        """Fetch the published modem app APK, pinned by commit + checksum.
 
         The feed APK is built by the 25.12 SDK lane, so its payload is native.
-        Only the control metadata is rewritten: kmod-nf-conntrack is removed
-        because the vendor 4.19 kernel builds conntrack in, exactly as the 24
-        lane does via KMOD_STRIP_PACKAGES.
+        Nothing is rewritten: since 1.2.0-r2 the package declares no kmod
+        dependency (the vendor 4.19 kernel builds conntrack in), so every dep
+        resolves from the release feed. A kmod dep reappearing means the package
+        drifted from what this image can install — refuse loudly rather than
+        silently shipping an app whose deps cannot be met.
         """
         payload = a.fetch(WAYNE_APP_URL)
         if a.digest(payload) != WAYNE_APP_SHA256:
             raise ValueError('Wayne modem app checksum failed')
-        source = temp / (WAYNE_APP_NAME + '.apk')
+        source = temp / (WAYNE_APP_NAME + '-' + WAYNE_APP_VERSION + '.apk')
         source.write_bytes(payload)
         metadata = json.loads(subprocess.check_output(
-            [str(self.apk), 'adbdump', '--format', 'json', str(source)], text=True))
+            [str(self.apk), '--allow-untrusted', 'adbdump', '--format', 'json',
+             str(source)], text=True))
         info = metadata['info']
         if info.get('version') != WAYNE_APP_VERSION:
             raise ValueError('Unexpected Wayne modem app version: ' + str(info.get('version')))
-        original = info.get('depends', [])
-        deps = [dep for dep in original if dep_name(dep) not in WAYNE_APP_DROP_DEPS]
-        if len(deps) == len(original):
-            raise ValueError('Wayne modem app no longer declares a droppable kmod dep')
-        files = temp / 'wayne-app-files'
-        files.mkdir()
-        output = temp / (WAYNE_APP_NAME + '-' + WAYNE_APP_VERSION + '.apk')
-        extract = [str(self.apk), '--allow-untrusted', 'extract',
-                   '--destination', str(files), str(source)]
-        command = [str(self.apk), 'mkpkg', '--files', str(files), '--output', str(output)]
-        for key in ('name', 'version', 'arch', 'description', 'license', 'origin', 'url'):
-            if info.get(key):
-                command += ['--info', key + ':' + str(info[key])]
-        command += ['--info', 'depends:' + ' '.join(deps)]
-        command += ['--info', 'provides:' + ' '.join(info.get('provides', []))]
-        # One fakeroot pass: extract as the target uid, then repack from that tree.
-        subprocess.run(['fakeroot', 'sh', '-ec',
-                        shlex.join(extract) + ' && ' + shlex.join(command)], check=True)
-        for path in WAYNE_APP_REQUIRED:
-            if not (files / path).is_file():
-                raise ValueError('Missing Wayne modem app payload: ' + path)
-        return output
+        if info.get('arch') != 'aarch64_generic':
+            raise ValueError('Unexpected Wayne modem app arch: ' + str(info.get('arch')))
+        kmods = [dep for dep in info.get('depends', []) if dep_name(dep).startswith('kmod-')]
+        if kmods:
+            raise ValueError('Wayne modem app declares kernel modules the vendor '
+                             'kernel cannot supply: ' + ', '.join(kmods))
+        return source
 
     def verify_wayne_app(self):
         records = apk_records((self.root / 'lib/apk/db/installed').read_text())
         fields = records.get(WAYNE_APP_NAME, ({}, ''))[0]
         if fields.get('V') != WAYNE_APP_VERSION:
             raise ValueError('Wayne modem app APK missing or wrong version')
-        if any(dep_name(dep) in WAYNE_APP_DROP_DEPS for dep in fields.get('D', '').split()):
-            raise ValueError('Wayne modem app still depends on a stripped kmod')
+        if fields.get('A') != 'aarch64_generic':
+            raise ValueError('Wayne modem app APK is not the native lane arch')
+        installed_kmods = [dep for dep in fields.get('D', '').split()
+                           if dep_name(dep).startswith('kmod-')]
+        if installed_kmods:
+            raise ValueError('Wayne modem app pulled in kernel modules: '
+                             + ', '.join(installed_kmods))
         for path in WAYNE_APP_REQUIRED:
             if not (self.root / path).is_file():
                 raise ValueError('Missing installed Wayne modem app asset: ' + path)
@@ -380,7 +371,7 @@ class ApkPackages:
             # Adapt only the documented kernel-dependency exceptions, using real
             # APK payloads and native mkpkg/add, not a fabricated installed DB.
             adapted = ADAPTED_PACKAGES
-            locals_ = [str(self.build_sms_apk(temp)), str(self.build_wayne_app_apk(temp))] + self.community_apks()
+            locals_ = [str(self.build_sms_apk(temp)), str(self.fetch_wayne_app_apk(temp))] + self.community_apks()
             adaptations = {}
             checksums = {}
             for prefix in (RELEASE + 'packages/aarch64_generic/',

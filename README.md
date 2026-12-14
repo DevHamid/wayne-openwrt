@@ -482,6 +482,21 @@ views (`view/wayne-modem/{status,connection,radio}.js`, `dashboard.css`,
 instead. `scripts/test-2410.py` and `assemble-2512.py` both assert those paths
 are absent, so a partial revert cannot ship two definitions of the same page.
 
+The app is a **feed pin, not a vendored copy**. Both lanes install
+`luci-app-wayne-modemmanager` **1.2.0-r2**: 24.10 resolves it from
+`aarch64_generic/Packages(.gz)` by name, 25.12 from a commit+checksum pin in
+`assemble-2512.py` (`WAYNE_APP_COMMIT`, `WAYNE_APP_SHA256` =
+`5651add2825d…`, 396 500 B — the SDK build is byte-reproducible across
+rebuilds). r2 is the first build whose `app.js` reads real ubus data; the r1
+artifacts still carried the mock series and were withdrawn from both feed lanes,
+so a stale pin would silently reinstall the old UI.
+`scripts/check-wayne-app-pin.py` runs in the 25.12 assembly job and fails when
+the pin, the 25.12 APK lane index or the 24.10 opkg index disagree about the
+version or payload size. `check-router-rootfs.py` then asserts the assembled
+image installs exactly one `luci-app-wayne*` package
+(`opkg list-installed | grep wayne` / `apk list`) with no kmod dependency —
+the vendor 4.19 kernel has no modules to offer, and r2 needs none.
+
 To make Status → Overview the home page again, set `"order": 30` (any value
 `>= 10`) on `admin/modem` in
 `overlay-openwrt/usr/share/luci/menu.d/wayne-modem-section.json` and rebuild.

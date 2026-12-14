@@ -460,6 +460,37 @@ class LuCIAppTests(unittest.TestCase):
                     'usr/lib/wayne/wayne-modem-ctl.sh'):
             self.assertIn(rel, src, f'assemble-2410.py does not stage {rel}')
 
+    def test_rootfs_gate_requires_exactly_one_wayne_ui_package(self):
+        """`opkg list-installed | grep wayne` must show one package, both formats."""
+        spec = importlib.util.spec_from_file_location(
+            'rootfs_gate', BASE / 'scripts/check-router-rootfs.py')
+        assert spec is not None and spec.loader is not None
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+
+        def rootfs(database, names):
+            root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            for view in ('wayne/dashboard', 'wayne/modem', 'wayne/radio'):
+                path = root / 'www/luci-static/resources/view' / (view + '.js')
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('// view\n')
+            path = root / database
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if database.endswith('status'):
+                path.write_text(''.join(f'Package: {name}\nVersion: 1\n\n' for name in names))
+            else:
+                path.write_text(''.join(f'P:{name}\nV:1\n\n' for name in names))
+            return root
+
+        merged = ['luci-app-wayne-modemmanager']
+        for database in ('usr/lib/opkg/status', 'lib/apk/db/installed'):
+            gate.check_one_wayne_ui_package(rootfs(database, merged))
+            with self.assertRaises(AssertionError, msg=database):
+                gate.check_one_wayne_ui_package(
+                    rootfs(database, merged + ['luci-app-wayne-modem']))
+            with self.assertRaises(AssertionError, msg=database + ' (empty)'):
+                gate.check_one_wayne_ui_package(rootfs(database, ['luci-app-sms-manager']))
+
     def test_apn_option_present_for_connect_action(self):
         cfg = self.overlay('etc/config/wayne-modem').read_text()
         self.assertIn("option apn", cfg)
