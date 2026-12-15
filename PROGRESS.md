@@ -1,8 +1,27 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 14 December 2026**
+**Plain-English status · 15 December 2026**
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
+
+## SIM 2 broke the signal — fixed, not yet on the phone (15 Dec)
+
+Trying to switch to SIM 2 left the phone with no operator and no signal at all,
+and it took a reboot to get service back. The cause was a card in slot 2 that the
+modem can see but never finishes reading: the app asked to switch anyway, the
+modem accepted the request, and then had no working SIM at all — so no operator,
+no data, and the network stack refused to restart.
+
+The app now checks that the target card is actually usable before it accepts a
+switch, waits up to 20 seconds for it, and if it never becomes usable it puts the
+old SIM back automatically and reports "target SIM not ready" instead of leaving
+the phone without a signal. It also restarts the modem boot service itself, so
+the phone no longer needs a reboot to recover. Shipped as app version
+`1.3.3-r1`; the builds carrying it are being rebuilt now.
+
+If slot 2 really has a working SIM in it, that is a separate problem — the modem
+sees the card but never brings it up, which points at the card or the tray
+contact rather than the software.
 
 ## Two builds, one download page — 14 Dec (beta12)
 

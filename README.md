@@ -5,6 +5,34 @@
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
 
+## SIM slot switching can take the modem down (15 December 2026)
+
+Switching to SIM 2 on 25.12.1 beta13 left the phone with no operator and no
+signal. The backend asked QMI for a `primary-gw-provisioning` session on slot 2
+because the slot reported a card; the card's USIM application was in state
+`detected`, never `ready`:
+
+```
+Slot [1]: Card state 'present'  USIM 'ready'     AID A0000000871002F230FF018907020000
+Slot [2]: Card state 'present'  USIM 'detected'  AID A0000000871002FF86110489FFFFFFFF
+```
+
+QMI accepted the session, the card never initialised, ModemManager went to
+`failed` (object churn Modem/2 → Modem/17), and the primary GW was left with no
+session at all — `qmicli --uim-get-card-status` printed
+`Primary GW: session doesn't exist`. Nothing re-armed the modem boot state
+machine, so `/sys/class/modem-boot/modem0/state` stayed out of `online` and the
+ModemManager wrapper's readiness gate kept the daemon down; a reboot was the only
+way back.
+
+`luci-app-wayne-modemmanager` 1.3.3-r1 (`390131f`) makes the switch verify and
+roll back: it parses `Application state` per UIM application, polls up to 20 s for
+`primary_gw_slot == target && usim_ready(target)`, restores the previous slot's
+session when the target never comes up, and re-arms
+`/etc/init.d/modem-boot-trigger` when the boot state has dropped out of `online`.
+The failure is reported as `target_sim_not_ready` with the read-back slot. CI runs
+`cargo test` and fails if the rollback disappears from the source.
+
 ## 24/25 user-facing app parity (12 December 2026)
 
 The pinned 24.10.4 inventory contains 22 user-facing package identities and 19
