@@ -126,12 +126,26 @@ if [ -f "$OTA_FLAG" ]; then
             bootstrap_fatal "OTA: config backup failed; old system left intact"
         config_saved=1
     fi
+    # Preserve the crash-guard state and any retained pstore crash evidence so a
+    # fresh OTA does not reset the consecutive-failure counter mid-recovery.
+    crash_state_saved=0
+    if [ -d "$MNT/wayne-state" ] && [ -f "$MNT/wayne-state/modem-fail-count" ]; then
+        tar -czf /tmp/crashstate.prev.tar.gz -C "$MNT" wayne-state 2>/dev/null && \
+            crash_state_saved=1
+    fi
+    last_crash_saved=0
+    if [ -d "$MNT/wayne-last-crash" ] && [ -n "$(ls -A "$MNT/wayne-last-crash" 2>/dev/null)" ]; then
+        tar -czf /tmp/lastcrash.prev.tar.gz -C "$MNT" wayne-last-crash 2>/dev/null && \
+            last_crash_saved=1
+    fi
 
     echo "bootstrap: OTA replacing system tree" > /dev/console
     rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
     if ! tar -xzf /tmp/rootfs.tar.gz -C "$MNT" ||
        ! { [ "$config_saved" = 0 ] || tar -xzpf /tmp/config.prev.tar.gz -C "$MNT"; } ||
-       ! { [ "$sysupgrade_config_saved" = 0 ] || tar -xzpf /tmp/sysupgrade-config.tgz -C "$MNT"; }; then
+       ! { [ "$sysupgrade_config_saved" = 0 ] || tar -xzpf /tmp/sysupgrade-config.tgz -C "$MNT"; } ||
+       ! { [ "$crash_state_saved" = 0 ] || tar -xzpf /tmp/crashstate.prev.tar.gz -C "$MNT"; } ||
+       ! { [ "$last_crash_saved" = 0 ] || tar -xzpf /tmp/lastcrash.prev.tar.gz -C "$MNT"; }; then
         echo "bootstrap: OTA extraction or config restore failed, rolling back" > /dev/console
         rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
         tar -xzf /tmp/prev-rootfs.tar.gz -C "$MNT" 2>/dev/null
@@ -157,12 +171,35 @@ if [ -f "$OTA_FLAG" ]; then
         bootstrap_fatal "OTA tree invalid; previous system and boot restored, reboot required"
     fi
 
-    rm -rf "$MNT/wayne-ota" /tmp/rootfs.tar.gz /tmp/prev-rootfs.tar.gz /tmp/config.prev.tar.gz /tmp/sysupgrade-config.tgz /tmp/ota.list /tmp/boot.prev
+    rm -rf "$MNT/wayne-ota" /tmp/rootfs.tar.gz /tmp/prev-rootfs.tar.gz /tmp/config.prev.tar.gz /tmp/sysupgrade-config.tgz /tmp/crashstate.prev.tar.gz /tmp/lastcrash.prev.tar.gz /tmp/ota.list /tmp/boot.prev
     /bin/busybox-static sync
     echo "bootstrap: OTA $version installed" > /dev/console
 fi
 
 [ -x "$MNT/sbin/init" ] || bootstrap_fatal "$MNT has no /sbin/init executable"
+
+# --- 3c. Persist pstore (console-ramoops*) onto SYSTEM before switch_root ----
+# The NEXT hang must be capturable. The kernel writes the PREVIOUS boot's
+# panic/console into /sys/fs/pstore; copy it to /wayne-last-crash on the
+# SYSTEM partition while we are still mounted here, then clear the source so a
+# stale dump is not re-copied on a later clean boot.
+if [ -d /sys/fs/pstore ]; then
+    # Ensure the pstore filesystem is mounted (the kernel registers ramoops,
+    # but userland must mount it before /sys/fs/pstore shows entries).
+    mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+    if ls /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* \
+        >/dev/null 2>&1; then
+        mkdir -p "$MNT/wayne-last-crash"
+        cp -f /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* \
+            "$MNT/wayne-last-crash/" 2>/dev/null
+        rm -f /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* \
+            2>/dev/null
+        umount /sys/fs/pstore 2>/dev/null
+        echo "bootstrap: pstore persisted to /wayne-last-crash" > /dev/console
+    else
+        umount /sys/fs/pstore 2>/dev/null
+    fi
+fi
 
 echo "bootstrap: system mounted; /sbin/init present" > /dev/console
 

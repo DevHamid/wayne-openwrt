@@ -114,6 +114,21 @@ fi
 if [ -d "$STATE_DIR" ]; then
     out modem-boot-state-dir INFO "$(ls "$STATE_DIR" 2>/dev/null | tr '\n' ' ')"
     out modem-boot-failures INFO "$(cat "$STATE_DIR/modem-fail-count" 2>/dev/null || echo 0)"
+    if [ -f "$STATE_DIR/crash-sig.log" ]; then
+        out crash-sig-bytes INFO "$(stat -c%s "$STATE_DIR/crash-sig.log" 2>/dev/null)"
+    else
+        out crash-sig-bytes WARN "no crash-sig.log"
+    fi
+fi
+if [ -x /usr/lib/wayne/wayne-modem-guard ]; then
+    out modem-guard PASS present
+else
+    out modem-guard FAIL missing
+fi
+if [ -x /usr/lib/wayne/wayne-modem-quiesce.sh ]; then
+    out modem-quiesce PASS present
+else
+    out modem-quiesce FAIL missing
 fi
 
 # ------------------------------------------------------ radio persistence
