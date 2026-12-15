@@ -957,3 +957,20 @@ releases are rebuilt and green, both install app **1.3.1-r1**:
 
 Beta14 is void: it was green but carried the 1.2.0 app. Use beta15 or beta13.
 
+## The first update without a cable — and the surprise inside it (2026-12-15)
+
+Today the phone took a full system update over its own USB link, the way a router
+normally updates: the installer checked the file, saved the boot image for
+rollback, wrote the new one, rebooted, and rebuilt itself from the update. No
+cable to a recovery, no flashing tool, settings kept.
+
+There was one nasty surprise. The dashboard app that came out of it had none of
+the new interface work — no full-width layout, no Menu button. The update itself
+was fine; the build was lying. Two halves of the build process were handing each
+other work through a slot nobody ever picked up, so it kept packing the same old
+app while the version number went up. Everything looked green.
+
+That's fixed now, and the build refuses to publish an app that doesn't contain
+the new interface. The phone is still on the old-looking app until the next
+update lands; nothing is broken, it just isn't the new UI yet.
+

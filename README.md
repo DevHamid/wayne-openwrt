@@ -441,6 +441,42 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 | **Network → Wireless** | Native OpenWrt wireless configuration: SSID, security, band/channel, enablement. | The tested AP uses WPA2 and is editable here. A clean-flash PHY failure still blocks the page from managing a working radio until the kernel fix is installed. |
 | **Modem → Wayne Modem Manager** | One package (`luci-app-wayne-modemmanager` from the wayne feed), one menu entry, three tabs: **Dashboard** (live LTE signal, traffic, device vitals, quick actions), **Modem & bearer** (state, registration, connected bearer: interface, IPv4/IPv6, gateway, DNS, MTU, RX/TX, session; connect/disconnect/enable/disable, APN), **Radio** (operator, serving + neighbouring cells, active band/frequency, SIM slots; band-mask, network-mode and data-SIM controls). | Reads the **connected data bearer** (the one carrying `rmnet_data0`), not the empty default-attach EPS bearer, so data fields show live values. Radio writes are armed-gated (arm once, then live), validated against the modem's supported list and read back after apply; the write state is published by `radio-lib.uc` (`state_settable`), so an armed connected modem is settable while `connecting`/detached stay refused. A verified setting is saved to UCI and, with boot re-apply on by default, restored after registration (unadvertised values skipped, serving-band coverage checked, previous policy restored once on failure). Data-SIM switching runs the qualified UIM primary-GW path through the radio write endpoint. Exact EARFCN/PCI lock is **not offered**: stock MM/qmicli has no channel setter, so the page states the limitation as text instead of a dead input. The legacy `luci-app-wayne-modem` / `luci-app-wayne-radio` packages, menus, ACLs and views were removed from the ROM. |
 
+### First in-place OTA, and the bundle it shipped (2026-12-15)
+
+The `sysupgrade.bin` path finally ran end to end on hardware. Sequence proven:
+`/sbin/sysupgrade --test` accepted the container (`rc=0`), then `/sbin/sysupgrade`
+without `-n` saved the config, handed the payload to `wayne-ota`, which verified
+both checksums, backed up `boot.prev`, wrote and read back the boot image, and
+rebooted. The bootstrap then verified the archive, replaced the SYSTEM tree,
+restored `/etc/config` and handed off.
+
+Two things worth recording:
+
+- **`console=` is absent from the donor cmdline**, so every `bootstrap:` line goes
+  to a console nobody can see and `/dev/ttyACM0` stays silent during an install.
+  A boot image with `console=ttyGS0,115200` appended to `extra_cmdline` makes the
+  whole install observable and is now the diagnostic default for OTA work.
+- **The install window looks like a dead phone.** ECM only comes up after
+  `switch_root`, so for the several minutes the bootstrap spends backing up the
+  old tree and extracting the new one, the host sees an enumerated gadget with
+  `carrier=0`, no SSH and a silent ACM. Do not power-cycle it; wait for the link.
+
+The image that resulted was correct in every respect except its frontend: see
+"stale bundle" below.
+
+### The SDK jobs packaged a stale frontend (2026-12-15)
+
+`luci-app-wayne-modemmanager` 1.3.1-r1 installed a React bundle with no theme
+controls in it, although the source and the harness both had them. Cause: the
+`ipk`/`apk` jobs declared `needs: app` but never downloaded the payload that job
+uploaded, so the SDK packaged `files/` exactly as committed in git — a bundle
+from months earlier. Version bumps moved the number, not the code.
+
+Fixed in the feed by installing the built `app.js` and `wayne.telemetry` into the
+package tree before linking it into the SDK, and failing the job when the bundle
+lacks the markers the current UI requires. Verified by unpacking the shipped
+package, not by trusting the version string.
+
 ### One page, six gates (2026-12-15)
 
 Merging the three menu nodes into the single `wayne/dashboard` page left six
