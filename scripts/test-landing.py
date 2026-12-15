@@ -202,14 +202,8 @@ PACKAGE_MENU = {
         'title': 'Dashboard', 'order': 10,
         'action': {'type': 'view', 'path': 'wayne/dashboard'},
         'depends': {'acl': ['luci-app-wayne-modemmanager']}},
-    'admin/modem/wayne/modem': {
-        'title': 'Modem & bearer', 'order': 20,
-        'action': {'type': 'view', 'path': 'wayne/modem'},
-        'depends': {'acl': ['luci-app-wayne-modemmanager']}},
-    'admin/modem/wayne/radio': {
-        'title': 'Radio', 'order': 30,
-        'action': {'type': 'view', 'path': 'wayne/radio'},
-        'depends': {'acl': ['luci-app-wayne-modemmanager']}},
+    # One page since the merge: the tab strip is in-app React, so no second
+    # menu node exists for the modem or radio views.
 }
 
 
@@ -274,7 +268,7 @@ class LandingPage(unittest.TestCase):
         # ahead of the SMS Manager entry that shares the group.
         self.assertLess(PACKAGE_MENU['admin/modem/wayne']['order'], 10)
         self.assertLess(PACKAGE_MENU['admin/modem/wayne']['order'],
-                        PACKAGE_MENU['admin/modem/wayne/modem']['order'])
+                        PACKAGE_MENU['admin/modem/wayne/dashboard']['order'])
 
     def test_rom_ships_no_competing_modem_view_or_menu(self):
         """One definition only: the overlay must not shadow the package."""
