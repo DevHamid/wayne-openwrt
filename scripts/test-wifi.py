@@ -11,6 +11,33 @@ BASE = Path(__file__).resolve().parents[1]
 LOADER = BASE / 'overlay-openwrt/usr/lib/wayne/wlan-load.sh'
 DIAG = BASE / 'scripts/wifi-diag.sh'
 
+# Minimal uci for the loader harness: one AP wifi-iface on radio0, radio enabled,
+# no BSSID pinned yet. The macaddr store lives next to the stub.
+UCI_STUB = '''#!/bin/sh
+db="$(dirname "$0")/macaddr"
+[ "$1" = -q ] && shift
+case "$1" in
+    get)
+        case "$2" in
+            wireless.default_radio0) echo wifi-iface ;;
+            wireless.default_radio0.mode) echo ap ;;
+            wireless.default_radio0.disabled) echo '' ;;
+            wireless.default_radio0.device) echo radio0 ;;
+            wireless.default_radio0.ifname) echo wlan0 ;;
+            wireless.radio0.disabled) echo 0 ;;
+            wireless.default_radio0.macaddr) [ -s "$db" ] && cat "$db" || return 1 ;;
+            *) return 1 ;;
+        esac ;;
+    set)
+        case "$2" in
+            wireless.default_radio0.macaddr=*) printf '%s\\n' "${2#*=}" > "$db" ;;
+            *) return 1 ;;
+        esac ;;
+    commit) return 0 ;;
+    *) return 1 ;;
+esac
+'''
+
 
 class LoaderTests(unittest.TestCase):
     def run_loader(self, *, phy_after=8, existing=False, module_failure=False,
@@ -368,7 +395,6 @@ wifi() { echo "RADIO MUTATION: $*"; }
 
 class GuestBssidTests(unittest.TestCase):
     """The guest AP needs a distinct non-zero BSSID before hostapd starts.
-
     On this radio a second BSS with an all-zero BSSID makes hostapd fail beacon
     setup and takes the whole phy (primary included) off air. wlan-load.sh pins
     a derived BSSID via guest-mac.sh; these tests exercise that derivation and
@@ -408,6 +434,36 @@ class GuestBssidTests(unittest.TestCase):
         self.assertIn('derive_guest_mac', text)
         self.assertIn('pin_guest_mac()', text)
         self.assertIn('pin_guest_mac || true', text)
+
+    def test_wlan_load_guards_the_optional_helper_source(self):
+        """A bare '.' of a missing file EXITS a non-interactive POSIX shell.
+
+        '|| true' does not save it: the shell leaves before the list operator
+        runs. check-router-rootfs.py executes this function block on the host,
+        where /usr/lib/wayne/guest-mac.sh does not exist, so an unguarded source
+        aborted the loader with status 2 before pin_ap_mac ever ran (the first
+        24.10 release run of 15 Dec failed exactly there).
+        """
+        text = self.WLAN_LOAD.read_text()
+        self.assertIn('if [ -f /usr/lib/wayne/guest-mac.sh ]; then', text)
+        self.assertNotIn('. /usr/lib/wayne/guest-mac.sh 2>/dev/null || true', text)
+        functions = text[:text.index('\nmain()')]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            address = tmp / 'wlan0-address'
+            address.write_text('08:f3:95:98:bd:6c\n')
+            stub = tmp / 'uci'
+            stub.write_text(UCI_STUB)
+            stub.chmod(0o755)
+            script = ('uci() { ' + str(stub) + ' "$@"; }\n'
+                      + functions.replace('/sys/class/net/wlan0/address', str(address))
+                      + '\npin_ap_mac\n')
+            run = subprocess.run(['sh', '-c', script], capture_output=True,
+                                 text=True, timeout=30)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual((tmp / 'macaddr').read_text().strip(),
+                             '08:f3:95:98:bd:6c',
+                             'the loader must pin the MAC even without the helper')
 
     def test_wlan_load_pins_guest_bssid_before_native_config(self):
         text = self.WLAN_LOAD.read_text()

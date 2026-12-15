@@ -10,7 +10,13 @@ WAIT_PHY=60
 MAX_ATTEMPTS=3
 WLFW_HELPER=/usr/lib/wayne/wayne-wlfw
 WLFW_FW_DIR=/lib/firmware/wlan/qca_cld
-. /usr/lib/wayne/guest-mac.sh 2>/dev/null || true
+# POSIX shells EXIT on '.' of a missing file even with '|| true' (the shell
+# leaves before the list operator runs), so the optional helper must be
+# existence-checked: an unguarded source aborted wlan-load.sh before it pinned
+# any BSSID on any image or harness that lacks the file.
+if [ -f /usr/lib/wayne/guest-mac.sh ]; then
+    . /usr/lib/wayne/guest-mac.sh
+fi
 
 say() { echo "$(date '+%H:%M:%S') $*"; }
 phy_present() { [ -n "$(ls /sys/class/ieee80211 2>/dev/null)" ]; }
