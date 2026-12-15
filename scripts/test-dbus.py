@@ -90,9 +90,9 @@ procd_close_instance() { :; }
                         'title': 'Wayne Modem Manager', 'order': 5,
                         'action': {'type': 'alias', 'path': 'admin/modem/wayne/dashboard'},
                         'depends': {'acl': ['luci-app-wayne-modemmanager']}}}
-            for tab, path, order in (('dashboard', 'wayne/dashboard', 10),
-                                     ('modem', 'wayne/modem', 20),
-                                     ('radio', 'wayne/radio', 30)):
+            # One page: the tab strip is in-app, so the menu ships only the
+            # dashboard view (check-router-rootfs.py refuses the old tab nodes).
+            for tab, path, order in (('dashboard', 'wayne/dashboard', 10),):
                 menu['admin/modem/wayne/' + tab] = {
                     'title': tab.title(), 'order': order,
                     'action': {'type': 'view', 'path': path},
