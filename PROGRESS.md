@@ -939,3 +939,21 @@ the dimmed backdrop and the "which page am I on" highlighting all still work.
 
 Leaving our page puts the normal top bar back, so every other LuCI page is
 unchanged. Shipped as package 1.3.1-r1.
+
+## Both builds finally agree on what the app is (2026-12-15)
+
+The merge to one page left six checks elsewhere in the build still expecting
+the old three-tab layout. Each one only complained after a complete build, so
+the last few rounds looked like whack-a-mole: a green build that quietly
+installed the *older* app, then a check that the old menu tabs still existed,
+then the test fixtures, then the 25.12 route snapshot.
+
+That's over. The build now refuses the old layout in one place and every other
+check agrees with it, so a page that drifts back can't ship unnoticed. Both
+releases are rebuilt and green, both install app **1.3.1-r1**:
+
+- 24.10.4 — `testbuild-24.10.4-beta15`, `wayne-sysupgrade.bin` 229 MB
+- 25.12.1 — `testbuild-25.12.1-beta13`, `wayne-sysupgrade.bin` 228 MB
+
+Beta14 is void: it was green but carried the 1.2.0 app. Use beta15 or beta13.
+

@@ -441,6 +441,29 @@ The supported configuration is one band at a time. Concurrent 2.4 GHz and 5 GHz 
 | **Network → Wireless** | Native OpenWrt wireless configuration: SSID, security, band/channel, enablement. | The tested AP uses WPA2 and is editable here. A clean-flash PHY failure still blocks the page from managing a working radio until the kernel fix is installed. |
 | **Modem → Wayne Modem Manager** | One package (`luci-app-wayne-modemmanager` from the wayne feed), one menu entry, three tabs: **Dashboard** (live LTE signal, traffic, device vitals, quick actions), **Modem & bearer** (state, registration, connected bearer: interface, IPv4/IPv6, gateway, DNS, MTU, RX/TX, session; connect/disconnect/enable/disable, APN), **Radio** (operator, serving + neighbouring cells, active band/frequency, SIM slots; band-mask, network-mode and data-SIM controls). | Reads the **connected data bearer** (the one carrying `rmnet_data0`), not the empty default-attach EPS bearer, so data fields show live values. Radio writes are armed-gated (arm once, then live), validated against the modem's supported list and read back after apply; the write state is published by `radio-lib.uc` (`state_settable`), so an armed connected modem is settable while `connecting`/detached stay refused. A verified setting is saved to UCI and, with boot re-apply on by default, restored after registration (unadvertised values skipped, serving-band coverage checked, previous policy restored once on failure). Data-SIM switching runs the qualified UIM primary-GW path through the radio write endpoint. Exact EARFCN/PCI lock is **not offered**: stock MM/qmicli has no channel setter, so the page states the limitation as text instead of a dead input. The legacy `luci-app-wayne-modem` / `luci-app-wayne-radio` packages, menus, ACLs and views were removed from the ROM. |
 
+### One page, six gates (2026-12-15)
+
+Merging the three menu nodes into the single `wayne/dashboard` page left six
+independent assertions still describing the old shape. They failed one build
+cycle at a time, each only after a full assembly, so the fix was to sweep for
+the family rather than chase the next red build:
+
+| Stale assertion | Where | Fixed in |
+|---|---|---|
+| opkg/apk index resolver took the first matching entry (shipped 1.2.0-r2 in beta14) | `scripts/assemble-2410.py` | `453288a` |
+| pin gate compared the pin against that same first entry | `scripts/check-wayne-app-pin.py` | `453288a` |
+| rootfs gate required `wayne/modem` + `wayne/radio` menu nodes | `scripts/check-router-rootfs.py` | `a9b668e` |
+| fixture staged three tab nodes | `scripts/test-dbus.py` | `ee47c5a` |
+| fixture staged three tab nodes | `scripts/test-landing.py` | `900c32a` |
+| 25.12 route snapshot listed both removed nodes | `docs/evidence/apk-app-parity.json` | `6a6920d` |
+
+Both lanes now assert the same thing: one parent `admin/modem/wayne`, one view
+`admin/modem/wayne/dashboard`, and any reappearance of the tab nodes fails the
+rootfs gate loudly. Current green builds: 24.10 `testbuild-24.10.4-beta15`
+(run `49428228174`) and 25.12 `testbuild-25.12.1-beta13` (run `49431369227`),
+both installing `luci-app-wayne-modemmanager` **1.3.1-r1**; the parity gate
+reports *19 app routes*.
+
 Implementation and earlier offline-audit detail: [LuCI wireless integration](docs/luci-wireless.md), [native WLAN audit](docs/wifi-native-audit.md). Their dated device snapshots are not substitutes for the current clean-flash status above.
 
 ### Landing page: the router opens on the modem page (14 December 2026)
