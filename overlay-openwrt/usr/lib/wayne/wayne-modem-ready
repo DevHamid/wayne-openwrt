@@ -100,6 +100,10 @@ while [ "$i" -lt "$READY_POLLS" ]; do
                     if [ "$stable" -ge "$READY_STABLE" ]; then
                         ipa_ready || exit 1
                         log "$phase: stable paired modem $state and bound UP IPA"
+                        # A usable modem is the success signal for the crash
+                        # guard: clear the consecutive-failure counter.
+                        [ -x /usr/lib/wayne/wayne-modem-guard ] && \
+                            /usr/lib/wayne/wayne-modem-guard online
                         exit 0
                     fi
                     ;;

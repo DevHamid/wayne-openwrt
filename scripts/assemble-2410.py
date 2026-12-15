@@ -1096,6 +1096,8 @@ def main():
         ('overlay-openwrt/etc/init.d/wayne-mm-netport', 'etc/init.d/wayne-mm-netport'),
         ('overlay-openwrt/usr/lib/wayne/mm-netport-replay', 'usr/lib/wayne/mm-netport-replay'),
         ('overlay-openwrt/usr/lib/wayne/wayne-modem-ready', 'usr/lib/wayne/wayne-modem-ready'),
+        ('overlay-openwrt/usr/lib/wayne/wayne-modem-guard', 'usr/lib/wayne/wayne-modem-guard'),
+        ('overlay-openwrt/usr/lib/wayne/wayne-modem-quiesce.sh', 'usr/lib/wayne/wayne-modem-quiesce.sh'),
         ('overlay-openwrt/etc/init.d/wayne-modem-boot', 'etc/init.d/wayne-modem-boot'),
         # LuCI "Wayne Modem" status/control app (luci-app-wayne-modem).
         # Backend helpers are STATELESS mmcli --output-json readers/drivers: the

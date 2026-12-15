@@ -33,6 +33,18 @@ boot_modem() {
 		return 0
 	fi
 
+	# Crash guard: if the previous boots never reached a usable modem (N=2),
+	# skip the modem auto-bring-up so a crashing modem cannot hold the device at
+	# the logo. /wayne-state lives on SYSTEM; the guard script is our single
+	# source of truth for the threshold. Record the signature on every boot.
+	if [ -x /usr/lib/wayne/wayne-modem-guard ]; then
+		/usr/lib/wayne/wayne-modem-guard sig
+		if [ "$(/usr/lib/wayne/wayne-modem-guard count)" = skip ]; then
+			logger -t modem-boot "crash guard: skipping modem auto bring-up (N failures)"
+			return 0
+		fi
+	fi
+
 	# rmtfs must be alive and answering before the modem boots. Wait up to
 	# 30s for the daemon (procd respawn may still be starting it).
 	local i=0

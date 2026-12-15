@@ -57,6 +57,42 @@ was still null. `1.3.4-r2` threads the modem JSON from `get_all` into
 Verified on device: cache deleted, one `get_all` call repopulates the file and
 returns `sim_slot: 1`, `sim_switch: true`.
 
+### SIM switch is now crash-safe and has a real recovery path (15 December 2026)
+
+The owner report on testbuild-25.12.1-beta13 was more severe than a bad slot
+guard: tapping "switch SIM" **crashed the modem permanently** (no modem object),
+and a forced reboot to recover hung at the logo. Root cause, in two parts:
+
+1. **The UIM change ran while ModemManager was polling.** `switch_sim_inner()`
+   issued `qmicli --uim-change-provisioning-session` while MM was still running
+   and still owned the qrtr device. MM polling the UIM while the primary-GW
+   session moves is the trigger for the documented crash chain (firmware fatal →
+   SSR → IPA use-after-free panic).
+2. **Recovery called a script that does not exist.** `recover_modem()` ran
+   `/etc/init.d/modem-boot-trigger restart`; that init script is not shipped in
+   the ROM, so the call silently did nothing and the modem never came back.
+
+This card fixes both, plus makes the crash survivable at boot:
+
+- **Quiesce MM before the change.** The switch stops MM and verifies it is
+  stopped (bounded) before touching the provisioning session; if MM cannot be
+  quiesced the switch is refused with `mm_quiesce_failed`. The UIM change only
+  happens while MM is off, then MM is restarted, re-enabled, and the bearer
+  reconnected.
+- **Verified recovery path.** `recover_modem()` now cold-boots the modem through
+  `/sys/class/modem-boot/modem0/boot` (the same S97 point) and re-runs
+  `wayne-dpm-open`. If no safe in-place restart is possible it returns
+  `modem_needs_cold_reboot` — never a claimed success.
+- **Crash guard on SYSTEM.** `wayne-modem-guard` persists a consecutive-failure
+  counter (`/wayne-state/modem-fail-count`); after N=2 boots that never reached a
+  usable modem, modem auto-bring-up is skipped so a crashing modem cannot hold
+  the device at the logo. The counter clears once a stable paired modem is seen.
+- **pstore persisted before `switch_root`.** `overlay-system/init` copies
+  ramoops to `/wayne-last-crash` so the next hang is capturable, and preserves
+  `/wayne-state` + `/wayne-last-crash` across OTA.
+
+Full record: `docs/evidence/wayne-sim-switch-crash-fix-20261215.md`.
+
 ## 24/25 user-facing app parity (12 December 2026)
 
 The pinned 24.10.4 inventory contains 22 user-facing package identities and 19

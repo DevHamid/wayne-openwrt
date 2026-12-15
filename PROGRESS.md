@@ -48,6 +48,32 @@ to the routine that locates the modem, so it quietly did nothing and the answer
 stayed "no slot". Version `1.3.4-r2` passes the real modem value, and a test now
 guards the mistake.
 
+## SIM switch is crash-safe, and recovery is real (15 Dec)
+
+A fresh owner report on the 25.12.1 beta13 image was worse than a slot guard:
+tapping "switch SIM" crashed the modem permanently (it disappeared), and a forced
+reboot to recover hung at the logo. Root cause was that the SIM change ran while
+ModemManager was still actively watching the modem, and the "recovery" step
+called a helper that is not actually installed — so once the modem crashed there
+was no way back except a reboot, which then hung.
+
+This is now fixed in software (no kernel change):
+
+- **The switch holds ModemManager off first.** It stops ModemManager and checks
+  it is really stopped before changing the SIM; if it cannot be stopped, the
+  switch is refused instead of risking a crash. Then it restarts ModemManager
+  and reconnects.
+- **Recovery uses commands that actually exist**, and if a safe in-place restart
+  is impossible it says so plainly ("needs a cold reboot") instead of pretending
+  it recovered.
+- **A boot guard** remembers if the modem kept failing to come up; after two
+  such boots it skips auto-starting the modem, so a bad modem can no longer stop
+  the phone from booting all the way to the router page.
+- **Crash logs are saved before the handover to the main system**, so the next
+  hang can be captured instead of guessed at.
+
+Full technical record: `docs/evidence/wayne-sim-switch-crash-fix-20261215.md`.
+
 What is still open: whether the card in slot 2 can actually be brought up. The
 modem sees it but never finishes reading it, which points at the card or the tray
 contact as much as at software. That test is next, and it is the one that can
