@@ -38,6 +38,15 @@ the old beta16 image fails, which is how we know the check is real.
 the same as before — copy the sysupgrade file to the phone, `sysupgrade --test`
 first, then `sysupgrade -c` to keep your settings. Your call when to do it.
 
+**Updating is now one command on your PC.** `scripts/device-ota-run.sh` downloads
+the file to the PC, checks it against the release checksum, copies it to the
+phone, runs the safety test, installs only if you asked for it, waits for the
+phone to come back, and then runs the full read-only check-up and saves the
+result. It refuses to install when the checksum is wrong or the safety test
+fails, and it will not power-cycle the phone while the update is still working —
+that wait is normal, not a hang. `--install` is the only thing that touches the
+phone; without it the run just validates the image.
+
 ## Guest Wi-Fi: real fix landed, still off by default (15 Dec)
 
 The guest network was left off because its second access point was created with

@@ -423,6 +423,35 @@ assemble if the feed resolves anything other than `WAYNE_APP_PIN`.
 
 Not verified: nothing on this page has been flashed or booted.
 
+### One-command device run: `scripts/device-ota-run.sh` (15 December 2026)
+
+The device window used to be a dozen remembered steps. It is now one command on
+the owner's PC (the machine that can reach the phone over USB-ECM):
+
+```sh
+./scripts/device-ota-run.sh                 # 24.10.4 lane, validate only
+./scripts/device-ota-run.sh --lane 2512 --install
+```
+
+It downloads the asset **to the PC** (never straight from the phone), checks the
+sha256 against the release `SHA256SUMS`, copies it to `/tmp` on the phone,
+re-checks the hash there, runs `sysupgrade --test`, and only installs when
+`--install` is passed. `-c` (keep config) is the default; `-n` requires
+`--clean`. After the install it waits for the management path to return and then
+runs `scripts/verify-pocket-modem.sh`, writing the `CHECK|…` lines to
+`docs/evidence/device-ota-<tag>-<lane>.txt` and exiting non-zero on any `FAIL`.
+
+The wait loop never power-cycles, never re-runs the install and never unplugs:
+a staged OTA legitimately shows ECM carrier=0 and a silent ACM console for
+several minutes while the bootstrap backs up and extracts, and a second kick in
+that window is how the phone ends up at the logo.
+
+`scripts/test-device-ota-run.py` covers the guard rails offline with stubbed
+`gh`/`scp`/`ssh`: a failed `--test` must abort before the copy, a sha256 mismatch
+must never reach the phone, the default run must never install, `--clean` must
+produce `-n`, and a `FAIL` line must make the run exit 1. It runs in the
+`Modem menu and dashboard offline tests` workflow.
+
 ## 5. Radio services
 
 ### LTE / built-in modem
