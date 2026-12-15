@@ -90,20 +90,21 @@ def check_modem_services(root):
     assert menus['admin/modem']['order'] < 10, \
         'Modem group must sort before stock Status (order 10) or "/" lands on Overview'
     # One package owns the whole group: luci-app-wayne-modemmanager ships the
-    # parent and all three tabs. The legacy wayne-modem / wayne-radio apps are
-    # gone, so their menu files and views must not exist at all.
+    # parent and ONE page. The tab strip (Dashboard / Modem & bearer / Radio) is
+    # in-app React, not a second LuCI menu node, so only the dashboard view is
+    # registered. The legacy wayne-modem / wayne-radio apps are gone, so their
+    # menu files must not exist at all.
     app = menus['admin/modem/wayne']
     assert app['action'] == {'type': 'alias', 'path': 'admin/modem/wayne/dashboard'}
     assert app['depends']['acl'] == ['luci-app-wayne-modemmanager']
-    for tab, path in (('dashboard', 'wayne/dashboard'),
-                      ('modem', 'wayne/modem'),
-                      ('radio', 'wayne/radio')):
-        entry = menus['admin/modem/wayne/' + tab]
-        assert entry['action'] == {'type': 'view', 'path': path}, tab
-        assert entry['depends']['acl'] == ['luci-app-wayne-modemmanager'], tab
-        assert (root / ('www/luci-static/resources/view/' + path + '.js')).is_file(), path
-    assert menus['admin/modem/wayne']['order'] < menus['admin/modem/wayne/dashboard']['order']
-    for stale in ('admin/modem/dashboard', 'admin/modem/wayne-modem', 'admin/modem/wayne-radio'):
+    entry = menus['admin/modem/wayne/dashboard']
+    assert entry['action'] == {'type': 'view', 'path': 'wayne/dashboard'}
+    assert entry['depends']['acl'] == ['luci-app-wayne-modemmanager']
+    assert (root / 'www/luci-static/resources/view/wayne/dashboard.js').is_file()
+    assert menus['admin/modem/wayne']['order'] < entry['order']
+    for stale in ('admin/modem/dashboard', 'admin/modem/wayne-modem',
+                  'admin/modem/wayne-radio', 'admin/modem/wayne/modem',
+                  'admin/modem/wayne/radio'):
         assert stale not in menus, 'superseded menu entry still shipped: ' + stale
     sms = menus['admin/modem/luci-app-sms-manager']
     assert sms['depends']['acl'] == ['luci-app-sms-manager']
