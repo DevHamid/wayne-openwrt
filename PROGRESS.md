@@ -4,24 +4,34 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
-## SIM 2 broke the signal — fixed, not yet on the phone (15 Dec)
+## SIM 2: guard shipped, and the real fault found on the phone (15 Dec)
 
-Trying to switch to SIM 2 left the phone with no operator and no signal at all,
-and it took a reboot to get service back. The cause was a card in slot 2 that the
-modem can see but never finishes reading: the app asked to switch anyway, the
-modem accepted the request, and then had no working SIM at all — so no operator,
-no data, and the network stack refused to restart.
+Trying to switch to SIM 2 had left the phone with no operator and no signal at
+all, and it took a reboot to get service back. The app now checks that the target
+card is actually usable before it accepts a switch, waits up to 20 seconds, and
+puts the old SIM back automatically if the new one never comes up — reporting
+"target SIM not ready" instead of leaving you without a signal.
 
-The app now checks that the target card is actually usable before it accepts a
-switch, waits up to 20 seconds for it, and if it never becomes usable it puts the
-old SIM back automatically and reports "target SIM not ready" instead of leaving
-the phone without a signal. It also restarts the modem boot service itself, so
-the phone no longer needs a reboot to recover. Shipped as app version
-`1.3.3-r1`; the builds carrying it are being rebuilt now.
+That version (`1.3.3-r1`) is out, and the phone is running it: the update
+installed over the air, kept the settings, and came back with the modem healthy —
+TELKOMSEL, LTE, 62% signal, data connected.
 
-If slot 2 really has a working SIM in it, that is a separate problem — the modem
-sees the card but never brings it up, which points at the card or the tray
-contact rather than the software.
+Checking it on the phone then turned up the real reason the SIM control never
+worked. The app decided "which slot is active" from a small status file that only
+the old dashboard page ever wrote. With that page gone, the file was never
+written, so the app honestly answered "no slot" and "switching not available" —
+and the button had nothing valid to send. The app now reads the SIM status itself
+whenever that file is missing or more than three minutes old (`1.3.4`).
+
+While verifying that fix, a second fault surfaced: the new code handed "no modem"
+to the routine that locates the modem, so it quietly did nothing and the answer
+stayed "no slot". Version `1.3.4-r2` passes the real modem value, and a test now
+guards the mistake.
+
+What is still open: whether the card in slot 2 can actually be brought up. The
+modem sees it but never finishes reading it, which points at the card or the tray
+contact as much as at software. That test is next, and it is the one that can
+leave the phone without service until it is power-cycled.
 
 ## Two builds, one download page — 14 Dec (beta12)
 

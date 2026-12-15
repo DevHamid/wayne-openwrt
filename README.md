@@ -33,6 +33,30 @@ session when the target never comes up, and re-arms
 The failure is reported as `target_sim_not_ready` with the read-back slot. CI runs
 `cargo test` and fails if the rollback disappears from the source.
 
+### The SIM-slot capability had no writer (15 December 2026)
+
+The switch guard was not the reason the control stayed unusable. `get_all`
+reported `sim_slot: null` and `sim_switch: false` on a freshly booted device, so
+the UI had no target slot to send and the button could never arm.
+
+Cause: the capability was derived from `/var/run/wayne-radio/sim.json`, and
+`sim_cache()` rejects any sample older than 180 s. Only `dashboard.uc` — the
+retired page — ever wrote that file. A backend-only install therefore read a
+missing or expired cache forever and reported "no slot" as if the modem had none.
+
+`get_all` now samples `qmicli -d qrtr://<n> --uim-get-card-status` when the cache
+is missing or stale, persists the result in the shape the dashboard used
+(`primary_gw_slot`, `slots[].card_state`, `slots[].applications[].{type,aid,state}`,
+`sample_uptime`), and derives the capability from that. The switch path always
+sampled directly and is unchanged.
+
+`1.3.4-r1` shipped the sample but passed `&None` into `qrtr_device()`, which
+returns early on a missing modem pointer — the sample never ran and the result
+was still null. `1.3.4-r2` threads the modem JSON from `get_all` into
+`sample_uim()`, and a unit test pins the trap (`qrtr_device_needs_the_modem_json`).
+Verified on device: cache deleted, one `get_all` call repopulates the file and
+returns `sim_slot: 1`, `sim_switch: true`.
+
 ## 24/25 user-facing app parity (12 December 2026)
 
 The pinned 24.10.4 inventory contains 22 user-facing package identities and 19
