@@ -529,6 +529,19 @@ package tree before linking it into the SDK, and failing the job when the bundle
 lacks the markers the current UI requires. Verified by unpacking the shipped
 package, not by trusting the version string.
 
+### Band/mode persistence control restored (1.3.5-r1, 2026-12-15)
+
+The redesigned app had dropped the "keep band/mode after reboot" switch from the
+legacy radio page. `1.3.5-r1` restores it on the Cellular page (network-mode
+card), default ON. It writes `wayne-radio.main.reapply_boot` via a new
+`set_radio_policy` ubus method (confirmation-tokened, with read-back) and
+`get_all` exposes the flag as `cellular.reapply_boot`. UCI is the durable source
+of intent; the boot helper re-applies the saved policy after the modem registers.
+The modem's own NV persistence is unverified. The shipped ipk/apk bundles were
+opened and verified to contain `set_radio_policy`, `confirm-radio-policy`,
+"Keep band/mode after reboot", and the existing `fadeSlide`/`page-fade`/theme
+markers.
+
 ### One page, six gates (2026-12-15)
 
 Merging the three menu nodes into the single `wayne/dashboard` page left six

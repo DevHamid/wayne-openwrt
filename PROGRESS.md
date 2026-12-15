@@ -4,6 +4,16 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## Band/mode persistence control restored (15 Dec)
+
+The redesigned Cellular page lost the "keep band/mode after reboot" switch that
+the legacy radio page had. It is back, inside the Cellular → network-mode card,
+and it is on by default: "Apply a band or mode, store one policy, save it to
+UCI, re-apply at boot after registration." The switch writes the UCI flag
+`wayne-radio.main.reapply_boot`; the boot helper restores the saved policy after
+the modem registers. What is guaranteed is UCI as the durable record of intent —
+the modem's own NV persistence is not verified and is not claimed.
+
 ## SIM 2: guard shipped, and the real fault found on the phone (15 Dec)
 
 Trying to switch to SIM 2 had left the phone with no operator and no signal at
@@ -34,7 +44,6 @@ contact as much as at software. That test is next, and it is the one that can
 leave the phone without service until it is power-cycled.
 
 ## Two builds, one download page — 14 Dec (beta12)
-
 Both current builds are published on the project's Releases page, and each page
 links to the other:
 
