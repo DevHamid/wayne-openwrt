@@ -53,16 +53,23 @@ jobs:
       - name: Download AOSP gcc (android-12.1.0_r27) — EXACT Ka_build.yml recipe
         run: |
           mkdir -p tc/gcc-64 tc/gcc-32
-          # Download from android.googlesource.com (same URLs as Ka_build.yml lines 139-147)
-          wget -q -O gcc-aarch64.tar.gz \
-            "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz"
-          tar -C tc/gcc-64/ -zxvf gcc-aarch64.tar.gz
-          ls tc/gcc-64/
-
-          wget -q -O gcc-arm.tar.gz \
-            "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz"
-          tar -C tc/gcc-32/ -zxvf gcc-arm.tar.gz
-          ls tc/gcc-32/
+          # Download from android.googlesource.com (same URLs as Ka_build.yml lines 139-147).
+          # curl, not wget: the runner's wget exits 8 ("server issued an error response")
+          # on this endpoint while curl succeeds. Retry, then verify the tarball really is
+          # gzip before extracting, so a failed download can never be silently unpacked.
+          fetch_gcc() {
+            url="$1"; out="$2"; dir="$3"
+            for i in 1 2 3; do
+              curl -fsSL --retry 2 --connect-timeout 20 -o "$out" "$url" && break
+              echo "gcc download attempt $i failed; retrying" >&2; sleep 5
+            done
+            test -s "$out" || { echo "ERROR: $url produced an empty file" >&2; return 1; }
+            gzip -t "$out" || { echo "ERROR: $out is not a gzip archive (first bytes: $(head -c 40 "$out" | tr -d '\n'))" >&2; return 1; }
+            tar -C "$dir" -zxf "$out"
+            ls "$dir"
+          }
+          fetch_gcc "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz" gcc-aarch64.tar.gz tc/gcc-64/
+          fetch_gcc "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz" gcc-arm.tar.gz tc/gcc-32/
 
           # Set CROSS_COMPILE for 64-bit and 32-bit (Ka_build.yml pattern)
           echo "GCC_64=CROSS_COMPILE=$GITHUB_WORKSPACE/tc/gcc-64/bin/aarch64-linux-android-" >> $GITHUB_ENV
