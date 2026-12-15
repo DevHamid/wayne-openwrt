@@ -96,6 +96,14 @@ if COMMUNITY_FEED:
 # sit on docker/DOCKERD/DOCKER-COMPOSE/BTRFS-PROGS records, NOT on
 # luci-app-dockerman itself, so a per-LuCI-app filter would still walk into
 # dockerd and die on kmod-veth.
+# The modem app must be exactly the version wayne-opkg-feed publishes. The feed
+# index keeps EVERY version it ever published and index_packages() picks the
+# newest, so this is a gate, not a resolver hint: if the feed stops serving the
+# pinned build the assembly fails instead of silently shipping an older UI
+# (1.2.0-r2 drifted in that way while the pin said 1.3.1).
+WAYNE_APP_NAME = 'luci-app-wayne-modemmanager'
+WAYNE_APP_PIN = '1.3.6-r1'
+
 KMOD_STRIP_PACKAGES = frozenset({
     'luci-app-dockerman', 'docker', 'dockerd', 'docker-compose',
     # btrfs-progs (docker storage driver) hard-deps kmod-fs-btrfs; the vendor
@@ -781,6 +789,11 @@ def install_utils(root):
         visiting.add(name)
         info = index[name]
         base = info['_base']
+        if name == WAYNE_APP_NAME and info['Version'] != WAYNE_APP_PIN:
+            raise ValueError(
+                f'{name} pin mismatch: the feed resolves {info["Version"]}, '
+                f'but this ROM pins {WAYNE_APP_PIN}; republish the pinned build '
+                f'or bump WAYNE_APP_PIN deliberately')
         # Strip allow-listed unsatisfiable kmod deps (dockerman) so the walker
         # never recurses into a kmod-* package, then record the stripped
         # Depends so the shipped opkg status matches what is actually satisfied.
@@ -1237,9 +1250,16 @@ def main():
                     str(root), '--install'], check=True)
     subprocess.run([sys.executable, str(repo / 'scripts/check-router-rootfs.py'),
                     str(root)], check=True)
+    # Kernel provenance: the reused artifact carries kernel-source.txt (the ref
+    # and sha the kernel was compiled from). Ship it inside the image so a
+    # release can be audited from the sysupgrade.bin alone, not from CI logs.
+    _ks = next(args.source.rglob('kernel-source.txt'), None)
+    kernel_source = _ks.read_text().strip() if _ks is not None else 'unrecorded'
+    (root / 'etc/wayne-kernel-source.txt').write_text(kernel_source + '\n')
     provenance = {
         'rootfs': VERSION, 'rootfs_url': ROOTFS_URL, 'rootfs_sha256': ROOTFS_SHA256,
         'source_run': args.source_run, 'kernel_banner': banner,
+        'kernel_source': kernel_source,
         'kernel_sha256': digest(kernel), 'modem_module_sha256': digest(ko.read_bytes()),
         'repository_commit': subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip(),
         'packages_added': packages,
