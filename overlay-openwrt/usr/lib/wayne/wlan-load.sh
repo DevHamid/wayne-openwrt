@@ -10,6 +10,7 @@ WAIT_PHY=60
 MAX_ATTEMPTS=3
 WLFW_HELPER=/usr/lib/wayne/wayne-wlfw
 WLFW_FW_DIR=/lib/firmware/wlan/qca_cld
+. /usr/lib/wayne/guest-mac.sh 2>/dev/null || true
 
 say() { echo "$(date '+%H:%M:%S') $*"; }
 phy_present() { [ -n "$(ls /sys/class/ieee80211 2>/dev/null)" ]; }
@@ -159,9 +160,44 @@ pin_ap_mac() {
     say 'stock AP MAC unavailable/invalid; refusing an invented BSSID'
     return 1
 }
+pin_guest_mac() {
+    local base mac i=0
+    # The guest AP is a second BSS on the same radio. If it has no explicit
+    # BSSID, hostapd gets an all-zero one, fails beacon setup, and takes the
+    # whole phy off air (primary included). Pin a distinct derived BSSID the
+    # same way the stock AP is pinned, before netifd generates hostapd config.
+    [ "$(uci -q get wireless.guest_radio0.device)" = radio0 ] || return 0
+    [ "$(uci -q get wireless.guest_radio0)" = wifi-iface ] || return 0
+    [ -z "$(uci -q get wireless.guest_radio0.macaddr)" ] || return 0
+    # Prefer the already-pinned primary MAC (it is the radio's real address).
+    base=$(uci -q get wireless.default_radio0.macaddr)
+    case "$base" in
+        [0-9a-fA-F][0-9a-fA-F]:*) ;;
+        *)
+            while [ "$i" -lt 10 ]; do
+                base=$(cat /sys/class/net/wlan0/address 2>/dev/null)
+                printf '%s\n' "$base" | grep -Eq '^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$' && break
+                sleep 1
+                i=$((i+1))
+            done
+            ;;
+    esac
+    case "$base" in
+        00:00:00:00:00:00|'') say 'guest BSSID base unavailable; leaving guest AP disabled'; return 1 ;;
+    esac
+    mac=$(derive_guest_mac "$base") || return 1
+    case "$mac" in
+        00:00:00:00:00:00) return 1 ;;
+    esac
+    uci -q set "wireless.guest_radio0.macaddr=$mac" || return 1
+    uci -q commit wireless || return 1
+    say "pinned guest AP BSSID to $mac (from $base)"
+    return 0
+}
 configure_wireless() {
     local before after radio added=0
     pin_ap_mac || return 1
+    pin_guest_mac || true
     # Use the installed detector's PHY paths/capabilities, not a fabricated
     # radio0. LuCI's native Wireless menu requires a wifi-device UCI section.
     before=" $(wifi_devices | tr '\n' ' ') "

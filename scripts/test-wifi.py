@@ -39,6 +39,9 @@ class LoaderTests(unittest.TestCase):
             helper.parent.mkdir(parents=True)
             helper.write_text('#!/bin/sh\nexit 0\n')
             helper.chmod(0o755)
+            guest_mac = root / 'usr/lib/wayne/guest-mac.sh'
+            guest_mac.write_text((BASE / 'overlay-openwrt/usr/lib/wayne/guest-mac.sh').read_text())
+            guest_mac.chmod(0o755)
             if builtin:
                 (root / 'sys/module/wlan').mkdir(parents=True)
                 (mods / 'modules.builtin').write_text(
@@ -361,6 +364,69 @@ wifi() { echo "RADIO MUTATION: $*"; }
                                 text=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('MUTATION:', result.stdout)
+
+
+class GuestBssidTests(unittest.TestCase):
+    """The guest AP needs a distinct non-zero BSSID before hostapd starts.
+
+    On this radio a second BSS with an all-zero BSSID makes hostapd fail beacon
+    setup and takes the whole phy (primary included) off air. wlan-load.sh pins
+    a derived BSSID via guest-mac.sh; these tests exercise that derivation and
+    the wiring, offline.
+    """
+
+    GUEST_MAC = BASE / 'overlay-openwrt/usr/lib/wayne/guest-mac.sh'
+    WLAN_LOAD = BASE / 'overlay-openwrt/usr/lib/wayne/wlan-load.sh'
+    WIRELESS = BASE / 'overlay-openwrt/etc/config/wireless'
+
+    def run_guest_mac(self, base):
+        return subprocess.run(['sh', str(self.GUEST_MAC), base],
+                              capture_output=True, text=True, timeout=10)
+
+    def test_guest_mac_is_valid_disjoint_and_local(self):
+        for base in ('fc:cb:b9:1a:37:ea', '3c:5a:b4:12:34:56',
+                     '00:11:22:33:44:55'):
+            r = self.run_guest_mac(base)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            mac = r.stdout.strip()
+            self.assertRegex(mac, r'^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
+            self.assertNotEqual(mac, base, 'guest BSSID must differ from primary')
+            self.assertNotEqual(mac, '00:00:00:00:00:00')
+            first = int(mac.split(':')[0], 16)
+            self.assertTrue(first & 0x02, 'guest BSSID must be locally-administered')
+            self.assertFalse(first & 0x01, 'guest BSSID must be unicast')
+
+    def test_guest_mac_rejects_invalid_input(self):
+        for bad in ('', 'nonsense', '0:0:0:0:0:0', 'fc:cb:b9:1a:37',
+                    'fc:cb:b9:1a:37:gg'):
+            r = self.run_guest_mac(bad)
+            self.assertNotEqual(r.returncode, 0, bad)
+
+    def test_wlan_load_sources_guest_mac_helper(self):
+        text = self.WLAN_LOAD.read_text()
+        self.assertIn('. /usr/lib/wayne/guest-mac.sh', text)
+        self.assertIn('derive_guest_mac', text)
+        self.assertIn('pin_guest_mac()', text)
+        self.assertIn('pin_guest_mac || true', text)
+
+    def test_wlan_load_pins_guest_bssid_before_native_config(self):
+        text = self.WLAN_LOAD.read_text()
+        # The pin must happen before `wifi config` generates hostapd config.
+        self.assertLess(text.index('pin_guest_mac || true'),
+                        text.index('wifi config'))
+
+    def test_wireless_guest_has_one_disabled_option_and_default_off(self):
+        text = self.WIRELESS.read_text()
+        guest = text[text.index('config wifi-iface \'guest_radio0\''):]
+        self.assertEqual(guest.count('option disabled'), 1,
+                         'duplicate disabled option makes UCI last-wins')
+        self.assertIn("option disabled '1'", guest,
+                       'guest AP must ship disabled by default')
+
+    def test_wireless_guest_has_no_allzero_bssid(self):
+        text = self.WIRELESS.read_text()
+        guest = text[text.index('config wifi-iface \'guest_radio0\''):]
+        self.assertNotIn('00:00:00:00:00:00', guest)
 
 
 if __name__ == '__main__':

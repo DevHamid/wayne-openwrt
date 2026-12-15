@@ -4,6 +4,16 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## Guest Wi-Fi: real fix landed, still off by default (15 Dec)
+
+The guest network was left off because its second access point was created with
+an invalid hardware address (`00:00:00:00:00:00`), which made the whole radio
+fail and took the main network off air. That cause is now fixed in the code:
+before the Wi-Fi starts, the loader gives the guest AP its own valid, distinct
+address derived from the radio's real MAC. The guest network is **still off by
+default** — it only gets re-enabled once a device run proves you can see the
+guest network from a second phone while the main one stays up.
+
 ## Band/mode persistence control restored (15 Dec)
 
 The redesigned Cellular page lost the "keep band/mode after reboot" switch that

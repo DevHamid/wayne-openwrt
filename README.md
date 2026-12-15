@@ -1012,6 +1012,15 @@ either. Setting `guest_radio0.macaddr` does not propagate. Disable the guest AP
 and the primary SSID returns — verify from a second radio, not from `iw` alone.
 Details: [zero-BSSID evidence](docs/evidence/wayne-guest-bss-zero-mac-20261215.md).
 
+**Fix (2026-12-15):** `wlan-load.sh` now pins a distinct, locally-administered
+BSSID for the guest AP (`guest-mac.sh`, derived from the radio MAC before
+netifd generates hostapd config), and the shipped config ships the guest AP
+disabled with a single `option disabled '1'` (the previous duplicate
+`disabled '0'` silently re-enabled it). The guest AP stays disabled by default
+until a device run proves the SSID is visible from a second radio with the
+primary still up. See
+[guest-BSSID-fix decision](docs/evidence/wayne-guest-bss-fix-decision-20261215.md).
+
 ### AP is present but a client has no address
 
 Check in order: client association and WPA2 handshake; AP interface membership in `br-lan`; `br-lan` address; DHCP scope/lease; then NAT/forwarding to `rmnet_data0`. The bridge hotplug helper accounts for the AP interface name observed at startup. If the PHY is absent, this is an earlier failure and bridge changes cannot fix it.

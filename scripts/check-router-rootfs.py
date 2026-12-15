@@ -407,7 +407,7 @@ def check(root):
     for path in ('usr/sbin/legacy-lte-nat', 'etc/init.d/legacy-lte-nat',
                  'etc/hotplug.d/iface/95-legacy-lte-nat', 'etc/hotplug.d/net/20-br-lan-attach', 'etc/uci-defaults/90-usb0-lan',
                  'etc/uci-defaults/92-wifi-network', 'etc/init.d/wpad',
-                 'usr/lib/wayne/wlan-load.sh'):
+                 'usr/lib/wayne/wlan-load.sh', 'usr/lib/wayne/guest-mac.sh'):
         script = root / path
         assert os.access(script, os.X_OK), path
         subprocess.run(['sh', '-n', str(script)], check=True)
