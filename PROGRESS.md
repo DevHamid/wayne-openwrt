@@ -4,6 +4,40 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## One page, three images — 24.10.4, 25.12.1 and USB (15 Dec)
+
+All three images are now on a single page:
+<https://github.com/DevHamid/wayne-openwrt/releases/tag/wayne-24.10.4-25.12.1-usb-20261215>
+
+- **ImmortalWrt 24.10.4 (opkg)** — the stable line. Recovery/sideload file
+  `immortalwrt-24.10.4-wayne-openwrt-rom.zip`, over-the-air file
+  `immortalwrt-24.10.4-wayne-sysupgrade.bin`.
+- **ImmortalWrt 25.12.1 TESTBUILD (apk)** — same vendor kernel, newer userspace.
+  `immortalwrt-25.12.1-testbuild-wayne-openwrt-rom.zip` and
+  `…-wayne-sysupgrade.bin`. Still a testbuild: no community apps, no third-party
+  themes, and not hardware-qualified.
+- **USB rescue (experimental)** — `usb-boot-usb.img` +
+  `usb-rootfs-usb.img.xz`. Boots from USB with a throwaway overlay and no
+  persisted config; it has never been booted on the phone.
+
+Both ROM images now really contain what the last release was missing. The app is
+**1.3.6-r1** — the SIM switch that stops ModemManager first and rolls back
+instead of leaving you without signal, plus the restored "Keep band/mode after
+reboot" switch. The kernel is the patched one from 15 Dec that stops a dead modem
+from panicking inside the reboot path. The previous image (beta16) shipped app
+1.3.3-r1 and a 19 November kernel, which is why the phone still looked
+pre-redesign after updating.
+
+I opened both `wayne-sysupgrade.bin` files and checked what is inside them: app
+version 1.3.6-r1, kernel `fix/ipa-ssr-panic`, the diag reader, the modem crash
+guard, the modem quiesce helper, the radio boot re-apply, and the new page bundle
+(fade animation + the band/mode persistence strings). The same check run against
+the old beta16 image fails, which is how we know the check is real.
+
+**Not done, on purpose:** nothing here was flashed or booted. The update path is
+the same as before — copy the sysupgrade file to the phone, `sysupgrade --test`
+first, then `sysupgrade -c` to keep your settings. Your call when to do it.
+
 ## Guest Wi-Fi: real fix landed, still off by default (15 Dec)
 
 The guest network was left off because its second access point was created with

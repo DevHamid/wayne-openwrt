@@ -385,6 +385,44 @@ So the on-device update flow is: copy `wayne-sysupgrade.bin` to the phone, then 
 
 The updater is not an A/B or atomic update path. Its checksum checks establish integrity, not authenticity; power-loss safety and rollback/interruption behavior have not been fully qualified. Never use `-F` on a foreign image, and note config carry-over is the bootstrap's `/etc/config` backup (so `-n` cannot suppress it). For the install format and audit limits, see [upgrade and release audit](docs/upgrade-release-audit.md).
 
+### Release page: 24.10.4 + 25.12.1 TESTBUILD + USB (15 December 2026)
+
+One page carries all three images:
+<https://github.com/DevHamid/wayne-openwrt/releases/tag/wayne-24.10.4-25.12.1-usb-20261215>
+(the lane pages stay as their source of record: `testbuild-24.10.4-beta17`,
+`testbuild-25.12.1-beta15`).
+
+| Lane | Flashable | OTA |
+|---|---|---|
+| 24.10.4 (opkg) | `immortalwrt-24.10.4-wayne-openwrt-rom.zip` | `immortalwrt-24.10.4-wayne-sysupgrade.bin` (sha256 `f34f0168…e961`) |
+| 25.12.1 TESTBUILD (apk) | `immortalwrt-25.12.1-testbuild-wayne-openwrt-rom.zip` | `immortalwrt-25.12.1-testbuild-wayne-sysupgrade.bin` (sha256 `b0880ab8…1d71`) |
+| USB rescue (EXPERIMENTAL) | `usb-boot-usb.img` + `usb-rootfs-usb.img.xz` | — |
+
+Both ROM lanes install `luci-app-wayne-modemmanager` **1.3.6-r1** (feed
+`0697e16`, APK sha256 `051893a0…`) and reuse kernel run **49626975796**, i.e.
+`DevHamid/LKGeek_sdm660` ref `fix/ipa-ssr-panic` @ `c60c27e` (`Image.gz-dtb`
+sha256 `86ab6759…`). The old default `SOURCE_RUN=44445539855` (kernel `69c9f62`,
+19 Nov) is what the 15 Dec 06:01Z image used; it is superseded, and the workflow
+input must always be passed explicitly.
+
+Provenance is shipped inside the image: `/etc/wayne-kernel-source.txt` (the
+reused artifact's `kernel-source.txt`) and `kernel_source` in
+`/etc/wayne-build.json`. `scripts/verify-release-artifact.py` opens a
+`wayne-sysupgrade.bin` and checks the container digests, that file, the
+installed app version, `diag-reader`, `wayne-modem-guard`,
+`wayne-modem-quiesce.sh`, `wayne-radio-boot`, and the bundle strings
+(`fadeSlide`, `Keep band/mode`, `reapply_boot`); both 15 Dec lanes pass it, and
+the 15 Dec beta16 image fails it as a negative control (app 1.3.3-r1, kernel run
+44445539855, no guard, no persistence toggle).
+`scripts/publish-combined-release.py` builds the combined page by copying each
+lane's assets under a lane prefix, one file at a time.
+
+The app pin is now enforced, not advisory: `assemble-2512.py` pins
+`WAYNE_APP_VERSION`/`WAYNE_APP_SHA256`, and `assemble-2410.py` refuses to
+assemble if the feed resolves anything other than `WAYNE_APP_PIN`.
+
+Not verified: nothing on this page has been flashed or booted.
+
 ## 5. Radio services
 
 ### LTE / built-in modem
