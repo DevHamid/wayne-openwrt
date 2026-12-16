@@ -5,6 +5,30 @@
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
 
+## ModemManager QRTR peek loop — EAGAIN on the proxy (16 December 2026)
+
+The modem boots to `online` and `qmicli -d qrtr://0` works (DMS/UIM/NAS, even 30-40
+concurrent), but ModemManager 1.22.0 cannot register: every QMI op fails and reprobes:
+
+```
+qmi-proxy[18207]: sending request to device failed: Failed to send QRTR message: Resource temporarily unavailable
+[modem6] port 'qrtr0' no longer controllable, reprobing
+[modem4] SIM hot swap setup failed: Couldn't peek QMI port
+```
+
+Root cause (worker diagnosis): `-EAGAIN` from `sendto()` on an `AF_QIPCRTR` socket inside
+`qmi-proxy`'s `qrtr_client_send()` (libqrtr-glib). The kernel QRTR SMD TX path is
+flow-limited; the persistent proxy socket cannot enqueue. Direct qmicli (fresh sockets)
+avoids it.
+
+Two QRTR nameservers were observed running at once (`qrtr-ns -f` + `-v`) — a registry
+conflict suspect. A known-good baseline exists (2026-12-08) where MM registered cleanly, so
+this is a regression. Full detail: `docs/evidence/wayne-mm-qrtr-eagain-20261216.md`.
+
+**Device reachability:** the phone's USB-ECM management link has been dropping and the PC
+shows no `usb0/ecm` interface (no 192.168.1.x route). Re-attach the phone's USB data link
+(and clean-boot) to resume device verification. No partition/recovery writes are performed.
+
 ## SIM slot switching can take the modem down (15 December 2026)
 
 Switching to SIM 2 on 25.12.1 beta13 left the phone with no operator and no
