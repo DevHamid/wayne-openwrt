@@ -201,4 +201,31 @@ done
 out diag-reader-open INFO "$holder"
 [ "$holder" = yes ] && out diag-drain PASS "a process holds /dev/diag" || out diag-drain FAIL "nobody holds /dev/diag"
 
+# ---------------------------------------------------------- crash capture
+# pstore only survives until the next crash, so the boot-time collector is the
+# thing that decides whether a panic can be read at all.
+if [ -x /etc/init.d/wayne-crashlog ]; then
+    out crashlog-service PASS "/etc/init.d/wayne-crashlog"
+else
+    out crashlog-service FAIL "no pstore collector: a panic will be overwritten"
+fi
+if [ -d /sys/fs/pstore ]; then
+    n=0
+    for f in /sys/fs/pstore/*; do [ -e "$f" ] && n=$((n + 1)); done
+    out pstore-live INFO "$n record(s) pending capture"
+else
+    out pstore-live WARN "no /sys/fs/pstore on this kernel"
+fi
+last=$(ls -1dt /wayne-state/crash/*/ 2>/dev/null | head -1)
+if [ -n "$last" ]; then
+    out crash-last INFO "${last%/}"
+    if [ -s "${last}summary.txt" ]; then
+        out crash-summary PASS "$(head -1 "${last}summary.txt")"
+    else
+        out crash-summary INFO "captured, no panic signature"
+    fi
+else
+    out crash-last INFO "no crash captured yet"
+fi
+
 printf 'SUMMARY|done|%s\n' "$(date 2>/dev/null)"

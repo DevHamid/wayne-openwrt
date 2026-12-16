@@ -34,6 +34,7 @@ jobs:
           python3 scripts/test-landing.py -v
           python3 scripts/test-dbus.py -v
           python3 scripts/test-device-ota-run.py -v
+          python3 scripts/test-crashlog.py -v
       - name: Install pinned APK v3 tooling and check SMS package
         run: |
           set -euo pipefail

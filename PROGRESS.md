@@ -34,6 +34,14 @@ guard, the modem quiesce helper, the radio boot re-apply, and the new page bundl
 (fade animation + the band/mode persistence strings). The same check run against
 the old beta16 image fails, which is how we know the check is real.
 
+**Crash logs now survive the crash.** The phone keeps the kernel's last words in
+a small reserved memory area, but the next crash overwrites them and the old copy
+only held the console output — which is empty when nothing is plugged into the
+serial port. A new boot-time service now copies every crash record to
+`/wayne-state/crash/<timestamp>/`, writes a one-line summary of the panic, keeps
+the last three, and clears the area so the next crash is clean. When the modem
+dies again, the reason is on disk instead of gone.
+
 **Not done, on purpose:** nothing here was flashed or booted. The update path is
 the same as before — copy the sysupgrade file to the phone, `sysupgrade --test`
 first, then `sysupgrade -c` to keep your settings. Your call when to do it.

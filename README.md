@@ -452,6 +452,30 @@ must never reach the phone, the default run must never install, `--clean` must
 produce `-n`, and a `FAIL` line must make the run exit 1. It runs in the
 `Modem menu and dashboard offline tests` workflow.
 
+### Crash evidence survives the crash: `/etc/init.d/wayne-crashlog` (16 December 2026)
+
+pstore on this device holds `console-ramoops-0`, `dmesg-ramoops-0` and
+`dmesg-ramoops-1`. They live in reserved RAM: they survive a reboot, they do not
+survive a battery pull, and the **next** crash overwrites them. Until now the
+only copy was the bootstrap's `console-ramoops*` snapshot into
+`/wayne-last-crash`, and the console record is empty whenever no serial console
+was attached — which is exactly the interesting case, because the dmesg records
+carry the backtrace.
+
+`wayne-crashlog` runs at `START=10`, before `wayne-modem-guard` and before
+anything else touches state. On the first boot after a crash it copies every
+`/sys/fs/pstore/*` entry to `/wayne-state/crash/<UTC stamp>/`, writes `meta.txt`
+(kernel, `/etc/wayne-build.json`, file list) and a greppable `summary.txt`
+(`Kernel panic`, `Unable to handle kernel`, `PC is at`, `Call trace`,
+`Task starvation`, `watchdog`), keeps the newest three captures, and only then
+clears pstore so the next crash is unambiguous. Clearing is skipped if the copy
+did not land, so a crash during capture loses nothing.
+
+`scripts/test-crashlog.py` pins that behaviour offline (copy all three records,
+clear after copy, keep three, no-op on an empty pstore, `START=10`), and
+`verify-pocket-modem.sh` reports `crashlog-service`, `pstore-live`,
+`crash-last` and `crash-summary` on the device.
+
 ## 5. Radio services
 
 ### LTE / built-in modem
