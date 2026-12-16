@@ -1,0 +1,52 @@
+# ModemManager QRTR peek loop — worker diagnosis (EAGAIN) + known-good baseline
+
+Date: 2026-12-16. Root-cause work by delegated worker (deleg_7c3ec794) on the live device (25.12.1-beta18), plus this author's device probes.
+
+## Symptom
+ModemManager 1.22.0 (qcom-soc) sees port `qrtr/qrtr0: qmi`, but every QMI op fails and loops:
+```
+qmi-proxy[18207]: sending request to device failed: Failed to send QRTR message: Resource temporarily unavailable
+[modem6] port 'qrtr0' no longer controllable, reprobing
+[modem4] SIM hot swap setup failed: Couldn't peek QMI port
+```
+`mmcli -L` → `No modems were found`. Direct `qmicli -d qrtr://0` works (DMS/UIM/NAS), even 30-40 concurrent.
+
+## Worker's root cause
+The QMI failure is `-EAGAIN` from `sendto()` on an `AF_QIPCRTR` socket inside qmi-proxy's
+`qrtr_client_send()` (libqrtr-glib): the kernel QRTR SMD TX path is flow-limited and the
+persistent proxy socket cannot enqueue. MM opens `qrtr://0` with flags `version-info, proxy`;
+the probe's internal proxy-open succeeds, but the first real service transaction
+(SIM hot-swap peek → UIM/CTL allocate-client, DMS ops) hits the proxy's EAGAIN.
+Worker also found the seeded proxy alone could hit EAGAIN immediately (timing/flow).
+
+## Author's corroborating observations
+- Two QRTR nameservers active simultaneously: `qrtr-ns -f` (PID 3546, wayne) AND
+  `qrtr-ns -v` (PID 11888). Two nameservers contending for the netlink service registry can
+  corrupt/desynchronise service state → sends fail with EAGAIN.
+- KNOWN-GOOD BASELINE (2026-12-08, docs/evidence/wayne-lte-race-20261208-safety-stop.json):
+  MM registered the modem cleanly:
+  ```
+  [uim-activate] SUCCESS: modem accepted provisioning session activation
+  dpm-open: DPM, UIM and radio ready; starting persistent procd ModemManager
+  ModemManager[8606]: hotplug: interface 'wwan' set 'qcom-soc' state available
+  netifd: wwan (10010): modem available at .../Modem/6
+  ```
+  So this is a regression since Dec 8, not an inherent unsupported config.
+
+## Changed since the Dec-8 working baseline
+S97 DMS-at-boot trigger, UIM AID fix, crash-guard booted action, DMS revive in
+wayne-modem-ready prepare. One or more of these (or the double nameserver) changed the
+QRTR timing/registration vs when MM probes.
+
+## Device state left (worker)
+- Phone unreachable at the end (USB-ECM link gone, PC has no usb0/ecm iface, no 192.168.1.x route).
+- MM/QMI-proxy may have been left stopped by the worker's tests; needs a clean full boot to verify.
+- Guest AP left disabled (safe); primary wlan0 was healthy.
+
+## Open next steps
+1. Reattach phone USB-ECM; clean boot; confirm the double-nameserver anomaly and kill the stale
+   `qrtr-ns -v`.
+2. Test whether removing the duplicate nameserver (or restarting qrtr-ns once) clears the EAGAIN.
+3. If EAGAIN persists, the kernel QRTR SMD TX queue depth needs inspection/raising in
+   DevHamid/LKGeek_sdm660 (QRTR_SMD / QRTR_MAX_QLEN) via GitHub Actions.
+4. Compare against the Dec-8 image to isolate which change regressed it.
