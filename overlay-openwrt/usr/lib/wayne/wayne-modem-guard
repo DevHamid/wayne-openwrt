@@ -9,7 +9,7 @@
 # The bootstrap already persists pstore (console-ramoops*) to /wayne-last-crash
 # before switch_root; this service complements that with the live signature log.
 #
-# Usage: wayne-modem-guard {count|skip|online|sig}
+# Usage: wayne-modem-guard {count|skip|online|booted|sig}
 #   count   called at boot, BEFORE the modem is brought up. Increments the
 #           consecutive-failure counter and prints "skip" (bring-up must be
 #           skipped) when the counter has crossed the N=2 threshold.
@@ -51,11 +51,16 @@ case "${1:-}" in
         # until a real `online` resets.
         n=$(read_fail)
         n=$((n + 1))
-        [ "$n" -gt "$MAX_FAILS" ] && n=$((MAX_FAILS + 1))
-        write_fail "$n"
         if [ "$n" -gt "$MAX_FAILS" ]; then
+            # Alternate: skip one boot, then try again. A permanent skip leaves a
+            # phone whose SIM is unreadable with no modem at all until the counter
+            # is cleared by hand (observed 2026-12-16). A crash loop still only
+            # gets the modem on every other boot.
+            # Drop back to 1 so the next boot counts to 2 and tries again.
+            write_fail 1
             echo skip
         else
+            write_fail "$n"
             echo boot
         fi
         ;;
@@ -68,6 +73,13 @@ case "${1:-}" in
     online)
         clear_fail
         echo cleared
+        ;;
+    booted)
+        # The modem firmware reached PIL online without crashing the boot. That is
+        # the only thing this guard protects against, so clear the counter even
+        # when the SIM is missing and no registration can be reached yet.
+        clear_fail
+        echo booted
         ;;
     sig)
         # Append only the crash-signature lines, bounded by dmesg size.

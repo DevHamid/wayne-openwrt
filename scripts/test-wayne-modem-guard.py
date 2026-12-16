@@ -39,10 +39,17 @@ class GuardTests(unittest.TestCase):
             r = run_guard(sd, 'count')
             self.assertEqual(r.stdout.strip(), 'boot')
             self.assertEqual((sd / 'modem-fail-count').read_text().strip(), '2')
-            # Third boot: count 3 -> "skip".
+            # Third boot: count 3 -> "skip", and the counter drops back to the
+            # threshold so the NEXT boot tries again instead of skipping forever.
             r = run_guard(sd, 'count')
             self.assertEqual(r.stdout.strip(), 'skip')
-            self.assertEqual((sd / 'modem-fail-count').read_text().strip(), '3')
+            self.assertEqual((sd / 'modem-fail-count').read_text().strip(), '1')
+            # Fourth boot: tries again.
+            r = run_guard(sd, 'count')
+            self.assertEqual(r.stdout.strip(), 'boot')
+            # Fifth boot: skips again. Alternating, never permanently dead.
+            r = run_guard(sd, 'count')
+            self.assertEqual(r.stdout.strip(), 'skip')
 
     def test_online_clears_failure_counter(self):
         with tempfile.TemporaryDirectory() as d:
@@ -54,6 +61,20 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(r.stdout.strip(), 'cleared')
             self.assertEqual((sd / 'modem-fail-count').read_text().strip(), '0')
             # After online, back to boot state.
+            r = run_guard(sd, 'count')
+            self.assertEqual(r.stdout.strip(), 'boot')
+
+    def test_booted_clears_the_counter_without_registration(self):
+        # The modem reached PIL online but the SIM is unreadable, so no
+        # registration can ever be reached. Without `booted` the counter stays
+        # pinned and every later boot skips the modem.
+        with tempfile.TemporaryDirectory() as d:
+            sd = Path(d)
+            for _ in range(3):
+                run_guard(sd, 'count')
+            r = run_guard(sd, 'booted')
+            self.assertEqual(r.stdout.strip(), 'booted')
+            self.assertEqual((sd / 'modem-fail-count').read_text().strip(), '0')
             r = run_guard(sd, 'count')
             self.assertEqual(r.stdout.strip(), 'boot')
 

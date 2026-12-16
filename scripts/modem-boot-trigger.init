@@ -64,6 +64,26 @@ boot_modem() {
 		logger -t modem-boot "boot request failed"
 		return 1
 	fi
+
+	# The failure counter exists to stop a *crashing* modem from holding the boot
+	# at the logo. A modem that reaches PIL online is not crashing, so clear the
+	# counter here. Waiting for a registered/connected modem instead deadlocks:
+	# with an unreadable SIM the readiness gate never passes, the counter is never
+	# cleared, and every later boot skips the modem (observed 2026-12-16:
+	# state=offline, "skipping modem auto bring-up (N failures)").
+	local w=0
+	while [ "$w" -lt 20 ]; do
+		[ "$(cat /sys/class/modem-boot/modem0/state 2>/dev/null)" = online ] && break
+		sleep 1
+		w=$((w + 1))
+	done
+	if [ "$(cat /sys/class/modem-boot/modem0/state 2>/dev/null)" = online ]; then
+		[ -x /usr/lib/wayne/wayne-modem-guard ] &&
+			/usr/lib/wayne/wayne-modem-guard booted
+		logger -t modem-boot "modem reached PIL online; failure counter cleared"
+	else
+		logger -t modem-boot "modem did not reach online within 20s"
+	fi
 }
 
 start() {
