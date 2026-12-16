@@ -66,3 +66,28 @@ QRTR timing/registration vs when MM probes.
 3. If EAGAIN persists, the kernel QRTR SMD TX queue depth needs inspection/raising in
    DevHamid/LKGeek_sdm660 (QRTR_SMD / QRTR_MAX_QLEN) via GitHub Actions.
 4. Compare against the Dec-8 image to isolate which change regressed it.
+
+## Addendum (t_8073ec4a, 2026-12-16): the sim-missing half
+
+The EAGAIN/proxy story above is the *transport* half. There is a second,
+independent blocker that also keeps MM off `registered`: **the USIM
+provisioning session never opens**. On 25.12.1-beta18 the
+`wayne-uim-activate` helper (raw QMI UIM 0x0038) shipped as a **0-byte
+file**, so provisioning never ran.
+
+Evidence: `uim-get-card-status` shows `Primary GW: session doesn't exist`,
+USIM app stuck at `detected` (never `ready`), PIN1 `not-initialized`, all
+retry counters 0. MM then fails init with `SIM hot swap setup failed:
+Couldn't peek QMI port` / `sim-missing` even when the proxy is healthy.
+
+Verified fix on device:
+```
+qmicli -d qrtr://0 --uim-change-provisioning-session="session-type=primary-gw-provisioning,activate=yes,slot=1,aid=A0000000871002FF86110489FFFFFFFF"
+```
+Result: `Primary GW: slot '1', application '1'`, USIM `ready`, PIN1
+`disabled` (retries 3/10), operator `XL Axiata` (51011) loaded by MM.
+Session durable across reboots. This is the same 0x0038 call the helper
+sends; qmicli 1.34 forwards it fine.
+
+Repo fix: assemble stage + CI now refuse a 0-byte helper (`test -s` /
+`st_size > 0`). Commit `52ad27a` on main (shifu@hermes.local).
