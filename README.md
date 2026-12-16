@@ -513,6 +513,28 @@ The UIM side is separate: with the Q6 shut down, the card stays in
 `Application state: 'detected'` and the primary-GW activation is rejected
 (`QMI error 3`). It came back only after the operating mode was restored.
 
+### The SIM-activation AID must match the card in the slot (16 December 2026)
+
+`wayne-uim-activate` sends the UIM `ChangeProvisioningSession (0x0038)` request
+to open the primary-GW provisioning session. It used a hardcoded placeholder USIM
+AID (`A0 00 00 00 87 10 02 F2 30 FF 01 89 07 02 00 00`) for slot 1. The slot-1
+card's real USIM AID on the test phone is
+`A0 00 00 00 87 10 02 FF 86 11 04 89 FF FF FF FF`. When they differ the modem
+rejects the activation with `QMI error 3`, the primary-GW session never opens, and
+`S98 wayne-dpm-open` refuses to start ModemManager (`UIM activation failed;
+refusing MM probe`) — the modem then reads as "gone" for the whole boot.
+
+Observed on the device (2026-12-16):
+
+```text
+Slot [1]: usim (2), state detected, Application ID A0:00:00:00:87:10:02:FF:86:11:04:89:FF:FF:FF:FF
+Slot [2]: usim (2), state detected, placeholder/unknown-plug AID
+```
+
+The AID constant was updated to the slot-1 value. The header TODO stands: the AID
+should be read dynamically from `GetCardStatus (0x002F)` so a SIM swap does not
+need a rebuild.
+
 ## 5. Radio services
 
 ### LTE / built-in modem

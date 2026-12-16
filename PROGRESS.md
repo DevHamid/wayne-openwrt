@@ -34,6 +34,13 @@ guard, the modem quiesce helper, the radio boot re-apply, and the new page bundl
 (fade animation + the band/mode persistence strings). The same check run against
 the old beta16 image fails, which is how we know the check is real.
 
+**The SIM card was being activated with the wrong fingerprint.** The phone sends a
+provisioning "activate" command to the SIM before it starts the modem service,
+and it was using a placeholder ID. The real SIM in the slot has a different ID,
+so the modem rejected the activation and refused to start the service — which is
+why the modem looked dead. The activation now uses the ID the card actually
+reports, and the modem accepted it (verified on the device).
+
 **The modem was never gone — it was switched off.** When the SIM switch went
 wrong, the modem's own control channel was left in a "shutting-down" state. The
 phone then looked dead: the boot check waited three minutes, gave up, and never
