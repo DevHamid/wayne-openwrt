@@ -83,7 +83,31 @@ boot_modem() {
 		logger -t modem-boot "modem reached PIL online; failure counter cleared"
 	else
 		logger -t modem-boot "modem did not reach online within 20s"
+		return 0
 	fi
+
+	# Every cold boot of this firmware lands in DMS 'shutting-down', and the next
+	# services (S98 wayne-dpm-open binds IPA, S99 starts ModemManager) all need it
+	# online. Leaving it to the MM gate was too late: dpm-open failed first, IPA
+	# never bound, and ModemManager was never started, so the modem read as gone
+	# for the whole boot. Set it here, bounded, and only for shutting-down/offline.
+	mode=$(qmicli -d qrtr://0 --dms-get-operating-mode 2>/dev/null |
+		awk -F"'" '/Mode:/{print $2; exit}')
+	case "$mode" in
+		online)
+			logger -t modem-boot "DMS already online"
+			;;
+		*)
+			qmicli -d qrtr://0 --dms-set-operating-mode=online >/dev/null 2>&1 &
+			qpid=$!
+			( sleep 8; kill -TERM "$qpid" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+			watchdog=$!
+			wait "$qpid" 2>/dev/null
+			kill "$watchdog" 2>/dev/null
+			wait "$watchdog" 2>/dev/null
+			logger -t modem-boot "DMS was '${mode:-unreadable}'; requested online"
+			;;
+	esac
 }
 
 start() {
