@@ -312,6 +312,14 @@ jobs:
           test -x "$R/sbin/init" || test -L "$R/sbin/init"
           test -x "$R/root/screen.sh"
           test -x "$R/usr/sbin/wayne-ota"
+          # UIM provisioning helper: the S98 gate is a silent no-op without it,
+          # the modem then never leaves 'not-registered-searching'. beta18
+          # shipped a 0-byte file because a missing compile was only warned
+          # about; a present-but-empty helper must fail the build, not boot.
+          test -s "$R/usr/lib/wayne/wayne-uim-activate" || {
+            echo '::error::wayne-uim-activate missing or 0 bytes in the assembled rootfs'
+            exit 1
+          }
           test -L "$R/etc/rc.d/S99burnin-guard"
           KV=
           for d in "$R"/lib/modules/4.19*; do
