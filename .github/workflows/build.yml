@@ -139,7 +139,7 @@ jobs:
           # this binary). Carries the USIM AID fix (TLV 0x10).
           chmod +x scripts/build-uim-activate.sh
           ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
-          test -x "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
+          test -s "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
 
       - name: Assemble OpenWrt initramfs (full rootfs)
         run: |
@@ -993,7 +993,7 @@ jobs:
           # 0x0038 activator with its USIM AID fix.
           chmod +x scripts/build-uim-activate.sh
           ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
-          test -x "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
+          test -s "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
 
       - name: Assemble ImmortalWrt 24.10.4 initramfs
         run: |

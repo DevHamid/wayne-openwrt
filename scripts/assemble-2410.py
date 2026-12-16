@@ -1092,7 +1092,8 @@ def main():
         # build/uim-activate-out/wayne-uim-activate. OPTIONAL: skip if absent
         # so a rootfs job that skips the build still assembles.
         *([('build/uim-activate-out/wayne-uim-activate', 'usr/lib/wayne/wayne-uim-activate')]
-          if (repo / 'build/uim-activate-out/wayne-uim-activate').exists() else []),
+          if ((repo / 'build/uim-activate-out/wayne-uim-activate').exists()
+              and (repo / 'build/uim-activate-out/wayne-uim-activate').stat().st_size > 0) else []),
         ('overlay-openwrt/etc/init.d/wayne-uim-activate', 'etc/init.d/wayne-uim-activate'),
         # wayne-dpm-open: run the IPA "DPM Open Port" QMI sequence once the
         # modem is online, so ModemManager's WDA Set-Data-Format on rmnet_ipa0

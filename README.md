@@ -1330,3 +1330,26 @@ Dated investigations preserve what was observed at the time. Use this reference 
 - Release assets: [GitHub Releases](https://github.com/DevHamid/wayne-openwrt/releases)
 
 
+
+## ModemManager stuck at `sim-missing` (2026-12-16)
+
+Symptom: modem boots online (qmicli `--dms-get-operating-mode` = online),
+QRTR services present on node 0, but ModemManager ends at `failed /
+sim-missing` and never reaches `registered`.
+
+Root cause: the USIM provisioning session never opens. The fix is the raw
+QMI UIM *ChangeProvisioningSession* (0x0038) with the real USIM AID of the
+card in slot 1 (`wayne-uim-activate`). In 25.12.1-beta18 this helper shipped
+as a 0-byte file, so provisioning never ran.
+
+If a device is already in `sim-missing`, provision it once:
+```
+qmicli -d qrtr://0 --uim-change-provisioning-session="session-type=primary-gw-provisioning,activate=yes,slot=1,aid=A0000000871002FF86110489FFFFFFFF"
+```
+Verify: `qmicli -d qrtr://0 --uim-get-card-status` shows
+`Primary GW: slot '1', application '1'` + USIM `ready`. Then restart
+ModemManager; it will load the SIM and register.
+
+Build note: the assemble stage and CI now refuse a 0-byte helper
+(`test -s` / `st_size > 0`), so a failed build can't silently ship a dead
+helper again.

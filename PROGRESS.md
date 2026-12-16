@@ -1121,3 +1121,25 @@ That's fixed now, and the build refuses to publish an app that doesn't contain
 the new interface. The phone is still on the old-looking app until the next
 update lands; nothing is broken, it just isn't the new UI yet.
 
+
+## ModemManager registra / UIM provisioning (2026-12-16)
+
+Live-device blocker t_8073ec4a: modem boots PIL online, qmicli works,
+but ModemManager ends at `sim-missing` (never reaches `registered`).
+
+Root cause: the USIM provisioning session never opens. `uim-get-card-status`
+showed `Primary GW: session doesn't exist`, USIM app stuck at `detected`
+(never `ready`), PIN1 `not-initialized`, all retry counters 0. The
+`wayne-uim-activate` helper (sends raw QMI UIM 0x0038) shipped as a
+0-byte file in 25.12.1-beta18, so provisioning never ran.
+
+Verified fix on device: `qmicli -d qrtr://0 --uim-change-provisioning-session`
+with the real slot-1 USIM AID
+(`A0000000871002FF86110489FFFFFFFF`) transitions the card to
+`Primary GW: slot '1', application '1'`, USIM `ready`, PIN1 `disabled`
+(retries 3/10). ModemManager then reached SIM-ready and loaded operator
+`XL Axiata` (MCC/MNC 51011). Session is durable across reboots.
+
+Repo hardening: the assemble stage and every CI step now require a
+non-empty `wayne-uim-activate` (`test -s` / `st_size > 0`) so a failed
+build cannot silently ship a dead 0-byte helper.

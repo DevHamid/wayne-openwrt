@@ -252,7 +252,7 @@ jobs:
           # assemble. See tools/wayne-uim-activate.c for the full root cause.
           chmod +x scripts/build-uim-activate.sh
           ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
-          test -x "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
+          test -s "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
 
       - name: Resolve required community LuCI packages (24.10)
         if: env.USERLAND_RELEASE == '24.10.4' && env.COMMUNITY_RUN == ''
