@@ -476,6 +476,43 @@ clear after copy, keep three, no-op on an empty pstore, `START=10`), and
 `verify-pocket-modem.sh` reports `crashlog-service`, `pstore-live`,
 `crash-last` and `crash-summary` on the device.
 
+### A shut-down Q6 is the "modem gone completely" state (16 December 2026)
+
+After a failed SIM switch the modem reads as dead: `/sys/class/modem-boot/modem0/state`
+is `online`, but every QMI service answers error 48/49, ModemManager is not
+running, and the boot gate logs `enable readiness expired; no connect or restart
+attempted`. The modem is not gone — it is **shut down**:
+
+```text
+qmicli -d qrtr://0 --dms-get-operating-mode
+	Mode: 'shutting-down'
+```
+
+Nothing in the stack ever set it back. One command recovers it in place, with no
+reboot and no power cycle:
+
+```sh
+qmicli -d qrtr://0 --dms-set-operating-mode=online
+```
+
+Observed on the device: mode `shutting-down` → `online`, then the readiness gate
+passed (`stable DMS/NAS/UIM/WDA and bound UP IPA; allowing first MM probe`),
+ModemManager started, and netifd reported
+`modem available at /org/freedesktop/ModemManager1/Modem/2` with `rmnet_ipa0` UP.
+
+Two related facts found on the same device:
+
+- `echo 0 > /sys/class/modem-boot/modem0/boot` fails with `Invalid argument`; the
+  node only accepts `1`. A power cycle therefore needs the separate write-only
+  `restart` node. The backend used to write `0` and believe it had cycled the
+  modem.
+- `wayne-modem-ready` now calls `dms_revive` before it starts polling, so a boot
+  that follows a crash no longer waits out the 180 s window and leaves MM down.
+
+The UIM side is separate: with the Q6 shut down, the card stays in
+`Application state: 'detected'` and the primary-GW activation is rejected
+(`QMI error 3`). It came back only after the operating mode was restored.
+
 ## 5. Radio services
 
 ### LTE / built-in modem

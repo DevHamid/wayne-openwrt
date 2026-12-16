@@ -21,6 +21,36 @@ qmi_read() {
     wait "$watchdog" 2>/dev/null
     return "$rc"
 }
+# Bound a QMI setter the same way as a read; a setter that hangs must not hold
+# the boot gate.
+qmi_cmd() {
+    "$QMICLI" -d qrtr://0 "$1" >/dev/null 2>&1 &
+    local child=$! watchdog rc
+    ( sleep 8; kill -TERM "$child" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+    watchdog=$!
+    wait "$child"; rc=$?
+    kill "$watchdog" 2>/dev/null
+    wait "$watchdog" 2>/dev/null
+    return "$rc"
+}
+# #### Explanation: a Q6 that died (failed SIM switch, IPA/Q6 crash) leaves DMS in
+# 'shutting-down'. Every other service then answers error 48/49, the readiness
+# gate polls until it expires, ModemManager is never started, and the modem looks
+# gone until the phone is power-cycled. Setting the operating mode back to online
+# restores NAS/UIM/WDA, and it is a no-op when the modem is already online.
+# Observed on the device 2026-12-16: mode 'shutting-down' -> 'online' made the
+# gate pass and netifd report 'modem available' without a reboot.
+dms_revive() {
+    local mode
+    mode=$("$QMICLI" -d qrtr://0 --dms-get-operating-mode 2>/dev/null |
+        awk -F"'" '/Mode:/{print $2; exit}')
+    case "$mode" in
+        shutting-down|offline|low-power|persisting|'')
+            qmi_cmd --dms-set-operating-mode=online || :
+            log "DMS was '${mode:-unreadable}'; requested online"
+            ;;
+    esac
+}
 ipa_ready() {
     local kernel flags
     [ ! -e "$READY_RUN/ipa-failed" ] || return 2
@@ -47,6 +77,8 @@ mkdir -p "$READY_RUN" || exit 1
 # exit/signals, unlike a mkdir lock that can strand the next attempt.
 exec 9>"$READY_RUN/ready.lock" || exit 1
 read begin rest < /proc/uptime; begin=${begin%.*}
+# Bring a shut-down Q6 back before anything polls for readiness.
+[ "$phase" = prepare ] && dms_revive
 i=0 stable=0 enables=0 previous=
 while [ "$i" -lt "$READY_POLLS" ]; do
     read now rest < /proc/uptime; now=${now%.*}

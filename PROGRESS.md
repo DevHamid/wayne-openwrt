@@ -34,6 +34,14 @@ guard, the modem quiesce helper, the radio boot re-apply, and the new page bundl
 (fade animation + the band/mode persistence strings). The same check run against
 the old beta16 image fails, which is how we know the check is real.
 
+**The modem was never gone — it was switched off.** When the SIM switch went
+wrong, the modem's own control channel was left in a "shutting-down" state. The
+phone then looked dead: the boot check waited three minutes, gave up, and never
+started the modem service at all — so the only way back was a power cycle, which
+is exactly what you were doing. One command puts the modem back online in place.
+That is now part of the boot path and of every retry the app makes, so a failed
+switch no longer costs you a reboot.
+
 **Crash logs now survive the crash.** The phone keeps the kernel's last words in
 a small reserved memory area, but the next crash overwrites them and the old copy
 only held the console output — which is empty when nothing is plugged into the
