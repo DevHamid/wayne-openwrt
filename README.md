@@ -1231,6 +1231,14 @@ until a device run proves the SSID is visible from a second radio with the
 primary still up. See
 [guest-BSSID-fix decision](docs/evidence/wayne-guest-bss-fix-decision-20261215.md).
 
+**Root cause corrected (2026-12-16):** live `iw phy` on beta18 reports
+`#{ AP } <= 3`, so the driver does **not** cap AP vifs at 1 — the earlier
+"single-VAP" claim was wrong. The second AP's vif is created and bridged; the
+failure is SAP beacon start, gated by `policy_mgr_allow_sap_go_concurrency()`
+(second same-band SAP needs the WMI dual-beacon-on-single-MAC service or DBS on
+a different band). See
+[single-vap-limit evidence](docs/evidence/wayne-guest-ap-single-vap-limit-20261216.md).
+
 ### AP is present but a client has no address
 
 Check in order: client association and WPA2 handshake; AP interface membership in `br-lan`; `br-lan` address; DHCP scope/lease; then NAT/forwarding to `rmnet_data0`. The bridge hotplug helper accounts for the AP interface name observed at startup. If the PHY is absent, this is an earlier failure and bridge changes cannot fix it.

@@ -77,6 +77,23 @@ fails, and it will not power-cycle the phone while the update is still working �
 that wait is normal, not a hang. `--install` is the only thing that touches the
 phone; without it the run just validates the image.
 
+## Guest Wi-Fi: root cause corrected — not a "1-AP cap", a SCC dual-beacon gate (16 Dec)
+
+Live re-check on 25.12.1-beta18 overturned the earlier "driver caps APs at 1"
+premise. `iw phy phy0 info` reports `#{ AP } <= 3` (and a `STA + 2×AP`
+combo), so the interface-combination layer is fine — the second AP's **vif is
+created and bridged**. The failure is in SAP beacon start (`hostapd: Failed to
+set beacon parameters`), gated by `policy_mgr_allow_sap_go_concurrency()` in
+qcacld-3.0: a second same-band SAP is only allowed if the firmware exposes the
+WMI dual-beacon-on-single-MAC service
+(`WMI_SERVICE_DUAL_BEACON_ON_SINGLE_MAC_SCC_SUPPORT`, service 158) or DBS with
+a different band. Both SAPs share `radio0`/5GHz, so this is a driver/FW
+capability gate, not a config knob and not the 4IceG LuCI tree. Evidence:
+`docs/evidence/wayne-guest-ap-single-vap-limit-20261216.md`. The BSSID pin
+stays; the guest remains off by default. Note: the live verification probe left
+the phone's USB-ECM mgmt link down (SoC alive); safe restore (guest disabled) is
+pending device return.
+
 ## Guest Wi-Fi: real fix landed, still off by default (15 Dec)
 
 The guest network was left off because its second access point was created with
