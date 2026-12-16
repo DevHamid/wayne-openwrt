@@ -91,3 +91,34 @@ sends; qmicli 1.34 forwards it fine.
 
 Repo fix: assemble stage + CI now refuse a 0-byte helper (`test -s` /
 `st_size > 0`). Commit `52ad27a` on main (shifu@hermes.local).
+
+
+---
+
+## LIVE VERIFICATION (2026-12-16, device back, clean boot)
+
+Re-attached USB-ECM; device up 14 min (clean boot). Both findings confirmed live:
+
+### 1. UIM provisioning — VERIFIED (the durable fix)
+- Running image still ships the **0-byte `wayne-uim-activate`** (`/usr/lib/wayne/wayne-uim-activate`, size 0) → the fixed build has NOT been flashed to this device yet.
+- Manual provisioning (correct syntax) transitions slot-1 USIM `detected` → **`ready`**:
+  `qmicli -d qrtr://0 --uim-change-provisioning-session="session-type=primary-gw-provisioning,activate=yes,slot=1,aid=A0:00:00:00:87:10:02:FF:86:11:04:89:FF:FF:FF:FF"`
+  → `Primary GW: slot '1', application '1'`, USIM `ready`. **Live confirmed.**
+- This is exactly what the 0-byte helper was supposed to do. The `test -s` CI gate (52ad27a) prevents it shipping broken again.
+
+### 2. QRTR EAGAIN — REPRODUCED live (the transport issue)
+- **At clean boot MM registers** (modem 15, `[QUALCOMM INCORPORATED] 0`).
+- **Any MM/qmi-proxy restart triggers the full EAGAIN reprobe loop**:
+  - `qmi-proxy[...]: sending request to device failed: Failed to send QRTR message: Resource temporarily unavailable` (repeated)
+  - MM: `port 'qrtr0' no longer controllable, reprobing`; `SIM hot swap setup failed: Couldn't peek QMI port`
+  - net result `mmcli -L` → `No modems were found`.
+- So EAGAIN is a **daemon-restart / re-probe vulnerability**, not a boot-time blocker. At clean boot with one managed `--no-exit` proxy in the right order, MM works.
+- Verified clean: single `qrtr-ns -f` (no stray `-v`), single `qmi-proxy --no-exit` on the managed path.
+
+### 3. Guest wifi — safe state restored
+- `uci set wireless.guest_radio0.disabled=1` applied; primary `wlan0` alive (`ImmortalWrt`, Mode Master). Guest never broadcast (beacon fails per 271df5f).
+
+### Next
+- The **0-byte-fix image (52ad27a) still needs to be flashed** to make UIM provisioning durable on boot (currently manual-only).
+- EAGAIN restart-path mitigation still open (proxy bypass or EAGAIN-retry rebuild).
+
