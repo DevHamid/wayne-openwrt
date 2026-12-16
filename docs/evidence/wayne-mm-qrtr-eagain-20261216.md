@@ -11,13 +11,29 @@ qmi-proxy[18207]: sending request to device failed: Failed to send QRTR message:
 ```
 `mmcli -L` → `No modems were found`. Direct `qmicli -d qrtr://0` works (DMS/UIM/NAS), even 30-40 concurrent.
 
-## Worker's root cause
+## Worker's root cause (final, 2026-12-16)
 The QMI failure is `-EAGAIN` from `sendto()` on an `AF_QIPCRTR` socket inside qmi-proxy's
 `qrtr_client_send()` (libqrtr-glib): the kernel QRTR SMD TX path is flow-limited and the
 persistent proxy socket cannot enqueue. MM opens `qrtr://0` with flags `version-info, proxy`;
 the probe's internal proxy-open succeeds, but the first real service transaction
 (SIM hot-swap peek → UIM/CTL allocate-client, DMS ops) hits the proxy's EAGAIN.
-Worker also found the seeded proxy alone could hit EAGAIN immediately (timing/flow).
+MM then flags the port 'no longer controllable' and reprobes modem0..N; each reprobe spawns
+another qmi-proxy that fails to bind `@qmi-proxy` ('Address in use') → procd 'crash loop', so
+MM never completes initialisation. qmicli uses a fresh short-lived QRTR socket per command and
+never contends, so it works 100% even 40 concurrent. This is the persistent-vs-fresh socket
+asymmetry.
+
+**Direct-start test:** running ModemManager directly as root (bypassing the procd wrapper) does
+NOT fix it — with no shared proxy and MM spawning its own proxy, the identical EAGAIN→reprobe
+loop occurs. So the wrapper/seccomp/procd-uid is not the cause.
+
+**Fix direction (unverified, on-device link dropped before clean validation):**
+1. Upstream: make qmi-proxy's QRTR socket blocking or add an EAGAIN retry in
+   `qrtr_client_send`/qmi-proxy so sendto waits for SMD TX space (rebuild libqrtr-glib/qmi-proxy).
+2. Mitigation (no rebuild): serialize QRTR activity; ensure a single qmi-proxy (never let procd
+   spawn multiple → Address-in-use crash-loop). Stops the compounding but does NOT clear EAGAIN itself.
+3. Most reliable: bypass the proxy for QRTR — MM opens a fresh QRTR socket per transaction like
+   qmicli (matches why qmicli always works).
 
 ## Author's corroborating observations
 - Two QRTR nameservers active simultaneously: `qrtr-ns -f` (PID 3546, wayne) AND
