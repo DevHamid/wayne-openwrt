@@ -58,3 +58,35 @@ After issuing `reboot` to restore a good state, the phone did not return:
 No further reboots, flashes or recovery writes were attempted (standing rule).
 Operator action required: unplug/re-plug the phone's USB cable, then long-press
 power if it does not come back.
+
+## UPDATE (same day, after operator replug + two reboots)
+
+The restart path was exercised until the device needed a reboot; it is back and
+`connected` again (Modem/21, XL Axiata 51011, default via `rmnet_data0`), so the
+boot path is intact. What the live run added:
+
+1. **Boot itself is timing-sensitive.** One boot logged
+   `wayne-qmi-proxy::instance1 s in a crash loop 6 crashes, 1 seconds since last crash`
+   plus `Failed to send QRTR message: Resource temporarily unavailable` right after
+   `stable DMS/NAS/UIM/WDA ... allowing first MM probe`, then
+   `mm-netport: both-port pairing not confirmed` x3 -> no daemon. Another boot from
+   the identical image came up `connected`. So MM's first probe burst can saturate
+   the proxy's QRTR send queue; whether boot wins is luck.
+2. **`respawn 3600 0 5` is wrong.** A zero respawn timeout restarts the proxy
+   immediately after each exit and it fights its own previous socket
+   (Address already in use), turning a transient EAGAIN into a permanent crash loop.
+   Reverted on device to the shipped `3600 5 5`; do not ship the zero-timeout variant.
+3. **`mm-netport-replay` blocks** when invoked by hand against a live daemon, and the
+   wrapper treats "pairing not confirmed" as fatal (kills MM). With a dead proxy the
+   pairing can never be confirmed, so the wrapper's fail-fast guarantees the daemon
+   dies in exactly the case that needs it alive.
+4. Manual `setsid ModemManager` with a healthy unmanaged proxy produced no modem
+   object at all within 120 s, so bypassing the wrapper is not a workaround either.
+
+## Conclusion for the next iteration
+Do not ship a "restart ModemManager" path built from restarts of the current
+components. Either (a) own the sequence in one supervisor that: brings `rmnet_ipa0`
+up, replaces the proxy socket, starts MM, waits for the object, enables it, drives
+`network.interface.wwan up`, and retries with backoff while nothing kills MM; or
+(b) treat restart as unsupported and remove/gate the `restart-mm` control so the UI
+cannot wedge a working pocket modem. Option (b) matches what is verified today.
