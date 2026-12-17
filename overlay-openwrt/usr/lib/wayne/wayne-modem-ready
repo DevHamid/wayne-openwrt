@@ -53,12 +53,21 @@ dms_revive() {
 }
 ipa_ready() {
     local kernel flags
-    [ ! -e "$READY_RUN/ipa-failed" ] || return 2
     kernel=$(dmesg 2>/dev/null) || { log 'cannot read IPA health; refusing enable/connect'; return 2; }
+    # #### Explanation: an 'ipa2_deregister_intf failed' line used to latch
+    # $READY_RUN/ipa-failed and make ipa_ready() return 2 for the rest of the
+    # boot, so the wrapper failed, procd exhausted its retries and the modem
+    # stayed dead until a reboot even though the netdev was healthy (observed on
+    # device 2026-12-17: one line at boot -> modemmanager::service crash loop
+    # 6..11 -> 'couldn't find the ModemManager process in the bus'). The line is
+    # now ADVISORY: it is recorded once for the operator, but readiness is still
+    # decided by the real netdev state below, because refusing to start MM
+    # guarantees no modem while trying can still pair successfully.
     if printf '%s\n' "$kernel" | grep -q 'ipa2_deregister_intf failed'; then
-        : > "$READY_RUN/ipa-failed"
-        log 'IPA deregistration failure this boot; operator clean reboot required, no MM restart'
-        return 2
+        if [ ! -e "$READY_RUN/ipa-failed" ]; then
+            : > "$READY_RUN/ipa-failed"
+            log 'IPA deregistration failure seen this boot (advisory); attempting readiness anyway'
+        fi
     fi
     [ -d "$NET_SYSFS/device/driver" ] && [ -r "$NET_SYSFS/ifindex" ] || return 1
     read flags < "$NET_SYSFS/flags" || return 1

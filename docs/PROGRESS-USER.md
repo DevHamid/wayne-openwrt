@@ -12,3 +12,5 @@ For engineering detail, see the [technical reference](../README.md). For the ful
 - **2026-12-17** — New images published: `testbuild-24.10.4-beta21` and `testbuild-25.12.1-beta21`, each with `wayne-sysupgrade.bin`. Both verified *inside the image* to carry the data-recovery fix and the non-empty SIM helper.
 
 - **2026-12-17** — Guest Wi-Fi verdict: **not possible on this hardware/firmware.** Proven live and in source: this WCN3990 is single-MAC with no DBS and its firmware does not expose dual-beacon (WMI service 158), so a second AP cannot beacon. No config or INI change can fix it; it would need a different driver/firmware. The guest control stays off so it cannot be mistaken for a working feature.
+
+- **2026-12-17** — Modem could stay dead for a whole boot because one IPA log line made the start gate refuse ModemManager. The gate now treats that line as advise-only; verified on device: MM started and reached **connected** without a reboot.
