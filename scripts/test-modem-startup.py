@@ -150,6 +150,19 @@ esac
                 self.assertEqual(p.returncode, expected, p.stderr)
                 self.assertLess(time.monotonic() - before, 3)
 
+    def test_gate_raises_a_bound_ipa_netdev_for_every_phase(self):
+        # A bearer teardown (airplane mode, MM restart) clears IFF_UP on
+        # rmnet_ipa0. The readiness gate requires that netdev UP, so without the
+        # hint every poll fails and netifd reports MM_WAYNE_NOT_READY forever.
+        # Verified on hardware 2026-12-17: flags 0x0 -> ip link up -> gate rc=0
+        # -> 'connected' in 12 s.
+        source = (ROOT / 'overlay-openwrt/usr/lib/wayne/wayne-modem-ready').read_text()
+        self.assertIn('ipa_up_hint()', source)
+        self.assertIn('ip link set rmnet_ipa0 up', source)
+        # Called unconditionally, not only for the prepare phase.
+        self.assertNotIn('[ "$phase" = prepare ] && ipa_up_hint', source)
+        self.assertIn('\nipa_up_hint\n', source)
+
     def test_required_package_and_native_network_defaults(self):
         source = (ROOT / 'scripts/assemble-2410.py').read_text()
         self.assertIn("mm.get('Version') != '1.22.0-r24'", source)

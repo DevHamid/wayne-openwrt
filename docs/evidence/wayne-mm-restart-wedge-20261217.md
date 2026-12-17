@@ -90,3 +90,27 @@ up, replaces the proxy socket, starts MM, waits for the object, enables it, driv
 `network.interface.wwan up`, and retries with backoff while nothing kills MM; or
 (b) treat restart as unsupported and remove/gate the `restart-mm` control so the UI
 cannot wedge a working pocket modem. Option (b) matches what is verified today.
+
+## FIX SHIPPED: raise the bound IPA netdev in the readiness gate
+
+Hardware-verified 2026-12-17: after an airplane-mode cycle the modem was
+`registered` but netifd never connected (`MM_WAYNE_NOT_READY`). Cause:
+`rmnet_ipa0` had `flags 0x0` (IFF_UP cleared) because the bearer had been torn
+down, and `wayne-modem-ready` requires that netdev UP in every phase, so every
+poll failed and the gate exited 1.
+
+Manual proof:
+
+```
+before: flags=0x0 state=registered
+ip link set rmnet_ipa0 up   -> flags=0x1
+wayne-modem-ready enable    -> gate_rc=0
+ubus call network.interface.wwan up
+t=12s state=connected defaults=1
+route: default via 10.91.207.84 dev rmnet_data0
+```
+
+`ipa_up_hint` now runs for prepare, enable and preconnect (no-op when the netdev
+is already up). This is the same first domino that wedged the ModemManager
+restart path, so the change is a prerequisite for any future restart support.
+Regression test: `scripts/test-modem-startup.py::test_gate_raises_a_bound_ipa_netdev_for_every_phase`.
