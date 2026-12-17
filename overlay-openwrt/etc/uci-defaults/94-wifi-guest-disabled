@@ -1,18 +1,21 @@
 #!/bin/sh
-# Keep the guest AP disabled on every install path.
+# Keep the guest AP disabled on every install path until the firmware
+# capability gate has been proven on this exact device.
 #
-# On this radio the second BSS is prepared with an all-zero BSSID; hostapd then
-# logs "Failed to set beacon parameters" / "Interface initialization failed" and
-# never completes beacon setup for the PRIMARY BSS either, so the whole phy goes
-# silent. Evidence: docs/evidence/wayne-guest-bss-zero-mac-20261215.md
+# A second BSS is created and bridged, but qcacld rejects its beacon start when
+# same-band SAP concurrency lacks WMI dual-beacon service 158. The earlier
+# zero-BSSID failure is fixed separately; a valid BSSID is necessary but not
+# sufficient. A different-band DBS trial is also unsafe while the qualified
+# runtime reports DBS concurrency disabled. See:
+# docs/evidence/wayne-guest-ap-capability-20261217.md
 #
 # The shipped overlay default is not enough on its own: an OTA carries
 # /etc/config across the rootfs swap, so an existing device would keep the
 # guest AP enabled. uci_apply_defaults runs this on fresh installs AND on
-# upgrade, which is what makes the fix actually reach the phone.
+# upgrade, which is what makes the safety policy reach the phone.
 #
-# Re-enable by setting wireless.guest_radio0.disabled='0' yourself, once a real
-# BSSID fix has landed and been verified on device.
+# Re-enable only during an explicitly authorized device window after the raw
+# WMI service bitmap and primary-preservation test pass.
 set -eu
 
 [ "$(uci -q get wireless.guest_radio0)" = "wifi-iface" ] || exit 0
@@ -21,6 +24,7 @@ if [ "$(uci -q get wireless.guest_radio0.disabled)" = "1" ]; then
 	exit 0
 fi
 
+logger -t wayne-wifi 'guest AP refused: qcacld second-SAP beacon needs WMI service 158 or usable DBS; keeping primary AP only'
 uci set wireless.guest_radio0.disabled='1'
 uci commit wireless
 exit 0

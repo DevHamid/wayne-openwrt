@@ -1239,6 +1239,24 @@ failure is SAP beacon start, gated by `policy_mgr_allow_sap_go_concurrency()`
 a different band). See
 [single-vap-limit evidence](docs/evidence/wayne-guest-ap-single-vap-limit-20261216.md).
 
+**Capability decision (2026-12-17, source/design phase):** the qcacld source
+checks WMI service **158** (`WMI_SERVICE_DUAL_BEACON_ON_SINGLE_MAC_SCC_SUPPORT`)
+for same-channel SAPs, otherwise it requires usable DBS and different bands. The
+recorded read-only QCA `GET_FEATURES` result reports concurrency capability `0`
+(`DRV_DBS_CAPABILITY_DISABLED`), while the embedded INI's `gDualMacFeatureDisable=6`
+default only permits DBS connections; it cannot create a missing firmware service
+or hardware mode. Since `radio0` is a single 5 GHz configuration, no safe UCI
+band split is available. The rootfs now logs and enforces the existing
+fail-closed guest-disabled policy; the primary AP remains the only shipped AP.
+Exact source path, service IDs, and the raw service-bitmap device gate are in
+[guest AP capability evidence](docs/evidence/wayne-guest-ap-capability-20261217.md).
+
+The BSSID pin stays necessary but is not sufficient. A device window must still
+read the raw WMI service bitmap before any authorized guest trial. If service 158
+and usable DBS are both absent, the honest limit is that this loaded WCN3990
+firmware/driver combination cannot provide the second beacon; a kernel rebuild
+would not fix that firmware capability.
+
 ### AP is present but a client has no address
 
 Check in order: client association and WPA2 handshake; AP interface membership in `br-lan`; `br-lan` address; DHCP scope/lease; then NAT/forwarding to `rmnet_data0`. The bridge hotplug helper accounts for the AP interface name observed at startup. If the PHY is absent, this is an earlier failure and bridge changes cannot fix it.

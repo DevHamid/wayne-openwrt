@@ -4,6 +4,22 @@
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
+## Guest Wi-Fi: firmware capability gate, safely held off (17 December 2026)
+
+The second guest interface is not rejected when it is created: it is bridged, then
+hostapd fails when qcacld asks the firmware to start its beacon. The source shows
+that a same-band second access point needs either the firmware's dual-beacon
+service or usable dual-band operation. The existing read-only capability result
+reports dual-band concurrency disabled, so changing UCI, hostapd, or the number
+of advertised APs cannot make this phone broadcast the guest network.
+
+The build now records that reason and keeps the guest network off while leaving
+the primary `ImmortalWrt` hotspot alone. The valid guest BSSID fix remains, but it
+is only a prerequisite. A final device window still needs one raw firmware
+service-bitmap read; if service 158 and usable DBS are absent, the guest AP is
+not supported by this loaded firmware/driver combination. Technical details:
+[guest AP capability evidence](docs/evidence/wayne-guest-ap-capability-20261217.md).
+
 ## One page, three images — 24.10.4, 25.12.1 and USB (15 Dec)
 
 All three images are now on a single page:
