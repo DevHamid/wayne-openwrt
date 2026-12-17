@@ -1201,3 +1201,22 @@ Code: `DevHamid/wayne-opkg-feed` (patch + `build-libqrtr-glib.yml`, run 49970500
 Docs: `docs/evidence/wayne-mm-qrtr-eagain-fix-20261217.md`.
 
 Remaining: flash the built image and measure the 5-clean-reboot acceptance.
+
+
+## QRTR EAGAIN fix — built, flashed, acceptance blocked by device ECM instability (2026-12-17)
+
+The bounded EAGAIN retry in libqrtr-glib (`qrtr_client_send` poll/POLLOUT+backoff)
+is merged, built in both 24.10 and 25.12 lanes (feed artifacts on
+DevHamid/wayne-opkg-feed master), applied by the ROM build's `patch-qmi-proxy-sdk.sh`,
+and flashed to the device as 25.12.1 beta22. Post-flash the device runs the patched
+`libqrtr-glib-1.2.2-r2512`, the `wayne-uim-activate` helper is now staged by the fixed
+25.12 assembly, and ModemManager reaches the bus (modem 26) with a default data route
+even though transient EAGAIN warnings still appear during bring-up.
+
+The 5-consecutive-clean-reboot acceptance is BLOCKED by a pre-existing device
+instability: a ~27-minute periodic USB re-enumeration / ECM-loss cycle where the
+USB-ECM management link frequently does not come up on a given boot (carrier stuck 0,
+phone unreachable via ECM and Wi-Fi LAN). This is independent of the EAGAIN fix.
+Reboot-testing was stopped per the safety rule (stop cold if ECM does not return in
+~3-4 min). Requires a physical USB re-seat / a boot that brings ECM up to finish the
+5/5 acceptance. See docs/evidence/wayne-mm-qrtr-eagain-fix-verify-20261217.md.
