@@ -11,7 +11,9 @@
 #   disconnect  tear down the active bearer(s)
 #   enable      power/enable the modem (radio on)
 #   disable     disable the modem (radio off)
-#   restart-mm  restart the ModemManager service (recovers a wedged modem object)
+#   restart-mm  REFUSED by default: a ModemManager restart wedges wayne until reboot
+#               (docs/evidence/wayne-mm-restart-wedge-20261217.md). Test-only escape:
+#               WAYNE_ALLOW_MM_RESTART=1
 #
 # None of these touch EFS/calibration or the bootloader; worst case the modem
 # re-registers on the next enable. ALWAYS exits 0 and reports the outcome as
@@ -110,10 +112,20 @@ case "$action" in
 		                  || report disable 0 "rc=${rc}: ${out}"
 		;;
 	restart-mm)
+		# UNSUPPORTED (verified on device 2026-12-17). Restarting ModemManager
+		# leaves rmnet_ipa0 DOWN, so the prepare gate refuses to launch the
+		# daemon; when it does launch, its probe burst EAGAINs qmi-proxy and the
+		# netport pairing failure kills the daemon. The modem then stays gone
+		# until a reboot. Refuse by default so a UI tap cannot wedge a working
+		# pocket modem; WAYNE_ALLOW_MM_RESTART=1 is the deliberate test escape.
+		if [ "${WAYNE_ALLOW_MM_RESTART:-0}" != "1" ]; then
+			report restart-mm 0 "unsupported on this build; reboot the device instead (see docs/evidence/wayne-mm-restart-wedge-20261217.md)"
+			break
+		fi
 		if [ -x "$MM_INIT" ]; then
 			out="$("$MM_INIT" restart 2>&1)"
 			rc=$?
-			[ $rc -eq 0 ] && report restart-mm 1 "ModemManager restarted" \
+			[ $rc -eq 0 ] && report restart-mm 1 "ModemManager restarted (unsupported path)" \
 			                  || report restart-mm 0 "rc=${rc}: ${out}"
 		else
 			report restart-mm 0 "${MM_INIT} not present"
