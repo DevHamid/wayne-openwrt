@@ -1,0 +1,73 @@
+#!/bin/sh
+# reboot-hang-test.sh -- reboot the wayne phone N times and record whether the
+# management link (USB-ECM + SSH) comes back. Stops COLD at the first hang: no
+# second reboot, no reflash, no recovery writes (see wayne reboot-test safety).
+#
+# Usage:  ./reboot-hang-test.sh [COUNT] [MAX_WAIT_SECONDS]
+#   COUNT         number of reboots to attempt            (default 3)
+#   MAX_WAIT      how long to wait for SSH after a reboot  (default 300)
+#
+# Runs on the host that can reach the phone (or through the bridge), using the
+# same ssh indirection as the rest of the wayne tooling:
+#   HOST=devhamid@100.86.22.114  PHONE=root@192.168.1.1  KEY=~/.ssh/id_ed25519
+#
+# Exit codes: 0 all reboots returned, 2 a reboot hung (stopped cold), 1 setup error.
+set -u
+
+COUNT=${1:-3}
+MAX_WAIT=${2:-300}
+HOST=${HOST:-devhamid@100.86.22.114}
+PHONE=${PHONE:-root@192.168.1.1}
+KEY=${KEY:-$HOME/.ssh/id_ed25519}
+OUT=${OUT:-$PWD/reboot-hang-test.json}
+
+SSH_O="-F /dev/null -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+PHONE_SSH="ssh -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $PHONE"
+
+phone() { # run a command on the phone through the bridge
+	ssh $SSH_O -i "$KEY" "$HOST" "$PHONE_SSH '$1' 2>&1" 2>&1 | tr -d '\r' | grep -v Warning
+}
+
+wait_phone() { # wait_phone <max_wait> -> prints uptime or nothing
+	deadline=$(( $(date +%s) + $1 ))
+	while [ "$(date +%s)" -lt "$deadline" ]; do
+		up=$(phone 'cut -d. -f1 /proc/uptime' | grep -E '^[0-9]+$' | head -1)
+		[ -n "$up" ] && { echo "$up"; return 0; }
+		sleep 20
+	done
+	return 1
+}
+
+echo '{"test":"reboot-hang","reboots":[' > "$OUT"
+sep=
+i=1
+rc=0
+while [ "$i" -le "$COUNT" ]; do
+	before=$(phone 'cut -d. -f1 /proc/uptime' | grep -E '^[0-9]+$' | head -1)
+	if [ -z "$before" ]; then
+		echo "ERROR: phone not reachable before reboot $i" >&2
+		rc=1
+		break
+	fi
+	started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	phone 'reboot' >/dev/null
+	sleep 90
+	if up=$(wait_phone "$MAX_WAIT"); then
+		modem=$(phone 'mmcli -m any -K 2>/dev/null | grep -m1 state' | sed 's/.*: //')
+		routes=$(phone 'ip route | grep -c ^default')
+		printf '%s{"n":%s,"started":"%s","outcome":"returned","uptime":%s,"modem":"%s","default_routes":%s}' \
+			"$sep" "$i" "$started" "$up" "$modem" "$routes" >> "$OUT"
+		echo "reboot $i: returned (uptime ${up}s, modem=${modem:-?}, routes=${routes:-?})"
+	else
+		printf '%s{"n":%s,"started":"%s","outcome":"HUNG","waited":%s}' \
+			"$sep" "$i" "$started" "$MAX_WAIT" >> "$OUT"
+		echo "reboot $i: HUNG - no SSH within ${MAX_WAIT}s. Stopping cold; do not reflash or reboot again." >&2
+		rc=2
+		break
+	fi
+	sep=,
+	i=$((i + 1))
+done
+echo ']}' >> "$OUT"
+echo "result written to $OUT"
+exit $rc
