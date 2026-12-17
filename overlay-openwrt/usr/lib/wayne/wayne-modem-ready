@@ -67,6 +67,21 @@ ipa_ready() {
     read ifindex < "$NET_SYSFS/ifindex" || return 1
     [ -n "$ifindex" ]
 }
+# #### Explanation: stopping ModemManager tears the wwan bearer down and leaves
+# rmnet_ipa0 with IFF_UP cleared (flags 0x0). ipa_ready() then fails every poll,
+# the gate expires, the daemon is never launched and procd's bounded respawn
+# gives up -- a manual 'service modemmanager restart' wedged the modem until a
+# reboot (observed 2026-12-17). Raising the bound netdev before polling is the
+# only side effect MM's own pairing needs, and it is a no-op at boot.
+ipa_up_hint() {
+    [ -d "$NET_SYSFS" ] || return 0
+    local flags
+    read flags < "$NET_SYSFS/flags" 2>/dev/null || return 0
+    case "$flags" in ''|*[!0-9a-fA-Fx]*) return 0;; esac
+    [ "$((flags & 1))" -eq 0 ] || return 0
+    ip link set rmnet_ipa0 up 2>/dev/null || :
+    log "rmnet_ipa0 was down (flags=$flags); raised it before the readiness poll"
+}
 field() {
     printf '%s\n' "$status" | awk -F ' *: *' -v key="$1" '$1 ~ ("^" key "[[:space:]]*$") { print $2; exit }'
 }
@@ -79,6 +94,8 @@ exec 9>"$READY_RUN/ready.lock" || exit 1
 read begin rest < /proc/uptime; begin=${begin%.*}
 # Bring a shut-down Q6 back before anything polls for readiness.
 [ "$phase" = prepare ] && dms_revive
+# A torn-down bearer leaves rmnet_ipa0 down, which no poll can recover on its own.
+[ "$phase" = prepare ] && ipa_up_hint
 i=0 stable=0 enables=0 previous=
 while [ "$i" -lt "$READY_POLLS" ]; do
     read now rest < /proc/uptime; now=${now%.*}

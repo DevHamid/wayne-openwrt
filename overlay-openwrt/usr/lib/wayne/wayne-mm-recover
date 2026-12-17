@@ -1,0 +1,106 @@
+#!/bin/sh
+# wayne-mm-recover -- re-drive the modem chain after ModemManager (re)starts.
+#
+# Boot drives the chain through wayne-modem-boot (S99 -> 'enable') plus netifd.
+# A manual `service modemmanager restart` does not: the init stop_service tears
+# wwan down, so rmnet_ipa0 is left DOWN (flags 0x0) and the prepare gate refuses
+# to launch the daemon; when MM does come up the modem object stays 'disabled'
+# with no bearer. Verified on device 2026-12-17: this script restores 'connected'
+# without a reboot, typically inside two minutes.
+MMCLI=${MMCLI:-/usr/bin/mmcli}
+IFACE=${IFACE:-wwan}
+NET_SYSFS=${NET_SYSFS:-/sys/class/net/rmnet_ipa0}
+POLLS=${POLLS:-45}
+STABLE=${STABLE:-30}
+
+log() { logger -t wayne-mm-recover "$*"; }
+
+# The IPA netdev must carry IFF_UP or wayne-modem-ready prepare can never pass.
+netdev_up() {
+    [ -d "$NET_SYSFS" ] || return 0
+    local flags
+    read flags < "$NET_SYSFS/flags" 2>/dev/null || return 0
+    case "$flags" in ''|*[!0-9a-fA-Fx]*) return 0;; esac
+    [ "$((flags & 1))" -eq 0 ] || return 0
+    log "rmnet_ipa0 was down (flags=$flags); raising it"
+    ip link set rmnet_ipa0 up 2>/dev/null || :
+}
+
+modem_id() {
+    "$MMCLI" -L 2>/dev/null | sed -n 's#.*Modem/\([0-9][0-9]*\).*#\1#p' | head -1
+}
+
+modem_state() {
+    "$MMCLI" -m "$1" -K --timeout=5 2>/dev/null |
+        awk -F' : ' '/^modem.generic.state /{print $2; exit}'
+}
+
+netdev_up
+
+id=
+attempt=0
+while [ "$attempt" -lt "$POLLS" ]; do
+    id=$(modem_id)
+    [ -n "$id" ] && break
+    attempt=$((attempt + 1))
+    sleep 2
+done
+if [ -z "$id" ]; then
+    log "no modem object after $((POLLS * 2))s; not touching netifd"
+    exit 1
+fi
+
+# The object can appear while MM is still probing: enable it, then keep nudging
+# netifd until MM reports registered/connected. Enabling is capped at three
+# writes and every read is a successful request away from a stale answer.
+enables=0
+previous=
+stable=0
+attempt=0
+while [ "$attempt" -lt "$STABLE" ]; do
+    attempt=$((attempt + 1))
+    state=$(modem_state "$id")
+    case "$state" in
+        disabled)
+            if [ "$enables" -lt 3 ]; then
+                enables=$((enables + 1))
+                log "modem $id is disabled; enable request $enables"
+                "$MMCLI" -m "$id" --timeout=60 --enable >/dev/null 2>&1 || :
+            fi
+            ;;
+        enabled|searching|registered|connected)
+            # netifd still believes the interface is up after the bearer
+            # disappeared, so an explicit 'up' is what re-creates the WDS
+            # bearer and re-applies the address.
+            ubus call "network.interface.$IFACE" up >/dev/null 2>&1 || :
+            case "$state" in
+                registered|connected)
+                    if [ "$previous" = "$state" ]; then
+                        stable=$((stable + 1))
+                    else
+                        stable=1
+                    fi
+                    previous=$state
+                    if [ "$stable" -ge 2 ]; then
+                        log "modem $id reached '$state' after the restart"
+                        exit 0
+                    fi
+                    ;;
+            esac
+            ;;
+        '')
+            # MM is mid-probe; the object is not addressable yet.
+            ;;
+        *)
+            log "modem $id state '$state'; not forcing netifd"
+            ;;
+    esac
+    sleep 2
+done
+
+state=$(modem_state "$id")
+log "recovery expired with modem $id state '${state:-unknown}'"
+case "$state" in
+    registered|connected) exit 0;;
+esac
+exit 1

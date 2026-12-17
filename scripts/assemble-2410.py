@@ -1110,6 +1110,11 @@ def main():
         ('overlay-openwrt/etc/init.d/wayne-mm-netport', 'etc/init.d/wayne-mm-netport'),
         ('overlay-openwrt/usr/lib/wayne/mm-netport-replay', 'usr/lib/wayne/mm-netport-replay'),
         ('overlay-openwrt/usr/lib/wayne/wayne-modem-ready', 'usr/lib/wayne/wayne-modem-ready'),
+        # wayne-mm-recover: after a manual ModemManager restart netifd keeps the
+        # interface 'up' but the bearer and rmnet_ipa0 IFF_UP are gone, and the
+        # modem object stays 'disabled'. This re-drives enable + netifd so a
+        # restart recovers instead of wedging until reboot (2026-12-17).
+        ('overlay-openwrt/usr/lib/wayne/wayne-mm-recover', 'usr/lib/wayne/wayne-mm-recover'),
         ('overlay-openwrt/usr/lib/wayne/wayne-modem-guard', 'usr/lib/wayne/wayne-modem-guard'),
         ('overlay-openwrt/usr/lib/wayne/wayne-modem-quiesce.sh', 'usr/lib/wayne/wayne-modem-quiesce.sh'),
         ('overlay-openwrt/etc/init.d/wayne-modem-boot', 'etc/init.d/wayne-modem-boot'),

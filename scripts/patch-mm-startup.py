@@ -110,6 +110,15 @@ def patch_startup(root):
         if texts[wrapper].count(anchor) != 1:
             raise ValueError('unexpected MM wrapper replay anchor')
         texts[wrapper] = texts[wrapper].replace(anchor, replacement)
+    anchor = '\tmm_report_events_from_cache\n'
+    if '# Wayne post-restart recovery' not in texts[wrapper]:
+        if texts[wrapper].count(anchor) != 1:
+            raise ValueError('unexpected MM wrapper events anchor')
+        texts[wrapper] = texts[wrapper].replace(anchor,
+            '\t# Wayne post-restart recovery: stopping MM tears wwan down and leaves\n'
+            '\t# rmnet_ipa0 DOWN, so a manual restart can come back with a disabled\n'
+            '\t# modem and no bearer. Re-drive enable + netifd in the background.\n'
+            '\t[ -x /usr/lib/wayne/wayne-mm-recover ] && /usr/lib/wayne/wayne-mm-recover &\n' + anchor)
     anchor = '\tsysfspath=$(modemmanager_get_field "${modemstatus}" "modem.generic.physdev")\n'
     if '# Wayne QRTR UID fallback' not in texts[monitor]:
         if texts[monitor].count(anchor) != 1:

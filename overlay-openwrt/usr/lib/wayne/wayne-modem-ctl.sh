@@ -110,13 +110,32 @@ case "$action" in
 		                  || report disable 0 "rc=${rc}: ${out}"
 		;;
 	restart-mm)
-		if [ -x "$MM_INIT" ]; then
-			out="$("$MM_INIT" restart 2>&1)"
-			rc=$?
-			[ $rc -eq 0 ] && report restart-mm 1 "ModemManager restarted" \
-			                  || report restart-mm 0 "rc=${rc}: ${out}"
-		else
+		if [ ! -x "$MM_INIT" ]; then
 			report restart-mm 0 "${MM_INIT} not present"
+			break
+		fi
+		# A fresh proxy socket is required: the long-lived one keeps the QRTR
+		# EAGAIN state, ModemManager then cannot peek the port and reprobes.
+		[ -x /etc/init.d/wayne-qmi-proxy ] && /etc/init.d/wayne-qmi-proxy restart >/dev/null 2>&1
+		out="$("$MM_INIT" restart 2>&1)"
+		rc=$?
+		# The stop hook refuses to stop while wwan cannot be confirmed down.
+		# When that happens the old daemon keeps a disabled modem in place, so
+		# force a clean daemon and let the recovery helper re-drive the chain.
+		if [ $rc -ne 0 ] || [ -z "$("$MMCLI" -L 2>/dev/null | sed -n 's#.*Modem/\([0-9][0-9]*\).*#\1#p' | head -1)" ]; then
+			"$MM_INIT" stop >/dev/null 2>&1 || :
+			killall -9 ModemManager >/dev/null 2>&1 || :
+			"$MM_INIT" start >/dev/null 2>&1 || :
+		fi
+		# Detached: enable + netifd re-drive can legitimately take a minute,
+		# longer than rpcd will hold the call. The page polls status anyway.
+		if [ -x /usr/lib/wayne/wayne-mm-recover ]; then
+			( setsid /usr/lib/wayne/wayne-mm-recover >/dev/null 2>&1 & )
+		fi
+		if [ $rc -eq 0 ]; then
+			report restart-mm 1 "ModemManager restarted; recovery re-driving enable and wwan"
+		else
+			report restart-mm 0 "rc=${rc}: ${out}"
 		fi
 		;;
 	*)
