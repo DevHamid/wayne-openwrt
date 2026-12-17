@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          find "$SDK/bin/packages" -type f \( -name 'libqrtr-glib-*.ipk' -o -name 'libqmi-*.ipk' -o -name 'qmi-utils-*.ipk' \) -exec cp {} out/ \;
+          find "$SDK/bin/packages" -type f \( -name 'libqrtr-glib_*.ipk' -o -name 'libqmi_*.ipk' -o -name 'qmi-utils_*.ipk' \) -exec cp {} out/ \;
           test "$(find out -type f -name '*.ipk' | wc -l)" -eq 3
           sha256sum out/*.ipk > out/SHA256SUMS
       - uses: actions/upload-artifact@v4

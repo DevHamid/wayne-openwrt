@@ -36,7 +36,7 @@ class QmiProxyFixTests(unittest.TestCase):
         self.assertIn('patch-qmi-proxy-sdk.sh', r24)
         self.assertIn('patch-qmi-proxy-sdk.sh', r25)
         self.assertIn('wayne-qmi-proxy-2410', r24)
-        self.assertIn("-name 'libqrtr-glib-*.ipk'", r24)
+        self.assertIn("-name 'libqrtr-glib_*.ipk'", r24)
         self.assertIn("-name 'libqrtr-glib-*.apk'", r25)
         self.assertIn("-name 'qmi-utils-*.apk'", r25)
         self.assertIn('--qmi-packages', r24)
