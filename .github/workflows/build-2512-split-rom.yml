@@ -98,8 +98,8 @@ jobs:
           set -euo pipefail
           cd "$SDK"
           make defconfig
-          make package/feeds/packages/libqmi/compile package/feeds/packages/modemmanager/compile -j"$(nproc)" || \
-            make package/feeds/packages/libqmi/compile package/feeds/packages/modemmanager/compile -j1 V=s
+          make package/feeds/packages/libqrtr-glib/compile package/feeds/packages/libqmi/compile package/feeds/packages/modemmanager/compile -j"$(nproc)" || \
+            make package/feeds/packages/libqrtr-glib/compile package/feeds/packages/libqmi/compile package/feeds/packages/modemmanager/compile -j1 V=s
       - name: Collect 25 SDK APK and provenance
         run: |
           set -euo pipefail
