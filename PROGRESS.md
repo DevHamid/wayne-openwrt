@@ -77,7 +77,28 @@ fails, and it will not power-cycle the phone while the update is still working �
 that wait is normal, not a hang. `--install` is the only thing that touches the
 phone; without it the run just validates the image.
 
-## Guest Wi-Fi: root cause corrected — not a "1-AP cap", a SCC dual-beacon gate (16 Dec)
+## Guest Wi-Fi: DBS route disproven live; dual-beacon WMI 158 probe in CI (17 Dec)
+
+Live test (17 Dec) disproved the DBS route: with the primary 5G AP up, a guest
+2.4G vif (`phy0-ap0`, freq 2437) was created concurrently (`iw dev` showed both
+APs), but its beacon start failed with the exact same `Failed to set beacon
+parameters` as the same-band case. In `policy_mgr_allow_sap_go_concurrency()`,
+a 2nd SAP is rejected whenever DBS is not hw-capable, regardless of band — so the
+cross-band failure proves `policy_mgr_is_hw_dbs_capable()==false`. This agrees
+with the 12-03 read-only vendor query (`DRV_DBS_CAPABILITY_DISABLED`). INI
+`gDualMacFeatureDisable`=6 already permits DBS by INI, so the block is at the
+FW/hw-mode/service level.
+
+The remaining route is WMI dual-beacon service 158 (same-channel) / 159
+(different-channel). No runtime service-bit read is exposed on this build, so an
+instrumented kernel (`debug/wayne-dual-ap-probe-20261217`, a5d91b351) logs the
+service bits and the gate verdict at SAP-start. CI run 49973089298. Once the
+artifact is built, flash OTA and read `dmesg | grep qcacld-probe`. If 158=1 →
+same-band guest is the route; if 158=159=0 and dbs=0 → no route on this firmware.
+
+Evidence: `docs/evidence/wayne-guest-ap-dbs-disproven-wmi158-probe-20261217.md`.
+The guest stays off by default; primary `wlan0` verified alive after every probe.
+
 
 Live re-check on 25.12.1-beta18 overturned the earlier "driver caps APs at 1"
 premise. `iw phy phy0 info` reports `#{ AP } <= 3` (and a `STA + 2×AP`
