@@ -1,13 +1,13 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 15 December 2026**
+**Plain-English status · 17 December 2026**
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
-## One page, three images — 24.10.4, 25.12.1 and USB (15 Dec)
+## One page, three images — 24.10.4, 25.12.1 and USB (17 Dec)
 
-All three images are now on a single page:
-<https://github.com/DevHamid/wayne-openwrt/releases/tag/wayne-24.10.4-25.12.1-usb-20261215>
+All three images are on a single page:
+<https://github.com/DevHamid/wayne-openwrt/releases/tag/wayne-24.10.4-25.12.1-usb-20261217>
 
 - **ImmortalWrt 24.10.4 (opkg)** — the stable line. Recovery/sideload file
   `immortalwrt-24.10.4-wayne-openwrt-rom.zip`, over-the-air file
@@ -20,19 +20,16 @@ All three images are now on a single page:
   `usb-rootfs-usb.img.xz`. Boots from USB with a throwaway overlay and no
   persisted config; it has never been booted on the phone.
 
-Both ROM images now really contain what the last release was missing. The app is
-**1.3.6-r1** — the SIM switch that stops ModemManager first and rolls back
-instead of leaving you without signal, plus the restored "Keep band/mode after
-reboot" switch. The kernel is the patched one from 15 Dec that stops a dead modem
-from panicking inside the reboot path. The previous image (beta16) shipped app
-1.3.3-r1 and a 19 November kernel, which is why the phone still looked
-pre-redesign after updating.
+Both ROM images now carry app **1.3.8-r1** and the **QRTR EAGAIN fix**: the
+modem's control connection used to fail on a busy boot (`Resource temporarily
+unavailable` → crash loop → no modem), and now retries cleanly. Both were built
+in parallel from the same commit, reuse the same kernel run (49979968106, ref
+`feat/le9uo-switch-zstd`), and were verified inside the image.
 
 I opened both `wayne-sysupgrade.bin` files and checked what is inside them: app
-version 1.3.6-r1, kernel `fix/ipa-ssr-panic`, the diag reader, the modem crash
-guard, the modem quiesce helper, the radio boot re-apply, and the new page bundle
-(fade animation + the band/mode persistence strings). The same check run against
-the old beta16 image fails, which is how we know the check is real.
+version 1.3.8-r1, kernel `feat/le9uo-switch-zstd`, the diag reader, the modem
+crash guard, the modem quiesce helper, the radio boot re-apply, and the new page
+bundle (fade animation + the band/mode persistence strings).
 
 **The modem is healthy but the manager can't control it.** The modem boots online and
 `qmicli` works, but ModemManager keeps failing with `Failed to send QRTR message: Resource
