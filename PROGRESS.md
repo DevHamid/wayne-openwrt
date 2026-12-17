@@ -2,6 +2,13 @@
 
 **Plain-English status · 17 December 2026**
 
+## Data-SIM switch now survives reboot (17 Dec)
+
+The SIM switch worked but did not stick: a reboot re-activated slot 1. Fixed
+both ends — the app now saves your chosen data-SIM slot, and the boot config
+re-applies it, so slot 2 is still active after a reboot. (Technical details in
+README.)
+
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.
 
 ## One page, three images — 24.10.4, 25.12.1 and USB (17 Dec)

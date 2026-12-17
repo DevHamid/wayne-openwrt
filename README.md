@@ -123,6 +123,24 @@ This card fixes both, plus makes the crash survivable at boot:
 
 Full record: `docs/evidence/wayne-sim-switch-crash-fix-20261215.md`.
 
+### Data-SIM switch survives reboot (17 December 2026)
+
+The switch itself worked, but did not stick: the boot/recovery provisioning helper
+`wayne-uim-activate` hardcoded slot 1 (compile-time `WAYNE_UIM_SLOT`), so any
+reboot or background recovery re-activated slot 1 and silently undid the switch
+(owner report 2026-12-17: switch said "moved to slot 2", then Primary GW was back
+on slot 1 after recovery).
+
+- The telemetry backend now persists the verified target to `/etc/wayne-sim-slot`
+  (`slot=N` + `aid=<HEX>` lines) the moment Primary GW reads back on the target
+  slot. A failed switch's rollback is persisted the same way.
+- `wayne-uim-activate` reads that file (or explicit `--slot N --aid AA:BB:...`
+  args override it); a fresh device with no state file still uses slot 1 + the
+  default AID, so boot behaviour is unchanged.
+- Net effect: switch to slot 2 → reboot → the boot gate re-activates slot 2 and
+  the modem comes up on the new operator without touching the UI.
+
+
 ## 24/25 user-facing app parity (12 December 2026)
 
 The pinned 24.10.4 inventory contains 22 user-facing package identities and 19
