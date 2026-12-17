@@ -68,7 +68,7 @@ SMS_APK_VERSION = '1.0.9-r1'
 # payload the SDK produced is exactly what this image installs.
 WAYNE_APP_COMMIT = '9726f1fdcd60581712ab65f445b5e77a1fd5d2c9'
 WAYNE_APP_NAME = 'luci-app-wayne-modemmanager'
-WAYNE_APP_VERSION = '1.3.8-r1'
+WAYNE_APP_VERSION = '1.3.9-r1'
 WAYNE_APP_URL = ('https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/' +
                  WAYNE_APP_COMMIT + '/apk/25.12/aarch64_generic/' +
                  WAYNE_APP_NAME + '-' + WAYNE_APP_VERSION + '.apk')
