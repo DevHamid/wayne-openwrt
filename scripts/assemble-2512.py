@@ -549,6 +549,17 @@ def main():
         startup_spec.loader.exec_module(startup)
         startup.patch_startup(root)
         a.patch_radio_preconnect(root)
+        # wayne-uim-activate: raw QMI UIM ChangeProvisioningSession (0x0038)
+        # once at boot — the root-caused fix for 'not-registered-searching'
+        # (qmicli cannot send 0x0038). Built in CI (build-uim-activate.sh) into
+        # build/uim-activate-out/wayne-uim-activate. Stage it + its init script
+        # if the binary is present and non-empty (mirrors assemble-2410).
+        uim_src = HERE.parent / 'build/uim-activate-out/wayne-uim-activate'
+        if uim_src.exists() and uim_src.stat().st_size > 0:
+            a.copy(HERE.parent, root, 'build/uim-activate-out/wayne-uim-activate',
+                   'usr/lib/wayne/wayne-uim-activate', executable=True)
+            a.copy(HERE.parent, root, 'overlay-openwrt/etc/init.d/wayne-uim-activate',
+                   'etc/init.d/wayne-uim-activate', executable=True)
         return []
     a.install_modem = modem
     a.install_utils = lambda root: []
