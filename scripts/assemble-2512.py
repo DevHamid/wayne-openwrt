@@ -72,7 +72,7 @@ WAYNE_APP_VERSION = '1.3.9-r1'
 WAYNE_APP_URL = ('https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/' +
                  WAYNE_APP_COMMIT + '/apk/25.12/aarch64_generic/' +
                  WAYNE_APP_NAME + '-' + WAYNE_APP_VERSION + '.apk')
-WAYNE_APP_SHA256 = '1c5c54471b1867bafc23b7c3f5e1dbd4df34f349754370faf9f2e758b4b2144e'
+WAYNE_APP_SHA256 = '150cc62adeff229f35fdf2f0d14d799e885ad9190a0d8c4d9d34a59df55918d6'
 WAYNE_APP_REQUIRED = (
     'usr/share/luci/menu.d/luci-app-wayne-modemmanager.json',
     'usr/share/rpcd/acl.d/luci-app-wayne-modemmanager.json',
