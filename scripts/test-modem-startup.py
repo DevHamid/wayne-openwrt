@@ -43,6 +43,9 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(first, (wrapper.read_text(), monitor.read_text(), init_script.read_text()))
             self.assertIn('MM_OWNER_PID="$CHILD"', first[0])
             self.assertIn('return 1', first[0])
+            self.assertIn('retrying while ModemManager stays alive', first[0])
+            self.assertIn('while ! MM_OWNER_PID=', first[0])
+            self.assertNotIn('kill -TERM "$CHILD"', first[0])
             self.assertIn('sysfspath="qcom-soc"', first[1])
             self.assertIn('# Wayne active-bearer shutdown ordering', first[2])
             self.assertLess(first[2].index('ubus call network.interface.wwan down'),
