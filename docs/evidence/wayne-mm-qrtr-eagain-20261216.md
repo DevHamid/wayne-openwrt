@@ -122,3 +122,28 @@ Re-attached USB-ECM; device up 14 min (clean boot). Both findings confirmed live
 - The **0-byte-fix image (52ad27a) still needs to be flashed** to make UIM provisioning durable on boot (currently manual-only).
 - EAGAIN restart-path mitigation still open (proxy bypass or EAGAIN-retry rebuild).
 
+
+### FLASHED + VERIFIED: testbuild-25.12.1-beta19 (2026-12-17)
+
+Installed `wayne-sysupgrade.bin` (sha256 8d283783dcb355ed170a0ca984b6913004704c422f292ebe4da956f26c213c2e,
+build 49924594622 / 35b909f) via `sysupgrade` (config kept). No manual UIM step needed.
+
+At first boot, from `logread`:
+```
+S98wayne-dpm-open: [uim-activate] sending ChangeProvisioningSession (0x0038) primary-gw activate=1 slot=1, txn=1
+S98wayne-dpm-open: [uim-activate] SUCCESS: modem accepted provisioning session activation
+uim-activate: UIM activation returned rc=0
+```
+Result (all tool-verified):
+- `qmicli --uim-get-card-status`: `Primary GW: slot '1', application '1'`, USIM `ready`, PIN1 `disabled`
+- `mmcli -L`: `Modem/12 [QUALCOMM INCORPORATED]`
+- `mmcli -m 12`: state **connected**, access tech lte, signal 65%, operator **51011 XL Axiata**, registration home, packet service attached
+- `ip route`: default via 10.115.71.165 dev rmnet_data0, src 10.115.71.164
+- guest wifi `disabled=1`, primary wlan0 alive; modem-boot state `online`
+
+Root cause chain closed: the 0-byte `wayne-uim-activate` (beta18) meant the S98 gate
+logged "helper missing" and 0x0038 never ran. beta19 ships the 155208-byte helper and
+the assembled-rootfs gate (`test -s usr/lib/wayne/wayne-uim-activate`) fails the build
+if it is ever missing/empty again.
+
+Still open: QRTR EAGAIN on `ModemManager`/`qmi-proxy` restart (not on clean boot).
