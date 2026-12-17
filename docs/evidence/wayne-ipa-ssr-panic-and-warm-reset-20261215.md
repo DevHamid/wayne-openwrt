@@ -1,9 +1,9 @@
 # Wayne modem-SSR panic + warm-reset hang: kernel patch, CI build and symbol audit
 
-**Status:** OPEN · recorded 15 Dec 2026 · source fix committed
-(`fix/ipa-ssr-panic` @ `c60c27e`) and CI-built (run **49626975796**, success,
-artifact `wayne-openwrt`); **nothing flashed, no device test, phone
-unreachable.** The warm-reset fix remains an unvalidated hypothesis.
+**Status:** OPEN (fix **partially effective / hang persists**) · recorded 15 Dec
+2026 · source fix committed (`fix/ipa-ssr-panic` @ `c60c27e`) and CI-built (run
+**49626975796**, success, artifact `wayne-openwrt`). Device warm-reboot test on
+16 Dec 2026: attempt 2 HANG (see `docs/evidence/wayne-warm-reboot-device-test-20261216.md`).
 
 ## What ships, and what was targeted
 
