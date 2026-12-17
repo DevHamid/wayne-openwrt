@@ -1181,3 +1181,26 @@ with the real slot-1 USIM AID
 Repo hardening: the assemble stage and every CI step now require a
 non-empty `wayne-uim-activate` (`test -s` / `st_size > 0`) so a failed
 build cannot silently ship a dead 0-byte helper.
+
+
+## QRTR EAGAIN boot race — root cause + fix (2026-12-17)
+
+Boot is nondeterministic: same image boots `connected` once, then crash-loops on
+`qmi-proxy: Failed to send QRTR message: Resource temporarily unavailable` (EAGAIN)
+the next reboot.
+
+Cause: `qmi-proxy` keeps one persistent QRTR socket; MM's first probe burst hits the
+kernel QRTR TX flow-control high watermark (10 in-flight) and `sendto()` returns EAGAIN.
+libqrtr-glib treated that as fatal, procd respawned into an EADDRINUSE crash loop, MM
+never initialized. qmicli never hit it because it opens a fresh socket per command.
+
+Fix: patch libqrtr-glib 1.2.2 `qrtr_client_send()` to poll(POLLOUT) and retry on
+EAGAIN with a bounded backoff. Built into both lanes (24.10 .ipk + 25.12 APK), shipped
+via the `wayne` override feed. No libqmi/qmi-utils/MM rebuild required — the proxy links
+the shared lib at runtime. Logic validated by simulation (transient EAGAIN survived;
+budget-exceeded fails cleanly).
+
+Code: `DevHamid/wayne-opkg-feed` (patch + `build-libqrtr-glib.yml`, run 49970500426).
+Docs: `docs/evidence/wayne-mm-qrtr-eagain-fix-20261217.md`.
+
+Remaining: flash the built image and measure the 5-clean-reboot acceptance.

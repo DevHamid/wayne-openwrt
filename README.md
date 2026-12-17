@@ -25,6 +25,12 @@ Two QRTR nameservers were observed running at once (`qrtr-ns -f` + `-v`) — a r
 conflict suspect. A known-good baseline exists (2026-12-08) where MM registered cleanly, so
 this is a regression. Full detail: `docs/evidence/wayne-mm-qrtr-eagain-20261216.md`.
 
+**Fix landed (2026-12-17, t_1500a4b5):** the EAGAIN is a boots QRTR TX
+flow-control window hit on the proxy's persistent socket. `libqrtr-glib` 1.2.2
+`qrtr_client_send()` is patched to poll(`POLLOUT`) and retry with a bounded backoff on
+`EAGAIN`. The patched shared lib is built into both the 24.10 and 25.12 lanes and shadows
+stock via the `wayne` override feed. See `docs/evidence/wayne-mm-qrtr-eagain-fix-20261217.md`.
+
 **Device reachability:** the phone's USB-ECM management link has been dropping and the PC
 shows no `usb0/ecm` interface (no 192.168.1.x route). Re-attach the phone's USB data link
 (and clean-boot) to resume device verification. No partition/recovery writes are performed.
