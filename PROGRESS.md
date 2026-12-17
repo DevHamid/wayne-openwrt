@@ -1,5 +1,18 @@
 # Wayne Pocket Modem — Progress
 
+**Plain-English status · 17 December 2026**
+
+**Guest Wi-Fi cannot broadcast on the current firmware.** The guest AP vif is
+created and bridged, but the second beacon fails at start (`Failed to set beacon
+parameters`). Root cause (proved live + in source): this qcacld/WCN3990 build
+exposes neither DBS (single-MAC hardware) nor dual-beacon-on-single-MAC (WMI
+service 158), so the policy-manager concurrency gate refuses a 2nd SAP. This is a
+firmware capability limit — no OpenWrt config/uci/INI fix can set a WMI service
+bit. A firmware/driver change (or a DBS-capable part) is required. Details:
+`docs/evidence/wayne-guest-ap-second-beacon-verdict-20261217.md`. The primary AP
+and the multi-VAP interface advertisement (`#{AP} <= 3`) are unaffected; the BSSID
+pin fix stays.
+
 **Plain-English status · 15 December 2026**
 
 The goal is to turn a Xiaomi Mi 6X (wayne) into a pocket LTE modem and Wi-Fi router, using its vendor kernel and an OpenWrt-based system. This page is the short, current status; the [technical reference](README.md) holds implementation details and evidence.

@@ -320,7 +320,7 @@ The project runs an OpenWrt userspace on the phone's vendor Android Linux **4.19
 |---|---|---|
 | Boot | ImmortalWrt boots on the real phone. | Final clean-flash and release-image acceptance remain open. |
 | SIM / LTE | SIM activation and LTE registration work; the phone has loaded a real HTTPS page over LTE. | The SIM's carrier plan/walled-garden restricts general public internet access. |
-| Wi-Fi on the installed system | WPA2 AP works; boot-time exhausted netifd retries are re-armed after PHY readiness (see below). | Warm reboot verified with the fixed loader; cold boot and a clean flash of this fix remain unverified. One band at a time. |
+| Wi-Fi on the installed system | WPA2 AP works; boot-time exhausted netifd retries are re-armed after PHY readiness (see below). | Warm reboot verified with the fixed loader; cold boot and a clean flash of this fix remain unverified. One band at a time. Guest AP cannot broadcast: this qcacld/WCN3990 firmware exposes neither DBS nor dual-beacon WMI 158, so the policy gate refuses a 2nd SAP beacon (see [verdict](docs/evidence/wayne-guest-ap-second-beacon-verdict-20261217.md)). |
 | Wi-Fi client routing | AP → `br-lan` → DHCP → legacy iptables NAT → `rmnet_data0` works end-to-end on the tested installed system and survives reboot. | A carrier walled-garden may still deny specific destinations. |
 | Radio status UI | **Network → Wayne Radio** displays signal, Cell ID, and active band. | This is a status surface; do not infer unverified write controls from it. |
 | Fresh-flash Wi-Fi | **Open gate.** A clean flash does not register the Wi-Fi PHY. | Root cause is the kernel image lacking the QRTR service registry needed by the WLAN firmware handshake. A registry-bearing build is in progress. |
