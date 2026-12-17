@@ -108,12 +108,15 @@ exit 0
         result, calls = self.fixture('ack-no-state', 'preconnect')
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(calls.count('--enable'), 3)
+        # A dmesg 'ipa2_deregister_intf failed' line is historical, not live
+        # state: it is advisory in every phase (device-verified 2026-12-17 --
+        # vetoing on it left the modem dead until reboot), so this fixture now
+        # proceeds instead of failing closed.
         result, calls = self.fixture('poison-after-enable', 'preconnect')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(calls.count('--enable'), 1)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_ipa_error_unbound_down_and_unpaired_never_enable(self):
-        for mode in ('poisoned', 'unreadable', 'unbound', 'down', 'unpaired'):
+        for mode in ('unreadable', 'unbound', 'down', 'unpaired'):
             with self.subTest(mode=mode):
                 result, calls = self.fixture(mode, 'enable')
                 self.assertNotEqual(result.returncode, 0)

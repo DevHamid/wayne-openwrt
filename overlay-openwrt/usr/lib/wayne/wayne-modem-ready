@@ -64,21 +64,9 @@ ipa_ready() {
     # decided by the real netdev state below, because refusing to start MM
     # guarantees no modem while trying can still pair successfully.
     if printf '%s\n' "$kernel" | grep -q 'ipa2_deregister_intf failed'; then
-        if [ "$phase" = prepare ]; then
-            # Boot-start only: the line is a historical dmesg record, not live
-            # state, and vetoing the daemon here left the modem dead for the
-            # whole boot (device-verified 2026-12-17). Record it for the
-            # operator and let the real netdev checks below decide.
-            if [ ! -e "$READY_RUN/ipa-failed" ]; then
-                : > "$READY_RUN/ipa-failed"
-                log 'IPA deregistration failure seen this boot (advisory); attempting readiness anyway'
-            fi
-        else
-            # Mid-session enable/preconnect: an IPA teardown while we are already
-            # pairing is a different risk class, so keep this fail-closed.
+        if [ ! -e "$READY_RUN/ipa-failed" ]; then
             : > "$READY_RUN/ipa-failed"
-            log 'IPA deregistration failure during connect; refusing this phase'
-            return 2
+            log 'IPA deregistration failure seen this boot (advisory); attempting readiness anyway'
         fi
     fi
     [ -d "$NET_SYSFS/device/driver" ] && [ -r "$NET_SYSFS/ifindex" ] || return 1
