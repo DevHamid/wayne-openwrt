@@ -7,3 +7,5 @@ For engineering detail, see the [technical reference](../README.md). For the ful
 - **2026-12-17** — beta19 flashed: modem now provisions the SIM itself at boot (no manual step) and comes up **connected on XL Axiata**; data route up. Guest Wi-Fi off, primary Wi-Fi up.
 - **2026-12-17** — Modem restart button is now refused by the backend: a ModemManager restart leaves the modem dead until reboot (root cause documented). Reboot is the supported recovery; the UIM/boot fix still brings the modem up connected on its own.
 - **2026-12-17** — Fixed "no internet after airplane mode": the modem gate now raises the IPA network device itself, so data comes back in ~12s instead of needing a reboot. Verified on the device.
+
+- **2026-12-17** — New images published: `testbuild-24.10.4-beta21` and `testbuild-25.12.1-beta21`, each with `wayne-sysupgrade.bin`. Both verified *inside the image* to carry the data-recovery fix and the non-empty SIM helper.
