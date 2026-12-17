@@ -20,8 +20,12 @@ case "$RELEASE" in
   *) echo "unsupported release: $RELEASE" >&2; exit 1 ;;
 esac
 for recipe in "$QRTR" "$QMI"; do
-  sed -i 's/^PKG_RELEASE:=.*/PKG_RELEASE:=wayne1/' "$recipe"
-  grep -qx 'PKG_RELEASE:=wayne1' "$recipe" || {
+  case "$RELEASE" in
+    25.12) PKG_RELEASE=2512 ;;
+    *) PKG_RELEASE=wayne1 ;;
+  esac
+  sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=$PKG_RELEASE/" "$recipe"
+  grep -qx "PKG_RELEASE:=$PKG_RELEASE" "$recipe" || {
     echo "failed to set patched release in $recipe" >&2; exit 1;
   }
 done

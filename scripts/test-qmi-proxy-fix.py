@@ -28,7 +28,8 @@ class QmiProxyFixTests(unittest.TestCase):
         self.assertIn('libqrtr-glib/Makefile', source)
         self.assertIn('libqmi/Makefile', source)
         self.assertIn('libqrtr-glib-0001-retry-eagain.patch', source)
-        self.assertIn('PKG_RELEASE:=wayne1', source)
+        self.assertIn('25.12) PKG_RELEASE=2512', source)
+        self.assertIn('*) PKG_RELEASE=wayne1', source)
         subprocess.run(['sh', '-n', str(QMI_SCRIPT)], check=True)
 
     def test_both_lanes_build_and_ship_rebuilt_packages(self):
