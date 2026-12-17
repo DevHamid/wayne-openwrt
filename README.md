@@ -5,6 +5,23 @@
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
 
+## Lean kernel (`wayne/lean-minimal`) — 3-reboot result (18 December 2026)
+
+Kernel branch `DevHamid/LKGeek_sdm660:wayne/lean-minimal` @ `6843eed` = `build-all-rekernel` (`a1e6b3a`) + 6 ports
+(`modem-boot.c`/`CONFIG_QCOM_MODEM_BOOT=m`, IPA v2 rmnet `SET_NETDEV_DEV`, `module_assert_mutex()`, WLED module
+guard, Kconfig ordering), with **no** IPA reboot notifier / `ipa_q6_pre_shutdown_cleanup` / `qcom,force-warm-reboot`.
+Built as `testbuild-25.12.1-lean1` (ROM run `50138213200`, kernel run `50133578253`,
+`wayne-sysupgrade.bin` sha256 `779c6644f807204288569887d0b3e4ba266cfcdd295a77b716e658e5f6f53247`), OTA'd over the
+air (`sysupgrade --test` rc=0, config kept).
+
+Device result: **3/3 plain reboots returned cleanly** (~2 min to SSH/USB-ECM), modem `connected` each time,
+default route on `rmnet_data0` each time, DNS resolving on boot 3 (ICMP filtered by carrier). Bring-up is slower
+on this base — modem subsystem online at 27–117 s, MM reports the modem at ~300–450 s uptime after 4–5
+`mm-netport` pairing retries, always recovering without a reboot.
+
+Record: `docs/evidence/wayne-lean-kernel-reboot-test-20261218.md`. Next experiment: add back only
+`ipa_reboot_notifier_call` + its `register_reboot_notifier()` and reboot 3× to confirm/deny it as the hang source.
+
 ## ModemManager QRTR peek loop — EAGAIN on the proxy (16 December 2026)
 
 The modem boots to `online` and `qmicli -d qrtr://0` works (DMS/UIM/NAS, even 30-40

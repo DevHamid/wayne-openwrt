@@ -1,6 +1,25 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 17 December 2026**
+**Plain-English status · 18 December 2026**
+
+## Reboot hang did not appear on the older (`build-all-rekernel`) kernel (18 Dec)
+
+The phone was flashed with a ROM built on the **lean kernel** — an older kernel
+base (`build-all-rekernel`) with only the small handful of patches wayne needs,
+and deliberately **without** the warm-reboot cleanup code. Then it was rebooted
+three times in a row:
+
+- all 3 reboots came back normally (about 2 minutes each, no hang)
+- the modem came up **connected** every time and data worked (DNS over the
+  mobile link resolved; the carrier blocks ping)
+
+So the hang did not show up on the old kernel base in this window. That makes
+the warm-reboot cleanup code in the newer base the main suspect. Next step is to
+add only that one piece back to the lean kernel and reboot again — if the hang
+returns, we've found it. Full numbers:
+`docs/evidence/wayne-lean-kernel-reboot-test-20261218.md`.
+
+Image used: `testbuild-25.12.1-lean1` on the releases page.
 
 ## Data-SIM switch now survives reboot (17 Dec)
 
