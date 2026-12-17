@@ -29,12 +29,14 @@ HARNESS = r"""
 static unsigned char reply[1024];
 static unsigned int reply_len;
 static int received, sent;
+static unsigned char sent_msg[1024];
+static unsigned int sent_len;
 int qrtr_open(int port) { return 42; }
 void qrtr_close(int sock) { }
 int qrtr_new_lookup(int s, uint32_t svc, uint16_t ver, uint16_t inst) { return 0; }
 int qrtr_poll(int sock, unsigned int ms) { return received < 2; }
 int qrtr_sendto(int s, uint32_t n, uint32_t p, const void *d, unsigned int len)
-{ ++sent; return len; }
+{ ++sent; if (len <= sizeof(sent_msg)) { memcpy(sent_msg, d, len); sent_len = len; } return len; }
 int qrtr_recvfrom(int s, void *buf, unsigned int len, uint32_t *n, uint32_t *p)
 {
     *n = 9;
@@ -67,7 +69,7 @@ int main(int argc, char **argv)
         printf("%d\n", build_request(out, sizeof(out), 1));
         return 0;
     }
-    if (argc != 3) return 2;
+    if (argc < 3) return 2;
     size_t len = strlen(argv[2]) / 2;
     if (len > sizeof(reply)) return 2;
     for (size_t i = 0; i < len; ++i) {
@@ -81,9 +83,29 @@ int main(int argc, char **argv)
         printf("%d %u\n", rc, error);
     } else {
         reply_len = len;
-        char *args[] = {"uim-activate", "--quiet", NULL};
-        int rc = helper_main(2, args);
-        printf("%d %d\n", rc, sent);
+        /* args: uim-activate [extras...] --quiet */
+        char *args[16] = {"uim-activate", NULL};
+        int nargs = 1, n = 3;
+        if (n + 1 < argc && !strcmp(argv[n], "--state-file")) {
+            args[nargs++] = argv[n];
+            args[nargs++] = argv[n + 1];
+            n += 2;
+        }
+        if (n < argc && !strcmp(argv[n], "--slot")) {
+            args[nargs++] = argv[n];
+            args[nargs++] = argv[n + 1];
+            n += 2;
+        }
+        if (n < argc && !strcmp(argv[n], "--aid")) {
+            args[nargs++] = argv[n];
+            args[nargs++] = argv[n + 1];
+            n += 2;
+        }
+        args[nargs++] = "--quiet";
+        int rc = helper_main(nargs, args);
+        printf("%d %d ", rc, sent);
+        for (unsigned int k = 0; k < sent_len; ++k) printf("%02x", sent_msg[k]);
+        printf("\n");
     }
     return 0;
 }
@@ -107,10 +129,11 @@ class UimWireTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def run_mode(self, mode, data=None):
+    def run_mode(self, mode, data=None, *extra):
         args = [str(self.binary), mode]
         if data is not None:
             args.append(data.hex())
+        args.extend(extra)
         return subprocess.run(args, text=True, capture_output=True, check=True, timeout=3).stdout.strip()
 
     def test_request_matches_upstream_tlv_contract(self):
@@ -131,6 +154,71 @@ class UimWireTests(unittest.TestCase):
         self.assertEqual(slot, 1)
         self.assertEqual(aid_len, len(fields[0x10][2:]))
         self.assertGreater(aid_len, 0)
+
+    def _ok(self):
+        """A full QMI response frame the parser accepts: primary-GW success."""
+        success = bytes.fromhex("02 04 00 00 00 00 00")
+        return struct.pack("<BHHH", 2, 1, 0x38, len(success)) + success
+
+    def test_request_default_matches_slot1_aid(self):
+        # Default (no args) must produce slot 1 + the historical default AID.
+        hex_ = self.run_mode("response", self._ok())
+        rc, sent, msg = hex_.split(" ", 2)
+        self.assertEqual(rc, "0")
+        self.assertEqual(sent, "1")
+        payload = bytes.fromhex(msg)[7:]
+        fields = {}
+        while payload:
+            tag, size = struct.unpack_from("<BH", payload)
+            fields[tag] = payload[3:3+size]
+            payload = payload[3+size:]
+        slot, aid_len = fields[0x10][:2]
+        self.assertEqual(slot, 1)
+        self.assertEqual(aid_len, 16)
+        self.assertEqual(fields[0x10][2:].hex().upper(), "A0000000871002FF86110489FFFFFFFF")
+
+    def test_state_file_overrides_slot_and_aid(self):
+        # /etc/wayne-sim-slot written by the telemetry backend must drive the
+        # no-arg boot/path activation to slot 2.
+        with tempfile.NamedTemporaryFile("w", suffix=".slot", delete=False) as f:
+            f.write("slot=2\naid=A0000000871002FF86110489FFFFFFFF\n")
+            path = f.name
+        try:
+            hex_ = self.run_mode("response", self._ok(),
+                                  "--state-file", path)
+            rc, sent, msg = hex_.split(" ", 2)
+            payload = bytes.fromhex(msg)[7:]
+            fields = {}
+            while payload:
+                tag, size = struct.unpack_from("<BH", payload)
+                fields[tag] = payload[3:3+size]
+                payload = payload[3+size:]
+            slot, aid_len = fields[0x10][:2]
+            self.assertEqual(slot, 2)
+            self.assertEqual(aid_len, 16)
+            self.assertEqual(fields[0x10][2:].hex().upper(), "A0000000871002FF86110489FFFFFFFF")
+        finally:
+            os.unlink(path)
+
+    def test_explicit_args_override_state_file(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".slot", delete=False) as f:
+            f.write("slot=2\naid=A0000000871002FF86110489FFFFFFFF\n")
+            path = f.name
+        try:
+            # --slot 1 must win over the state file's slot 2.
+            hex_ = self.run_mode("response", self._ok(),
+                                  "--state-file", path, "--slot", "1")
+            rc, sent, msg = hex_.split(" ", 2)
+            payload = bytes.fromhex(msg)[7:]
+            fields = {}
+            while payload:
+                tag, size = struct.unpack_from("<BH", payload)
+                fields[tag] = payload[3:3+size]
+                payload = payload[3+size:]
+            slot, aid_len = fields[0x10][:2]
+            self.assertEqual(slot, 1)
+        finally:
+            os.unlink(path)
 
     def test_small_output_buffer_refused(self):
         self.assertEqual(self.run_mode("small-buffer"), "-1")
@@ -158,12 +246,12 @@ class UimWireTests(unittest.TestCase):
     def test_response_frame_validated_before_result(self):
         success = bytes.fromhex("02 04 00 00 00 00 00")
         good = struct.pack("<BHHH", 2, 1, 0x38, len(success)) + success
-        self.assertEqual(self.run_mode("response", good), "0 1")
+        self.assertTrue(self.run_mode("response", good).startswith("0 1"))
         for bad in (struct.pack("<BHHH", 4, 1, 0x38, len(success)) + success,
                     struct.pack("<BHHH", 2, 1, 0x38, len(success)+1) + success,
                     good + b"\x00"):
             with self.subTest(frame=bad.hex()):
-                self.assertNotEqual(self.run_mode("response", bad), "0 1")
+                self.assertFalse(self.run_mode("response", bad).startswith("0 1"))
 
 
 if __name__ == "__main__":
