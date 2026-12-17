@@ -99,13 +99,19 @@ def patch_startup(root):
     anchor = '\n\tmm_report_events_from_cache\n'
     replacement = (
         '\n\t# Pair immediately, before the slower unrelated cached hotplug replay.\n'
-        '\t# Every procd respawn must pair both ports, not just the first boot.\n'
-        '\tif ! MM_OWNER_PID="$CHILD" /usr/lib/wayne/mm-netport-replay; then\n'
-        '\t\tlogger -t mm-netport "pairing failed; returning failure to bounded procd respawn"\n'
-        '\t\tkill -TERM "$CHILD" 2>/dev/null\n'
-        '\t\twait "$CHILD"\n'
-        '\t\treturn 1\n'
-        '\tfi\n') + anchor
+        '\t# Keep MM alive while the net-port event and proxy recover. The replay\n'
+        '\t# helper is itself bounded; this outer loop makes pairing retryable\n'
+        '\t# instead of turning one transient QRTR failure into an MM kill.\n'
+        '\tpair_attempt=0\n'
+        '\twhile ! MM_OWNER_PID="$CHILD" /usr/lib/wayne/mm-netport-replay; do\n'
+        '\t\tif ! kill -0 "$CHILD" 2>/dev/null; then\n'
+        '\t\t\twait "$CHILD"\n'
+        '\t\t\treturn 1\n'
+        '\t\tfi\n'
+        '\t\tpair_attempt=$((pair_attempt + 1))\n'
+        '\t\tlogger -t mm-netport "both-port pairing not confirmed; retrying while ModemManager stays alive (attempt $pair_attempt)"\n'
+        '\t\tsleep 2\n'
+        '\tdone\n') + anchor
     if '/usr/lib/wayne/mm-netport-replay' not in texts[wrapper]:
         if texts[wrapper].count(anchor) != 1:
             raise ValueError('unexpected MM wrapper replay anchor')

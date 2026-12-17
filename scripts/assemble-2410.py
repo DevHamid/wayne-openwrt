@@ -473,7 +473,8 @@ def install_wifi(root):
             data = member_file.read()
         with tarfile.open(fileobj=io.BytesIO(data), mode='r:*') as archive:
             archive.extractall(root, filter='tar')
-        added[name] = dict(info, Status='install ok installed')
+        added[name] = {key: value for key, value in dict(info, Status='install ok installed').items()
+                       if not key.startswith('_')}
         info_dir = root / 'usr/lib/opkg/info'
         (info_dir / (name + '.list')).write_text('\n'.join('/' + m.name.removeprefix('./') for m in tarfile.open(fileobj=io.BytesIO(data)).getmembers()) + '\n')
         visiting.remove(name)
@@ -617,14 +618,66 @@ def install_modem(root):
     over QRTR and runs the IPA 'DPM Open Port' sequence that binds the
     hardware TX/RX endpoints — the step the bare WDS requests were missing.
     Packages live across the base/packages/luci feeds, so the index is merged.
+
+    WAYNE_QMI_FEED, when set by the SDK lane, is a directory containing the
+    locally rebuilt libqrtr-glib/libqmi/qmi-utils IPKs. Those three packages
+    deliberately replace any stock copies in the rootfs; otherwise the image
+    could carry the patched proxy source in CI but still boot the old binary.
     """
     status = root / 'usr/lib/opkg/status'
     old = list(package_fields(status.read_text()))
     installed = {p['Package']: p for p in old}
+    local_qmi = {}
+    qmi_feed = os.environ.get('WAYNE_QMI_FEED', '').strip()
+    if qmi_feed:
+        feed = Path(qmi_feed).resolve()
+        if not feed.is_dir():
+            raise ValueError(f'Wayne QMI feed is not a directory: {feed}')
+        for path in sorted(feed.glob('*.ipk')):
+            with tarfile.open(path, mode='r:*') as package:
+                control = next((m for m in package.getmembers()
+                                if m.name.removeprefix('./').startswith('control.tar.')), None)
+                if control is None:
+                    raise ValueError(f'QMI package has no control member: {path}')
+                stream = package.extractfile(control)
+                if stream is None:
+                    raise ValueError(f'QMI package control member unreadable: {path}')
+                with tarfile.open(fileobj=io.BytesIO(stream.read()), mode='r:*') as archive:
+                    control_file = next((m for m in archive.getmembers()
+                                         if m.name.removeprefix('./') == 'control'), None)
+                    if control_file is None:
+                        raise ValueError(f'QMI package has no control record: {path}')
+                    record = archive.extractfile(control_file)
+                    if record is None:
+                        raise ValueError(f'QMI package control record unreadable: {path}')
+                    fields = dict(line.split(': ', 1) for line in
+                                  record.read().decode().splitlines() if ': ' in line)
+            name = fields.get('Package')
+            if name in ('libqrtr-glib', 'libqmi', 'qmi-utils'):
+                local_qmi[name] = (dict(fields, Filename=path.name,
+                                        SHA256sum=digest(path.read_bytes())), path)
+        if set(local_qmi) != {'libqrtr-glib', 'libqmi', 'qmi-utils'}:
+            raise ValueError('WAYNE_QMI_FEED must contain libqrtr-glib, libqmi and qmi-utils')
+        # Remove stock files and records before the local dependency walk.
+        info_dir = root / 'usr/lib/opkg/info'
+        for name in local_qmi:
+            manifest = info_dir / (name + '.list')
+            if manifest.exists():
+                for entry in manifest.read_text().splitlines():
+                    path = root / entry.lstrip('/')
+                    if '..' in Path(entry).parts:
+                        raise ValueError(f'Unsafe package path: {entry}')
+                    if path.is_symlink() or path.is_file():
+                        path.unlink()
+            for path in info_dir.glob(name + '.*'):
+                path.unlink()
+            installed.pop(name, None)
     index = {}
     for base in PKG_REPOS.values():
         text = gzip.decompress(fetch(base + 'Packages.gz')).decode()
         merge_index(index, package_fields(text), base)
+    for name, (info, path) in local_qmi.items():
+        index[name] = dict(info, _base='__wayne_local_qmi__', _path=path)
     requested = ['modemmanager', 'luci-proto-modemmanager', 'qmi-utils',
                  'luci-theme-aurora', 'luci-app-aurora-config',
                  'luci-theme-shadcn']
@@ -653,7 +706,9 @@ def install_modem(root):
             actual = (installed.get(dep_name) or added[dep_name])['Version']
             if exact and exact.group(1) != actual:
                 raise ValueError(f'Version mismatch {dep_name}: {actual} != {exact.group(1)}')
-        payload = fetch(base + info['Filename'])
+        local_path = info.get('_path')
+        payload = (local_path.read_bytes() if isinstance(local_path, Path)
+                   else fetch(str(base) + str(info['Filename'])))
         if digest(payload) != info['SHA256sum']:
             raise ValueError(f'Package checksum failed: {name}')
         with tarfile.open(fileobj=io.BytesIO(payload), mode='r:*') as ipk:
@@ -664,7 +719,8 @@ def install_modem(root):
             data = member_file.read()
         with tarfile.open(fileobj=io.BytesIO(data), mode='r:*') as archive:
             archive.extractall(root, filter='tar')
-        added[name] = dict(info, Status='install ok installed')
+        added[name] = {key: value for key, value in dict(info, Status='install ok installed').items()
+                       if not key.startswith('_')}
         info_dir = root / 'usr/lib/opkg/info'
         (info_dir / (name + '.list')).write_text('\n'.join('/' + m.name.removeprefix('./') for m in tarfile.open(fileobj=io.BytesIO(data)).getmembers()) + '\n')
         visiting.remove(name)
@@ -809,7 +865,9 @@ def install_utils(root):
             actual = (installed.get(dep_name) or added[dep_name])['Version']
             if exact and exact.group(1) != actual:
                 raise ValueError(f'Version mismatch {dep_name}: {actual} != {exact.group(1)}')
-        payload = fetch(base + info['Filename'])
+        local_path = info.get('_path')
+        payload = (local_path.read_bytes() if isinstance(local_path, Path)
+                   else fetch(str(base) + str(info['Filename'])))
         if digest(payload) != info['SHA256sum']:
             raise ValueError(f'Package checksum failed: {name}')
         with tarfile.open(fileobj=io.BytesIO(payload), mode='r:*') as ipk:

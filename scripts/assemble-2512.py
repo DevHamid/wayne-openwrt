@@ -176,8 +176,9 @@ def strip_vendor_kernel_deps(name, original):
 
 
 class ApkPackages:
-    def __init__(self, root, apk, managed):
+    def __init__(self, root, apk, managed, qmi_packages=None):
         self.root, self.apk, self.managed = root, apk, managed
+        self.qmi_packages = Path(qmi_packages).resolve() if qmi_packages else None
         self.added = []
 
     def command(self, *args, capture=False):
@@ -371,7 +372,22 @@ class ApkPackages:
             # Adapt only the documented kernel-dependency exceptions, using real
             # APK payloads and native mkpkg/add, not a fabricated installed DB.
             adapted = ADAPTED_PACKAGES
-            locals_ = [str(self.build_sms_apk(temp)), str(self.fetch_wayne_app_apk(temp))] + self.community_apks()
+            qmi_locals = []
+            qmi_requests = []
+            if self.qmi_packages is None or not self.qmi_packages.is_dir():
+                raise ValueError('25 SDK qmi-proxy package directory required')
+            for path in sorted(self.qmi_packages.glob('*.apk')):
+                if path.name.startswith(('libqrtr-glib-', 'libqmi-', 'qmi-utils-')):
+                    qmi_locals.append(str(path))
+                    metadata = json.loads(subprocess.check_output(
+                        [str(self.apk), 'adbdump', '--format', 'json', str(path)], text=True))['info']
+                    qmi_requests.append(metadata['name'] + '=' + metadata['version'])
+            if {Path(path).name.split('-', 1)[0] for path in qmi_locals} != {'libqrtr', 'libqmi', 'qmi'}:
+                raise ValueError('25 SDK qmi-proxy artifact missing libqrtr-glib/libqmi/qmi-utils')
+            # Exact local versions prevent the stock feed from replacing the
+            # rebuilt proxy during dependency solving.
+            requested = [name for name in REQUESTED if name != 'qmi-utils'] + qmi_requests
+            locals_ = qmi_locals + [str(self.build_sms_apk(temp)), str(self.fetch_wayne_app_apk(temp))] + self.community_apks()
             adaptations = {}
             checksums = {}
             for prefix in (RELEASE + 'packages/aarch64_generic/',
@@ -412,8 +428,8 @@ class ApkPackages:
                 locals_.append(str(output))
                 adaptations[name] = {'upstream_url': urls[0], 'upstream_sha256': a.digest(package.read_bytes()),
                                      'removed_dependencies': dropped}
-            self.command('add', '--simulate', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *REQUESTED)
-            self.command('add', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *REQUESTED)
+            self.command('add', '--simulate', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *requested)
+            self.command('add', '--no-scripts', '--allow-untrusted', *locals_, str(self.managed), *requested)
             (self.root / 'etc/wayne-apk-adaptations.json').write_text(json.dumps(adaptations, indent=2) + '\n')
         self.verify_themes()
         self.verify_sms()
@@ -511,6 +527,7 @@ def main():
     parser.add_argument('--source-run', required=True)
     parser.add_argument('--apk', type=Path, required=True)
     parser.add_argument('--managed-mm', type=Path, required=True)
+    parser.add_argument('--qmi-packages', type=Path, required=True)
     args = parser.parse_args()
     if os.environ.get('WAYNE_COMMUNITY_FEED'):
         raise ValueError('24 SDK community feed is forbidden for 25.12.1')
@@ -519,7 +536,8 @@ def main():
     a.VERSION = VERSION
     a.ROOTFS_URL = RELEASE + f'targets/armsr/armv8/immortalwrt-{VERSION}-armsr-armv8-rootfs.tar.gz'
     a.ROOTFS_SHA256 = ROOTFS_SHA256
-    packages = ApkPackages(args.out.resolve(), args.apk.resolve(), args.managed_mm.resolve())
+    packages = ApkPackages(args.out.resolve(), args.apk.resolve(), args.managed_mm.resolve(),
+                           args.qmi_packages.resolve())
     a.install_wifi = lambda root: packages.install()
     a.install_legacy_firewall = lambda root: []
     def modem(root):
