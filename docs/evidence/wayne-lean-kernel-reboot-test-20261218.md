@@ -81,3 +81,22 @@ The IPA reboot notifier alone is NOT sufficient (notif1 has it and never hung), 
 suspect is elsewhere among the ~176 later commits (or the memcg rung). A next bisect step
 would build a kernel between the two bases, but the owner's preference is to keep the
 lean base and not port the developer's newer commits.
+
+## mux1: lean + notifier + mux-registration fix
+
+Branch `wayne/lean-plus-notifier-mux` (772202ee + cherry-picked `3780d6ec`
+"fix(ipa): keep mux interface registration across parent close"), kernel build
+`50203397285` green, ROM `testbuild-25.12.1-mux1` (run `50207509975`),
+`wayne-sysupgrade.bin` sha256
+`085ba01be910a41fe2ceabae614b5556d26358515d6f9fe47640d062315f9e12`.
+
+Device results:
+
+- Modem reached `connected` with a default route at **uptime 241 s** on first
+  boot (previous lean builds: ~300–450 s). Single sample, so this is a hint,
+  not proof of an improvement.
+- Connected-state reboot test: **3/3 returned**, reboot 2 even came back with
+  the modem already `connected` and a route at 84 s uptime.
+
+Tally for the old-base family (`lean-minimal`, `notif1`, `mux1`): **15 reboots,
+0 hangs**. Latest base (`beta26`): 1 reboot, 1 hang.
