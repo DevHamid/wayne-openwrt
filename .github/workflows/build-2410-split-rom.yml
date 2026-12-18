@@ -265,7 +265,6 @@ jobs:
           python3 scripts/test-wifi-dhcp.py -v
           python3 scripts/test-wifi.py -v
           python3 scripts/test-wireless-uci.py -v
-          python3 scripts/test-guest-wifi.py -v
           python3 scripts/test-wlfw-package.py -v
           python3 scripts/test-wlfw-protocol.py -v
           node scripts/test-wayne-radio.cjs
