@@ -2,6 +2,21 @@
 
 **Plain-English status · 18 December 2026**
 
+## Wi-Fi now broadcasts on 2.4 GHz, and the SIM-switch findings (18 Dec)
+
+- **Wi-Fi**: the access point was running on 5 GHz channel 36, so 2.4-only
+  phones could not see it. It now runs 2.4 GHz, channel 1, HT20, country ID
+  (verified live on the device: txpower 38 dBm, clients can see it).
+- **Guest AP**: dropped. The Wi-Fi chip firmware cannot run a second AP at the
+  same time, so there is nothing to fix.
+- **SIM switch**: the modem-manager stop guard was refusing every switch; that
+  is fixed. Two real blockers remain: after a successful switch the modem does
+  not come back until a reboot, and the chosen SIM slot is not remembered after
+  a reboot (the installed app build has no code for it, though the README
+  describes it).
+- **One release page**: a new workflow merges the 24.10.4, 25.12.1 and USB
+  builds into a single download page.
+
 ## Reboot hang: gone on the older kernel, reproduced on the newest (18 Dec)
 
 Reboot testing, counting how many times the phone came back cleanly:
