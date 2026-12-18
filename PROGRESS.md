@@ -2,6 +2,19 @@
 
 **Plain-English status · 18 December 2026**
 
+## Reboot hang: gone on the older kernel, reproduced on the newest (18 Dec)
+
+Reboot testing, counting how many times the phone came back cleanly:
+
+- **Older kernel base** (`build-all-rekernel` + only our wayne patches):
+  **15 reboots, 0 hangs.**
+- **Newest kernel base** (`beta26`): **hung on the first reboot** with the modem
+  connected (screen/console silent, USB link dead). That is the hang you saw.
+
+So the hang comes from something in the newer kernel work, not from our wayne
+patches. The phone now runs the older base with the mux-registration fix
+(`testbuild-25.12.1-mux1`), and the modem connects in about 4 minutes.
+
 ## Reboot hang did not appear on the older (`build-all-rekernel`) kernel (18 Dec)
 
 The phone was flashed with a ROM built on the **lean kernel** — an older kernel
