@@ -10,10 +10,11 @@
 - **Guest AP**: dropped. The Wi-Fi chip firmware cannot run a second AP at the
   same time, so there is nothing to fix.
 - **SIM switch**: the modem-manager stop guard was refusing every switch; that
-  is fixed. Two real blockers remain: after a successful switch the modem does
-  not come back until a reboot, and the chosen SIM slot is not remembered after
-  a reboot (the installed app build has no code for it, though the README
-  describes it).
+  is fixed. The chosen slot is now remembered: the app (1.3.10-r1) writes
+  `/etc/wayne-sim-slot` and the boot config re-activates it, verified on device
+  (switch to slot 2, reboot, modem came up connected on TELKOMSEL). The modem
+  still does not come back *in place* after a switch, so a reboot is required to
+  use the new SIM.
 - **One release page**: published as `wayne-pocket-modem-20261218` with the
   24.10.4 and 25.12.1 ROMs plus the USB rescue image and a SHA256SUMS file.
 

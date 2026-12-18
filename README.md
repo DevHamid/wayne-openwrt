@@ -156,6 +156,11 @@ on slot 1 after recovery).
   default AID, so boot behaviour is unchanged.
 - Net effect: switch to slot 2 → reboot → the boot gate re-activates slot 2 and
   the modem comes up on the new operator without touching the UI.
+- Verified on device 18 Dec 2026 (`1.3.10-r1`): switch to slot 2 → reboot →
+  `connected` on TELKOMSEL (slot 1 was XL Axiata). The in-place re-enable after
+  a switch still fails (`modem_reenable_failed`); a reboot is the intended
+  recovery, and `1.3.11-r1` says so in the message. Evidence:
+  `docs/evidence/wayne-sim-slot-persistence-20261218.md`.
 
 
 ## 24/25 user-facing app parity (12 December 2026)
