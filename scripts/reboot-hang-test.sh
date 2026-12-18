@@ -16,6 +16,9 @@ set -u
 
 COUNT=${1:-3}
 MAX_WAIT=${2:-300}
+# WAIT_CONNECTED=1 makes each reboot happen only after the modem is actually
+# connected with a data route -- the condition under which the hang was seen.
+WAIT_CONNECTED=${WAIT_CONNECTED:-0}
 HOST=${HOST:-devhamid@100.86.22.114}
 PHONE=${PHONE:-root@192.168.1.1}
 KEY=${KEY:-$HOME/.ssh/id_ed25519}
@@ -48,6 +51,17 @@ while [ "$i" -le "$COUNT" ]; do
 		echo "ERROR: phone not reachable before reboot $i" >&2
 		rc=1
 		break
+	fi
+	if [ "$WAIT_CONNECTED" = 1 ]; then
+		# wait for the modem to be connected with a default route before rebooting
+		wdeadline=$(( $(date +%s) + 600 ))
+		while [ "$(date +%s)" -lt "$wdeadline" ]; do
+			st=$(phone 'mmcli -m any -K 2>/dev/null | grep -m1 state' | sed 's/.*: //')
+			rt=$(phone 'ip route | grep -c ^default')
+			[ "$st" = connected ] && [ "${rt:-0}" -ge 1 ] && break
+			sleep 15
+		done
+		echo "pre-reboot $i: modem=${st:-?} routes=${rt:-?}"
 	fi
 	started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 	phone 'reboot' >/dev/null
