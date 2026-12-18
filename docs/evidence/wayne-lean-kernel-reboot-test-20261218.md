@@ -100,3 +100,15 @@ Device results:
 
 Tally for the old-base family (`lean-minimal`, `notif1`, `mux1`): **15 reboots,
 0 hangs**. Latest base (`beta26`): 1 reboot, 1 hang.
+
+## Tried and reverted: faster net-port re-reporting
+
+Hypothesis: `mm-netport-replay` reports the rmnet_ipa0 add event only once per
+60 s window, which could cost minutes. Changed it to re-report every 10 s
+(backup kept on device). Result on `mux1`: **worse** -- two boots never paired
+at all (modem absent at the 900 s cap, no route), vs 155-552 s before. The
+original comment about a discovery storm was right. The file was restored from
+the backup and the phone rebooted back to `connected` at 285 s uptime.
+
+So the bring-up delay is NOT caused by the once-per-window report; leave that
+pacing alone.
