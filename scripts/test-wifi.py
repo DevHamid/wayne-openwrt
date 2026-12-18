@@ -471,18 +471,13 @@ class GuestBssidTests(unittest.TestCase):
         self.assertLess(text.index('pin_guest_mac || true'),
                         text.index('wifi config'))
 
-    def test_wireless_guest_has_one_disabled_option_and_default_off(self):
+    def test_wireless_has_no_guest_ap(self):
+        """Guest AP dropped (owner decision 2026-12-18): WCN3990 has no DBS or
+        dual-beacon WMI, so a second AP is impossible on this hardware. The
+        config must not carry a guest VAP that could be enabled by mistake."""
         text = self.WIRELESS.read_text()
-        guest = text[text.index('config wifi-iface \'guest_radio0\''):]
-        self.assertEqual(guest.count('option disabled'), 1,
-                         'duplicate disabled option makes UCI last-wins')
-        self.assertIn("option disabled '1'", guest,
-                       'guest AP must ship disabled by default')
-
-    def test_wireless_guest_has_no_allzero_bssid(self):
-        text = self.WIRELESS.read_text()
-        guest = text[text.index('config wifi-iface \'guest_radio0\''):]
-        self.assertNotIn('00:00:00:00:00:00', guest)
+        self.assertNotIn("guest_radio0", text)
+        self.assertNotIn('00:00:00:00:00:00', text)
 
 
 if __name__ == '__main__':
