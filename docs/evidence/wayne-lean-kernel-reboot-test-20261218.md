@@ -57,3 +57,27 @@ hang-free, only that the hang failed to appear in this window.
 Take the lean branch and add back **only** `ipa_reboot_notifier_call` + its `register_reboot_notifier()` (one
 commit), build and reboot 3+ times. If the hang reappears, that notifier is the cause and can be fixed or
 removed in the current base instead of switching bases entirely.
+
+## Follow-up: connected-state reboots and a control on the latest base
+
+The first 3-reboot run rebooted right after boot (modem not yet up). A second pass
+(`WAIT_CONNECTED=1`, script `scripts/reboot-hang-test.sh`) reboots only after
+`modem.generic.state = connected` with a default route:
+
+- `notif1` (lean + IPA reboot notifier), 3 reboots: **3/3 returned**, all clean
+  (`pre-reboot N: modem=connected routes=1` before each).
+- `beta26` (latest base, kernel `debug/reboot-memcg-nowb-e12` = `feat/le9uo-switch-zstd`
+  @4ab331b + `2c84eeb9` + `3dd7f1a6` + `f5a080ed`), same test: **hung on reboot 1**
+  (no SSH within 300 s, USB console silent, ECM `carrier=0`). The owner force-rebooted
+  into recovery. No pstore/ramoops record survived the hang (`/sys/fs/pstore` empty
+  after the forced reboot), so the hang leaves no log.
+
+Tally: old base (`lean-minimal`/`notif1`) 9 reboots / 0 hangs; latest base 1 reboot / 1 hang.
+
+The phone was then returned to `notif1` and the modem came up connected with a route.
+
+Reading: the hang needs something that is in the latest base but not in the lean base.
+The IPA reboot notifier alone is NOT sufficient (notif1 has it and never hung), so the
+suspect is elsewhere among the ~176 later commits (or the memcg rung). A next bisect step
+would build a kernel between the two bases, but the owner's preference is to keep the
+lean base and not port the developer's newer commits.
