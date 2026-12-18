@@ -56,8 +56,8 @@ def patch_startup(root):
             '\t\tlogger -t modemmanager "cannot read post-teardown modem state; refusing MM stop"\n'
             '\t\texit 1\n'
             '\t}\n'
-            "\tif ! printf '%s\n' \"$modemstatus\" | grep -q 'modem.generic.state.*: disabled'; then\n"
-            '\t\tlogger -t modemmanager "modem not disabled after netifd teardown; refusing MM stop"\n'
+            "\tif printf '%s\\n' \"$modemstatus\" | grep -q 'modem.generic.state.*: connected'; then\n"
+            '\t\tlogger -t modemmanager "modem still connected after netifd teardown; refusing MM stop"\n'
             '\t\texit 1\n'
             '\tfi\n'
             '}\n\n')
