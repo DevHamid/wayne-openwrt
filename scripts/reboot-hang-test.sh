@@ -56,7 +56,9 @@ while [ "$i" -le "$COUNT" ]; do
 		# wait for the modem to be connected with a default route before rebooting
 		wdeadline=$(( $(date +%s) + 600 ))
 		while [ "$(date +%s)" -lt "$wdeadline" ]; do
-			st=$(phone 'mmcli -m any -K 2>/dev/null | grep -m1 state' | sed 's/.*: //')
+			# NOTE: the command passed to phone() is wrapped in single quotes for the
+			# nested ssh hop, so it must not contain single quotes itself.
+			st=$(phone 'mmcli -m any -K | grep -m1 state' | sed 's/.*: //')
 			rt=$(phone 'ip route | grep -c ^default')
 			[ "$st" = connected ] && [ "${rt:-0}" -ge 1 ] && break
 			sleep 15
