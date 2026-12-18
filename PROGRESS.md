@@ -14,8 +14,8 @@
   not come back until a reboot, and the chosen SIM slot is not remembered after
   a reboot (the installed app build has no code for it, though the README
   describes it).
-- **One release page**: a new workflow merges the 24.10.4, 25.12.1 and USB
-  builds into a single download page.
+- **One release page**: published as `wayne-pocket-modem-20261218` with the
+  24.10.4 and 25.12.1 ROMs plus the USB rescue image and a SHA256SUMS file.
 
 ## Reboot hang: gone on the older kernel, reproduced on the newest (18 Dec)
 
