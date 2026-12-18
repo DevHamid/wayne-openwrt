@@ -128,3 +128,12 @@ Across 9 measured boots on the lean base: 122, 155, 186, 187, 241, 275, 285,
 552 s when it works, and 3 boots where the modem never paired at all within
 900 s (a reboot fixes it). So it is not "slow bring-up" but "sometimes no
 bring-up": roughly one boot in three.
+
+## Follow-up samples: the slow/failed boots did not reproduce
+
+With ModemManager running at debug level (log kept on the device, then removed)
+six more boots connected at 63, 64, 78, 82, 82 and 96 s, with zero QMI peek
+errors in the log. So bring-up is bimodal: usually ~1-1.5 min, occasionally
+2-9 min or a failed pairing. No debug evidence of the failure was captured
+because it did not happen in these six boots. Debug logging was reverted to the
+stock wrapper afterwards.
