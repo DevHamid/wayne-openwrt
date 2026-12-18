@@ -112,3 +112,19 @@ the backup and the phone rebooted back to `connected` at 285 s uptime.
 
 So the bring-up delay is NOT caused by the once-per-window report; leave that
 pacing alone.
+
+## Tried and reverted: require the qmi-proxy path in the boot gate
+
+After seeing ModemManager cycle modem429..modem438 in a minute ("qrtr0 no longer
+controllable", "Couldn't peek QMI port"), the gate was changed on-device to also
+require `qmicli -p -d qrtr://0 --dms-get-operating-mode` (the same proxy path MM
+uses) before releasing the first MM probe. Two boots: one still never paired
+(917 s, no modem), one connected at 275 s. No measurable gain, so the change was
+reverted from the backup.
+
+## The real bring-up problem: intermittent total pairing failure
+
+Across 9 measured boots on the lean base: 122, 155, 186, 187, 241, 275, 285,
+552 s when it works, and 3 boots where the modem never paired at all within
+900 s (a reboot fixes it). So it is not "slow bring-up" but "sometimes no
+bring-up": roughly one boot in three.
