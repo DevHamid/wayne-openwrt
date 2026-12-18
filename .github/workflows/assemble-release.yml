@@ -68,9 +68,11 @@ jobs:
               *) cp "$f" "out/immortalwrt-24.10.4-$b" ;;
             esac
           done
-          usb=$(find usb -name 'usb-boot-usb.img' | head -1)
-          [ -n "$usb" ] || { echo 'usb-boot-usb.img missing from the USB artifact'; exit 1; }
+          usb=$(find usb -name 'boot-usb.img' | head -1)
+          [ -n "$usb" ] || { echo 'boot-usb.img missing from the USB artifact'; exit 1; }
           cp "$usb" out/usb-boot-usb.img
+          usbr=$(find usb -name 'rootfs-usb.img.xz' | head -1)
+          [ -n "$usbr" ] && cp "$usbr" out/usb-rootfs-usb.img.xz || true
           ls -l out
       - name: Checksums and release page
         run: |
