@@ -45,6 +45,20 @@ new = re.sub(r'\broot=\S+', '', new)
 new = " ".join(new.split())
 new = f"{new} root={rootdev} rootwait rootfstype={fstype}"
 
+# Verbose boot console. `quiet` suppresses everything below KERN_WARNING, which
+# is precisely the window a boot stall hides in; dropping it plus loglevel=7
+# prints the full kernel log. console=tty0 draws it on the panel via fbcon
+# (CONFIG_VT + CONFIG_FRAMEBUFFER_CONSOLE in kernel-config-fragment.txt) so a
+# stall before userspace is visible instead of looking like a frozen splash.
+# console=ttyGS0 mirrors the same log over the USB ACM gadget, which the /init
+# scripts bring up, so the host can watch with `screen /dev/ttyACM0`.
+new = re.sub(r'\bquiet\b', '', new)
+if 'console=tty0' not in new:
+    new = f"{new} console=tty0 loglevel=7"
+if 'console=ttyGS0' not in new:
+    new = f"{new} console=ttyGS0"
+new = " ".join(new.split())
+
 # Guards that reflect REALITY, not assumption:
 assert "androidboot.hardware=qcom" in new, "cmdline lost the qcom hardware identity"
 assert f"root={rootdev}" in new, "root= not set"
