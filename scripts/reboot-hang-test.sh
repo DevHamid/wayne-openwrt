@@ -31,11 +31,14 @@ phone() { # run a command on the phone through the bridge
 	ssh $SSH_O -i "$KEY" "$HOST" "$PHONE_SSH '$1' 2>&1" 2>&1 | tr -d '\r' | grep -v Warning
 }
 
-wait_phone() { # wait_phone <max_wait> -> prints uptime or nothing
+wait_phone() { # wait_phone <max_wait> <previous_uptime> -> fresh uptime or nothing
+	# A reachable phone is not a rebooted phone: the bridge can be down when
+	# the reboot is issued, and a stale uptime would count as 'returned'.
+	# Require the uptime to be lower than before the reboot.
 	deadline=$(( $(date +%s) + $1 ))
 	while [ "$(date +%s)" -lt "$deadline" ]; do
 		up=$(phone 'cut -d. -f1 /proc/uptime' | grep -E '^[0-9]+$' | head -1)
-		[ -n "$up" ] && { echo "$up"; return 0; }
+		[ -n "$up" ] && [ "$up" -lt "$2" ] && { echo "$up"; return 0; }
 		sleep 20
 	done
 	return 1
@@ -59,7 +62,7 @@ while [ "$i" -le "$COUNT" ]; do
 			# NOTE: the command passed to phone() is wrapped in single quotes for the
 			# nested ssh hop, so it must not contain single quotes itself.
 			st=$(phone 'mmcli -m any -K | grep -m1 state' | sed 's/.*: //')
-			rt=$(phone 'ip route | grep -c ^default')
+			rt=$(phone 'ip route | grep -c ^default' | grep -E '^[0-9]+$' | head -1)
 			[ "$st" = connected ] && [ "${rt:-0}" -ge 1 ] && break
 			sleep 15
 		done
@@ -68,7 +71,7 @@ while [ "$i" -le "$COUNT" ]; do
 	started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 	phone 'reboot' >/dev/null
 	sleep 90
-	if up=$(wait_phone "$MAX_WAIT"); then
+	if up=$(wait_phone "$MAX_WAIT" "$before"); then
 		modem=$(phone 'mmcli -m any -K 2>/dev/null | grep -m1 state' | sed 's/.*: //')
 		routes=$(phone 'ip route | grep -c ^default')
 		printf '%s{"n":%s,"started":"%s","outcome":"returned","uptime":%s,"modem":"%s","default_routes":%s}' \
