@@ -78,7 +78,20 @@ start_service() {
         logger -t usb-gadget "UDC 'not attached' after build; rebuilding gadget once"
         usb_gadget_up
     fi
-    [ -e /sys/class/net/usb0 ] || return 0
+    # A missing ECM netdev means the management path is gone: usb0 is the only
+    # way in, so the device is unreachable until a power cycle. Rebuild the
+    # gadget a bounded number of times instead of silently returning.
+    tries=0
+    while [ ! -e /sys/class/net/usb0 ] && [ "$tries" -lt 3 ]; do
+        tries=$((tries + 1))
+        logger -t usb-gadget "usb0 missing after build; rebuilding gadget ($tries/3)"
+        sleep 2
+        usb_gadget_up
+    done
+    if [ ! -e /sys/class/net/usb0 ]; then
+        logger -t usb-gadget "usb0 still missing; leaving the gadget alone"
+        return 0
+    fi
 
     ip link set usb0 up 2>/dev/null
     # usb0 is standalone (no bridge). Re-assert the UCI config if missing.

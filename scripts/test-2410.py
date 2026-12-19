@@ -155,6 +155,14 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotRegex(gadget, r'\) >/dev/null 2>&1 &')
         self.assertIn('usb_gadget_up', gadget)
 
+    def test_usb_gadget_service_retries_a_missing_ecm_netdev(self):
+        # A boot that loses the ECM netdev leaves no management path at all,
+        # so the service must retry the gadget instead of returning silently.
+        init = (BASE / 'overlay-openwrt/usb-gadget.init').read_text()
+        self.assertNotIn('[ -e /sys/class/net/usb0 ] || return 0', init)
+        self.assertIn('while [ ! -e /sys/class/net/usb0 ]', init)
+        self.assertIn('usb_gadget_up', init[init.index('while [ ! -e /sys/class/net/usb0 ]'):])
+
 
 class ModemOneshotDispatchTests(unittest.TestCase):
     def test_qmi_proxy_lifecycle_regressions(self):
