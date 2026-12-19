@@ -1257,12 +1257,11 @@ def main():
                         # pairs the ports.
                         ('wayne-modem-boot', 99),
                         ('wayne-mm-netport', 99),
-                        # S20, not S99: rcS is sequential and wayne-wlan blocks
-                        # until the modem is up, so a late worker only starts
-                        # waiting after the modem already connected (measured on
-                        # barbase7: still waiting at 325 s uptime). The worker
-                        # waits before judging, so an early start is harmless.
-                        ('wayne-modem-heal', 20)]:
+                        # S99 on purpose: an S20 start (barbase8) re-reported the
+                        # net port before MM's probe window settled and 2 of 2
+                        # boots ended with no modem object (76 port flaps). Late
+                        # start, real-stall-only action.
+                        ('wayne-modem-heal', 99)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)
         link.symlink_to('../init.d/' + name)

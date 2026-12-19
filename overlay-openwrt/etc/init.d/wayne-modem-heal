@@ -1,7 +1,12 @@
 #!/bin/sh /etc/rc.common
 # One-shot recovery worker: see /usr/lib/wayne/wayne-modem-heal for why.
 # Deliberately no respawn -- it acts once per boot and exits.
-START=20
+# S99: the earlier S20 experiment (barbase8) made discovery WORSE -- 2 of 2 boots
+# ended with no modem object and 76 "no longer controllable" port flaps, while
+# the S99 build (barbase7) connected at ~206 s. A re-report before MM's own probe
+# window has settled appears to make MM drop the QRTR port for the rest of the
+# boot, so the worker starts late and only acts on a modem that is really stuck.
+START=99
 STOP=10
 USE_PROCD=1
 

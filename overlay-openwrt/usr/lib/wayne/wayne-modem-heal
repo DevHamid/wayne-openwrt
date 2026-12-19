@@ -28,7 +28,10 @@ MMCLI=${MMCLI:-/usr/bin/mmcli}
 NET_IF=${NET_IF:-rmnet_ipa0}
 HEAL_ROUNDS=${HEAL_ROUNDS:-6}
 HEAL_INTERVAL=${HEAL_INTERVAL:-30}
-HEAL_START=${HEAL_START:-60}
+# 240 s: MM's own discovery completes at ~180-210 s on a healthy boot, so an
+# earlier verdict is a false positive. barbase8 acted at ~130 s and left MM with
+# no modem object for the rest of the boot.
+HEAL_START=${HEAL_START:-240}
 
 log() { logger -t wayne-heal "$*"; }
 
