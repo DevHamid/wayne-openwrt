@@ -14,6 +14,13 @@
   mutex assert). Six reboots were issued only after the modem was connected with
   a data route — exactly the condition that hangs the newest base — and all six
   came back with the USB link in about 84 seconds. No hang.
+- **The mux fix is in and verified.** The next image logged zero IPA teardown errors, where the
+  previous one logged one right after the interface registered. So the "interface looks fine but
+  nothing forwards" bug is gone at the kernel level.
+- **What is still wrong is not on the phone.** Probing the mobile interface with a packet capture
+  shows our SYN packets and pings leaving with no answer at all, while DNS still answers with real
+  replies. That is the operator allowing DNS only — usually no data quota or an unprovisioned SIM.
+  The next step is to check the SIM's data plan, not to change the kernel.
 - **What is still wrong on it: the modem is slow and not always reliable.**
   A good boot reaches "connected" with data at about 200 seconds, but on one
   boot ModemManager never produced a modem at all inside ten minutes (radio

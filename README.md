@@ -34,6 +34,13 @@ and `qcom,force-warm-reboot`).
 and left data dead until reboot) as `2efa1f38f`, built in kernel run `50525437723` and shipped in
 `testbuild-25.12.1-barbase6`.
 
+Verified on `barbase6` (kernel `50525437723`, image sha256 `c4b6dbad0eb5cfaf74fd7e2757222c116be44652f18efa967a333044adc9b98c`):
+`dmesg | grep -c "ipa2_deregister_intf failed"` is **0**, where `barbase1` logged it at 193 s right after
+`dev(rmnet_data0) register to IPA`. The fix does what it claims. What still blocks data is upstream of the
+phone: a capture on the WAN interface shows SYNs and ICMP echo requests leaving with no reply, while UDP/53
+is answered with real `NXDOMAIN` for random names — i.e. DNS works, TCP/ICMP are dropped past the gateway.
+Details and the correction about `qmicli` per-client bearer status: `docs/evidence/wayne-barbase6-muxfix-data-20261219.md`.
+
 Measured on `barbase1` (which lacks that fix): modem `connected`, `rmnet_data0` `10.58.6.235/30`, correct
 route and working DNS, but every outbound TCP attempt times out while TX counters climb and RX does not —
 and `dmesg` shows `ipa_wwan_ioctl: dev(rmnet_data0) register to IPA` immediately followed by
