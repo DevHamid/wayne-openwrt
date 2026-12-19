@@ -154,8 +154,17 @@ jobs:
         if: env.USERLAND_RELEASE == '25.12.1'
         run: |
           set -euo pipefail
-          curl -fL --retry 3 -o "$RUNNER_TEMP/apk-static.apk" https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.12-r0.apk
-          echo 'fcae260cc4d023fa49bb1f525e9acfd784fdce79d1f32aaf2d794835ada02932  '"$RUNNER_TEMP/apk-static.apk" | sha256sum -c -
+          # Alpine prunes old revisions from the CDN and single edges sometimes
+          # 404 a file that still exists. Try the pinned build first, then the
+          # current one; the sha256 decides which file we accept.
+          get_apk() {
+            curl -fL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/apk-static.apk" "$1"
+            echo "$2  $RUNNER_TEMP/apk-static.apk" | sha256sum -c -
+          }
+          get_apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.12-r0.apk \
+                  fcae260cc4d023fa49bb1f525e9acfd784fdce79d1f32aaf2d794835ada02932 \
+            || get_apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.13-r0.apk \
+                      69bed81c8fb0912e5fd0e069804d148dfcca6f00cc004b50c87cf68246a7461f
           tar -xzf "$RUNNER_TEMP/apk-static.apk" -C "$RUNNER_TEMP" sbin/apk.static
           "$RUNNER_TEMP/sbin/apk.static" --version
 
