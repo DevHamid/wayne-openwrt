@@ -9,10 +9,17 @@
   nothing in pstore). On the older lean base it survived 30+ such reboots with
   zero hangs. Two suspects were removed by test and one more by source reading;
   the hang lives in kernel work the lean base does not carry.
-- **New middle base is built and running the reboot series now.** It is
-  "build-all-rekernel" with only our own wayne patches ported on top (modem
-  boot driver, IPA/WAN, defconfig, mutex assert). That is the base the next
-  images come from; whether it hangs is what the reboot test decides.
+- **The middle base passed its reboot test.** It is "build-all-rekernel" with
+  only our own wayne patches on top (modem boot driver, IPA/WAN, defconfig,
+  mutex assert). Six reboots were issued only after the modem was connected with
+  a data route — exactly the condition that hangs the newest base — and all six
+  came back with the USB link in about 84 seconds. No hang.
+- **What is still wrong on it: the modem is slow and not always reliable.**
+  A good boot reaches "connected" with data at about 200 seconds, but on one
+  boot ModemManager never produced a modem at all inside ten minutes (radio
+  "online", qmi-proxy running, no IPA error). Next image adds our own
+  mux-registration fix that removes the IPA teardown error, and gets measured
+  with the same probe.
 - **Restart modem button** (app `1.3.11-r2`): one tap writes the modem-boot
   restart, and the radio is back in about 20 seconds without rebooting the
   phone. The SIM-switch call also no longer dies at LuCI's 20-second timeout.

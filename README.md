@@ -5,6 +5,35 @@
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
 
+## Mid-way base (`wayne/bar-base`) — 6 connected-state reboots, 0 hangs (19 December 2026)
+
+`wayne/bar-base` @ `0b3c9b543` = `build-all-rekernel` (`a1e6b3a`) + only our wayne patches
+(`modem-boot.c` + `CONFIG_QCOM_MODEM_BOOT=m`, defconfig, Kconfig/Makefile wiring, `module_assert_mutex`,
+WLED `_MODULE` guard). Kernel run `50511412816`, ROM `50515319389`, image `testbuild-25.12.1-barbase1`,
+`wayne-sysupgrade.bin` sha256 `8ef242d55bbd9388d9a08dff16f65adbab4ba4228040f38166abea33f697c940`.
+
+**6/6 reboots issued only with the modem `connected` and a default route came back** (USB-ECM + SSH at ~84 s
+uptime), i.e. the condition that hangs the newer base does not hang this one. Open issue on this base: modem
+bring-up is slow and not deterministic — `connected` at ~198 s uptime when it works, and one boot where
+ModemManager produced no modem object inside 600 s (radio `online`, `qmi-proxy` up, no
+`ipa2_deregister_intf` error). Records: `docs/evidence/wayne-barbase1-reboot-test-20261219.md`,
+`docs/evidence/wayne-barbase1-bringup-20261219.md`.
+
+### Where the difference actually is (source-checked)
+
+`build-all-rekernel` HEAD is `a1e6b3a`; the newer line (`feat/le9uo-switch-zstd` + `fix/ipa-ssr-panic`) is
+182 commits ahead, and by touched path those commits are 68× `mm`, 46× `kernel/sched`, 31× wireguard,
+20× `block`, 17× netfilter, 11× `net/ipv6` — **no commit touches `drivers/net/ipa`, `net/qrtr` or the
+rmnet/mux drivers**. The IPA/QRTR/mux code is therefore identical on both bases, and the slow `mm-netport`
+pairing seen on the older base is not a base-code difference; it comes from our own patch set (the newer base
+additionally carries `ipa_reboot_notifier_call`, `ipa_q6_pre_shutdown_cleanup`, the IPA v2 open-path cleanup
+and `qcom,force-warm-reboot`).
+
+`bar-base` also carries our `3780d6ec` ("keep mux interface registration across parent close" — drops the
+`ipa2_deregister_intf` call in `__ipa_wwan_close`, the exact call that logged `ipa2_deregister_intf failed -22`
+and left data dead until reboot) as `2efa1f38f`, built in kernel run `50525437723` and shipped in
+`testbuild-25.12.1-barbase6`.
+
 ## Lean kernel (`wayne/lean-minimal`) — 3-reboot result (18 December 2026)
 
 Kernel branch `DevHamid/LKGeek_sdm660:wayne/lean-minimal` @ `6843eed` = `build-all-rekernel` (`a1e6b3a`) + 6 ports
