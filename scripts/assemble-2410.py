@@ -1171,6 +1171,12 @@ def main():
         ('overlay-openwrt/usr/lib/wayne/wayne-modem-guard', 'usr/lib/wayne/wayne-modem-guard'),
         ('overlay-openwrt/usr/lib/wayne/wayne-modem-quiesce.sh', 'usr/lib/wayne/wayne-modem-quiesce.sh'),
         ('overlay-openwrt/etc/init.d/wayne-modem-boot', 'etc/init.d/wayne-modem-boot'),
+        # Bounded recovery for the boot where MM never discovers the modem: the
+        # net-port event is reported once, so if it lands early nothing retries
+        # and MM stays at 'No modems were found' until a reboot. Verified on
+        # device 2026-12-19: re-reporting the event picked the modem up in 25 s.
+        ('overlay-openwrt/usr/lib/wayne/wayne-modem-heal', 'usr/lib/wayne/wayne-modem-heal'),
+        ('overlay-openwrt/etc/init.d/wayne-modem-heal', 'etc/init.d/wayne-modem-heal'),
         # LuCI "Wayne Modem" status/control app (luci-app-wayne-modem).
         # Backend helpers are STATELESS mmcli --output-json readers/drivers: the
         # modem state already lives in ModemManager, so the page queries it on
@@ -1250,7 +1256,9 @@ def main():
                         # AFTER DPM-open (98) so the endpoint is open when MM
                         # pairs the ports.
                         ('wayne-modem-boot', 99),
-                        ('wayne-mm-netport', 99)]:
+                        ('wayne-mm-netport', 99),
+                        # After both: it only acts when MM still has no modem.
+                        ('wayne-modem-heal', 99)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)
         link.symlink_to('../init.d/' + name)
