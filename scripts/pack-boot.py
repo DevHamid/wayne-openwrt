@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pack one boot image from donor header args, keeping cmdline as one argument."""
 import hashlib
+import os
 import pathlib
 import re
 import shlex
@@ -39,14 +40,19 @@ assert cmdline.startswith("androidboot.hardware=qcom"), "unexpected cmdline"
 # stall hides in); console=tty0 draws the log on the panel through fbcon
 # (CONFIG_VT + CONFIG_FRAMEBUFFER_CONSOLE), console=ttyGS0 mirrors it over the
 # USB ACM gadget for a host-side view.
-i = clean.index("--cmdline") + 1
-cmdline = re.sub(r'\bquiet\b', '', cmdline)
-if 'console=tty0' not in cmdline:
-    cmdline = f"{cmdline} console=tty0 loglevel=7"
-if 'console=ttyGS0' not in cmdline:
-    cmdline = f"{cmdline} console=ttyGS0"
-cmdline = " ".join(cmdline.split())
-clean[i] = cmdline
+# PACK_KEEP_CMDLINE=1 reproduces the donor byte-for-byte; the donor-control
+# gate in build.yml asserts exactly that, so it must not see the transform.
+if os.environ.get("PACK_KEEP_CMDLINE") == "1":
+    pass
+else:
+    i = clean.index("--cmdline") + 1
+    cmdline = re.sub(r'\bquiet\b', '', cmdline)
+    if 'console=tty0' not in cmdline:
+        cmdline = f"{cmdline} console=tty0 loglevel=7"
+    if 'console=ttyGS0' not in cmdline:
+        cmdline = f"{cmdline} console=ttyGS0"
+    cmdline = " ".join(cmdline.split())
+    clean[i] = cmdline
 
 subprocess.run([sys.executable, str(mkboot / "mkbootimg.py"), *clean,
                 "--kernel", str(kernel), "--ramdisk", str(ramdisk),

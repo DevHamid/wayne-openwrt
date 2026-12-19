@@ -358,7 +358,9 @@ jobs:
         run: |
           wget -q https://github.com/DevHamid/Kernel_Action/raw/c947c2c04f1445437f507f2b138c34e918d3d54f/boot/boot.img -O donor-boot.img
           python3 mkboot/unpack_bootimg.py --boot_img donor-boot.img --out donor-unpacked
-          python3 scripts/pack-boot.py mkboot donor-boot.img \
+          # PACK_KEEP_CMDLINE=1: this gate asserts the repack is byte-identical to
+          # the donor, so it must bypass the verbose-console cmdline transform.
+          PACK_KEEP_CMDLINE=1 python3 scripts/pack-boot.py mkboot donor-boot.img \
             donor-unpacked/kernel donor-unpacked/ramdisk build/donor-control.img
           # Host-level faithfulness gate (real prefix + zero tail), per round-trip rule
           python3 - <<'PYEOF'
