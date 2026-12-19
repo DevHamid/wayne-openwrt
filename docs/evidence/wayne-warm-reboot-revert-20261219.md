@@ -47,3 +47,21 @@ hypothesis is not confirmed. Two follow-ups fall out of this:
   duration, so a slow boot is never mistaken for a hang.
 - The slow boots correlate with the modem-pairing failure ("couldn't find
   modem" in the pre-reboot probe), which is the remaining unsolved issue.
+
+## Second suspect: the IPA cleanup on restart (a6b1b95e) -- also not it
+
+`wayne/no-ipa-reboot` = `f5a080ed` + revert of `a6b1b95e` (31 lines in
+`ipa_v2/ipa.c`); kernel run `50440360765` (artifact verified
+`ref=wayne/no-ipa-reboot` @ `3c300893`), ROM `testbuild-25.12.1-noiparb`
+(`source_run 50440360765` verified on the device).
+
+Cycle 1 of the connected-state series never came back within 900 s. Console
+dump while stuck: the USB gadget enumerated (`1d6b:0104`) but there was NO ECM
+netdev at all, `/dev/ttyACM0` printed nothing, and pstore stayed empty after
+the power cycle.
+
+So neither `d18a6a47` (forced warm reset) nor `a6b1b95e` explains it. The
+missing ECM netdev points at the USB gadget/ECM setup path rather than the
+modem: SSH is unreachable because the management netdev never appears, which
+is also why the device never recovers by itself.
+
