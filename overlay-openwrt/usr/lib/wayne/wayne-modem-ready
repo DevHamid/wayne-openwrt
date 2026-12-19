@@ -163,6 +163,21 @@ while [ "$i" -lt "$READY_POLLS" ]; do
                     if [ "$stable" -ge "$READY_STABLE" ]; then
                         ipa_ready || exit 1
                         log "$phase: stable paired modem $state and bound UP IPA"
+                        # #### Explanation: netifd probes the wwan interface from
+                        # boot, before ModemManager has discovered the modem, and
+                        # each failure ("couldn't find modem" / "Device not
+                        # managed by ModemManager") puts the interface on a
+                        # growing retry backoff -- measured on device
+                        # 2026-12-20: attempts at 37-39 s failed, the gate passed
+                        # at 95 s, and the bearer only came up at ~240 s. Asking
+                        # netifd for the interface here, at the exact moment the
+                        # paired modem is confirmed, cuts that wait to one
+                        # attempt. Idempotent: a no-op when netifd already owns a
+                        # live attempt, and if it fails the normal backoff still
+                        # applies, so this can only help.
+                        if [ "$phase" != prepare ]; then
+                            ubus call network.interface.wwan up >/dev/null 2>&1 || :
+                        fi
                         # A usable modem is the success signal for the crash
                         # guard: clear the consecutive-failure counter.
                         [ -x /usr/lib/wayne/wayne-modem-guard ] && \
