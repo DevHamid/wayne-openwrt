@@ -72,6 +72,14 @@ while [ "$round" -lt "$HEAL_ROUNDS" ]; do
         sleep "$HEAL_INTERVAL"
         continue
     fi
+    # A dead qmi-proxy makes every QMI port peek fail, and MM then gives up on
+    # the port entirely -- re-reporting the net port cannot revive it. Checked
+    # and repaired here because procd only respawns within its retry budget.
+    if ! pgrep -f "qmi-proxy --no-exit" >/dev/null 2>&1; then
+        log "round $round: qmi-proxy is not running; restarting it"
+        /etc/init.d/wayne-qmi-proxy restart >/dev/null 2>&1
+        sleep 5
+    fi
     log "round $round: no modem object; re-reporting $NET_IF net port"
     bounded "$MMCLI" --report-kernel-event="action=add,name=$NET_IF,subsystem=net,uid=qcom-soc" || :
     sleep "$HEAL_INTERVAL"
