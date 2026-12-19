@@ -65,3 +65,25 @@ missing ECM netdev points at the USB gadget/ECM setup path rather than the
 modem: SSH is unreachable because the management netdev never appears, which
 is also why the device never recovers by itself.
 
+## Third suspect: pstore-preserve (`71ada555`) -- also not it
+
+`wayne/no-pstore` = `f5a080ed` + revert of `71ada555` ("pstore: keep
+console-ramoops and pmsg-ramoops across a reboot"); kernel run `50456614048`
+(artifact verified `ref=wayne/no-pstore` @ `ba909e1c0`), ROM
+`testbuild-25.12.1-nopstore`, installed and verified on the device
+(`ref=wayne/no-pstore`, `source_run 50456614048`).
+
+Reboot 1 of the connected-state series hung again (>900 s).
+
+## Where that leaves it
+
+Three Wayne-specific suspects reverted one at a time, each still hanging on
+the first or fourth reboot. The remaining delta is the generic work (memcg
+rung, BORE/POC scheduler series) or something else among the 182 commits.
+Every further step costs a kernel+ROM CI cycle, a 227 MB transfer over a
+flaky bridge, an install and up to four reboots -- and each hang needs a
+manual power cycle. The proven hang-free kernel remains the lean base
+(30+ reboots, 0 hangs), which is also what the owner asked for originally
+(old base, only our Wayne patches).
+
+
