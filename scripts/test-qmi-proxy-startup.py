@@ -22,7 +22,11 @@ class QmiProxyLifecycleTests(unittest.TestCase):
         self.assertIn("USE_PROCD=1", source)
         self.assertIn("/usr/libexec/qmi-proxy", source)
         self.assertIn("--no-exit", source)
-        self.assertIn("procd_set_param respawn 3600 5 5", source)
+        # retry 0 = unlimited. A finite retry budget leaves the proxy dead for
+        # the rest of the boot once it crashes a few times (device 2026-12-19:
+        # exit 139, procd stopped respawning, no modem object afterwards).
+        self.assertIn("procd_set_param respawn 3600 5 0", source)
+        self.assertNotIn("respawn 3600 5 5", source)
         self.assertNotIn("qmi-proxy --no-exit &", source)
 
     def test_start_service_registers_exact_command_and_respawn(self):
@@ -58,7 +62,7 @@ start_service
                 [
                     "open",
                     f"command {fake_proxy} --no-exit",
-                    "respawn 3600 5 5",
+                    "respawn 3600 5 0",
                     "stdout 1",
                     "stderr 1",
                     "close",
