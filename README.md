@@ -19,6 +19,17 @@ ModemManager produced no modem object inside 600 s (radio `online`, `qmi-proxy` 
 `ipa2_deregister_intf` error). Records: `docs/evidence/wayne-barbase1-reboot-test-20261219.md`,
 `docs/evidence/wayne-barbase1-bringup-20261219.md`.
 
+### Where the ~240 s of bring-up goes (measured)
+
+`docs/evidence/wayne-bringup-timeline-20261219.md`. The kernel and our QMI gate are not the cost: once the
+modem answers, the gate's four `qmicli` reads return `rc=0` in milliseconds. The time is (a) the firmware
+boot — the modem is not answerable over QMI until ~95 s uptime — and (b) netifd probing `wwan` from ~37 s,
+i.e. before ModemManager even runs, with each failure putting the interface on a growing retry backoff
+(`couldn't find the ModemManager process in the bus` → `couldn't find modem` → `stopping network`), so the
+bearer lands at ~240 s. Only (b) is addressable: `wayne-modem-ready` now asks netifd for the interface at
+the moment the paired modem is confirmed (`ubus call network.interface.wwan up`, idempotent, backoff kept
+as fallback). `scripts/boot-timeline.sh` prints the stages in uptime seconds for the next image.
+
 ### Where the difference actually is (source-checked)
 
 `build-all-rekernel` HEAD is `a1e6b3a`; the newer line (`feat/le9uo-switch-zstd` + `fix/ipa-ssr-panic`) is

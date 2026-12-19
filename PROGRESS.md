@@ -17,6 +17,11 @@
 - **The mux fix is in and verified.** The next image logged zero IPA teardown errors, where the
   previous one logged one right after the interface registered. So the "interface looks fine but
   nothing forwards" bug is gone at the kernel level.
+- **The slow modem start has a measured cause, and part of it is ours.** About 95 seconds of it is
+  the modem firmware itself coming up, which nothing can shorten. The rest was the network service
+  probing the mobile interface before the modem manager was even running, then backing off further and
+  further. The fix asks for the connection the moment the modem is confirmed paired, and the next image
+  is measured with the same probe.
 - **What is still wrong is not on the phone.** Probing the mobile interface with a packet capture
   shows our SYN packets and pings leaving with no answer at all, while DNS still answers with real
   replies. That is the operator allowing DNS only — usually no data quota or an unprovisioned SIM.
