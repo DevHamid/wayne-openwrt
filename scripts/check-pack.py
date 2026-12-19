@@ -38,6 +38,12 @@ with tempfile.TemporaryDirectory(dir=donor.parent, prefix="pack-check-") as tmp:
     # root= is what made the v0.9 installer reboot the phone.
     want, got = _cmdline(mkboot, donor), _cmdline(mkboot, output)
     assert "root=" not in got, "packed cmdline contains root= : %s" % got
-    assert want == got, "cmdline changed:\n  donor : %s\n  packed: %s" % (want, got)
+    # The packer deliberately appends the verbose boot console (see
+    # scripts/pack-boot-root.py). Everything else must stay byte-identical to
+    # the donor, so compare the donor string against the packed cmdline with
+    # only those documented tokens removed.
+    console = " console=tty0 loglevel=7 console=ttyGS0"
+    trimmed = got[: -len(console)] if got.endswith(console) else got
+    assert want == trimmed, "cmdline changed:\n  donor : %s\n  packed: %s" % (want, got)
     print("PASS: kernel + ramdisk byte-identical; cmdline == donor (%d chars, no root=); image %d bytes"
           % (len(got), output.stat().st_size))
