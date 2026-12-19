@@ -1,6 +1,24 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 18 December 2026**
+**Plain-English status · 19 December 2026**
+
+## Mid-way kernel base, app restart button, and what is still open (19 Dec)
+
+- **The hang is not fixed yet.** On the newest kernel base the phone hangs on
+  the first reboot taken with the modem connected (silent console, no USB-ECM,
+  nothing in pstore). On the older lean base it survived 30+ such reboots with
+  zero hangs. Two suspects were removed by test and one more by source reading;
+  the hang lives in kernel work the lean base does not carry.
+- **New middle base is built and running the reboot series now.** It is
+  "build-all-rekernel" with only our own wayne patches ported on top (modem
+  boot driver, IPA/WAN, defconfig, mutex assert). That is the base the next
+  images come from; whether it hangs is what the reboot test decides.
+- **Restart modem button** (app `1.3.11-r2`): one tap writes the modem-boot
+  restart, and the radio is back in about 20 seconds without rebooting the
+  phone. The SIM-switch call also no longer dies at LuCI's 20-second timeout.
+- **Still true:** after a SIM switch the data path (IPA) cannot be recovered in
+  place — a reboot is required. The app now says that instead of timing out.
+
 
 ## Wi-Fi now broadcasts on 2.4 GHz, and the SIM-switch findings (18 Dec)
 

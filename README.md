@@ -161,6 +161,12 @@ on slot 1 after recovery).
   a switch still fails (`modem_reenable_failed`); a reboot is the intended
   recovery, and `1.3.11-r1` says so in the message. Evidence:
   `docs/evidence/wayne-sim-slot-persistence-20261218.md`.
+- `1.3.11-r2` adds a **Restart modem** action (`wayne.telemetry.restart_modem`
+  writes `/sys/class/modem-boot/modem0/restart`) and raises the front-end RPC
+  timeout to 300 s, because the SIM switch can outlive LuCI's 20 s default and
+  used to surface as "no answer from wayne.telemetry". Verified on device 19 Dec
+  2026: the restart brings the radio back in ~20 s without a reboot; it does not
+  clear a wedged IPA, so a reboot is still required for data after a switch.
 
 
 ## 24/25 user-facing app parity (12 December 2026)
