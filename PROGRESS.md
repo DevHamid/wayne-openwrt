@@ -1,6 +1,28 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 19 December 2026**
+**Plain-English status · 20 December 2026**
+
+## Verbose boot, a rescue that backfired, and the proxy that dies (20 Dec)
+
+- **The phone can now show its boot log instead of a frozen Xiaomi logo.** The
+  kernel had no text console at all (VT was switched off), so a stall before
+  Android/OpenWrt started was invisible — the panel just kept the bootloader's
+  splash forever. Turning the text console back on and printing the full kernel
+  log puts the real boot progress on the screen, and the same log also streams
+  over the USB cable to a PC.
+- **My own rescue change made things worse, and it is reverted.** I moved the
+  "modem did not appear, try again" helper earlier in the boot. Both boots on
+  that build ended with no modem at all (one of them logged 76 port resets),
+  while a later boot of the same build connected normally. The helper now starts
+  late again and only acts on a boot that is genuinely stuck.
+- **A helper process has been crashing on every boot and nobody noticed.** The
+  small program that shares the modem's control channel dies with a crash
+  (or a plain error exit) and the service manager gave up restarting it after
+  five tries, so it stayed dead for the rest of the boot. A boot that connected
+  fine did so with that process already dead, so it is not what makes the modem
+  appear — but it now restarts without limit instead of dying permanently.
+- **The screen now stays on for a minute** instead of 30 seconds, and the modem
+  page's telemetry is answering (all four readings in under a second).
 
 ## Mid-way kernel base, app restart button, and what is still open (19 Dec)
 

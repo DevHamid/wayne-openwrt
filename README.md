@@ -5,6 +5,19 @@
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
 
+## Verbose boot console
+
+The wayne defconfig carries `# CONFIG_VT is not set`, so there is no fbcon and no
+console able to draw on the framebuffer: a boot that stalls before userspace is
+indistinguishable from a dead phone, because the panel keeps LK's splash forever.
+`kernel-config-fragment.txt` now enables `CONFIG_VT`, `CONFIG_VT_CONSOLE`,
+`CONFIG_FRAMEBUFFER_CONSOLE` and `CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY`, which
+bind fbcon to the already-built `CONFIG_FB_MSM` framebuffer. `scripts/pack-boot-root.py`
+drops `quiet` from the donor cmdline and appends `console=tty0 loglevel=7
+console=ttyGS0`, so the kernel log is drawn on the panel and mirrored over the USB
+ACM gadget (`screen /dev/ttyACM0` on the host). Both halves are required: the cmdline
+alone changes nothing without VT.
+
 ## Mid-way base (`wayne/bar-base`) — 6 connected-state reboots, 0 hangs (19 December 2026)
 
 `wayne/bar-base` @ `0b3c9b543` = `build-all-rekernel` (`a1e6b3a`) + only our wayne patches
