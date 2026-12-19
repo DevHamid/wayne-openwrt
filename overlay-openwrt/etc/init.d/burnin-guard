@@ -13,7 +13,7 @@
 START=99
 STOP=10
 USE_PROCD=1
-BOOT_IDLE=90
+BOOT_IDLE=30
 
 start_service() {
     [ -x /root/screen.sh ] || return 0
