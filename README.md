@@ -34,6 +34,14 @@ and `qcom,force-warm-reboot`).
 and left data dead until reboot) as `2efa1f38f`, built in kernel run `50525437723` and shipped in
 `testbuild-25.12.1-barbase6`.
 
+Measured on `barbase1` (which lacks that fix): modem `connected`, `rmnet_data0` `10.58.6.235/30`, correct
+route and working DNS, but every outbound TCP attempt times out while TX counters climb and RX does not —
+and `dmesg` shows `ipa_wwan_ioctl: dev(rmnet_data0) register to IPA` immediately followed by
+`__ipa_wwan_close: [rmnet_ipa0]: ipa2_deregister_intf failed -22`. The mux is registered and then torn down by
+the parent close, so the interface looks healthy and forwards nothing. `barbase6` is the image that should
+close that hole; its acceptance test is "no `ipa2_deregister_intf failed` in `dmesg` and `curl http://8.8.8.8`
+returns a code".
+
 ## Lean kernel (`wayne/lean-minimal`) — 3-reboot result (18 December 2026)
 
 Kernel branch `DevHamid/LKGeek_sdm660:wayne/lean-minimal` @ `6843eed` = `build-all-rekernel` (`a1e6b3a`) + 6 ports

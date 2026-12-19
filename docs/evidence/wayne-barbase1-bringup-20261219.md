@@ -26,6 +26,31 @@ test waits for (`pre-reboot 6: modem=couldn't find modem routes=0`). At that mom
 never appeared. The test then rebooted anyway (the gate is a wait, not a hard stop), and the next boot came
 up normally in ~200 s.
 
+## Data path: the mux is registered, then torn down by the parent close
+
+With the modem `connected`, `rmnet_data0` up as `10.58.6.235/30` and the route
+`64.226.122.113 via 10.58.6.236 dev rmnet_data0 src 10.58.6.235`, DNS resolves
+(`nslookup openwrt.org` → `64.226.122.113`) but every outbound TCP attempt times out
+(`curl http://8.8.8.8` rc=28, `http://connectivitycheck.gstatic.com/generate_204` rc=28).
+
+`ip -s link show rmnet_data0` before/after one attempt: TX packets 55 → 58 (the SYNs are handed to
+the netdev), RX stays 14 (nothing comes back). `dmesg` shows the reason:
+
+```
+[  192.946370] ipa-wan ipa_wwan_ioctl:1552 dev(rmnet_data0) register to IPA
+[  193.383549] ipa-wan __ipa_wwan_close:1016 [rmnet_ipa0]: ipa2_deregister_intf failed -22
+```
+
+The mux interface registers to IPA, then the **parent** `rmnet_ipa0` close path calls
+`ipa2_deregister_intf` on it and fails with `-22`, leaving the mux registered-but-dead: the netdev
+exists, routes look right, TX increments, nothing forwards. This is exactly the call our `3780d6ec`
+("keep mux interface registration across parent close") removes, and it is the reason data cannot be
+recovered in place after a SIM switch.
+
+**Acceptance test for `barbase6`:** after a clean boot with the modem connected, (a) `dmesg` contains no
+`ipa2_deregister_intf failed`, and (b) `curl -m 10 -o /dev/null -w '%{http_code}' http://8.8.8.8` returns a
+code instead of timing out.
+
 ## Reading
 
 - Bring-up is slower and less deterministic on this base than on the newer one: ~200 s when it works, and at
