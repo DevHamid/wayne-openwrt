@@ -9,11 +9,12 @@
   nothing in pstore). On the older lean base it survived 30+ such reboots with
   zero hangs. Two suspects were removed by test and one more by source reading;
   the hang lives in kernel work the lean base does not carry.
-- **The middle base passed its reboot test.** It is "build-all-rekernel" with
-  only our own wayne patches on top (modem boot driver, IPA/WAN, defconfig,
-  mutex assert). Six reboots were issued only after the modem was connected with
-  a data route — exactly the condition that hangs the newest base — and all six
-  came back with the USB link in about 84 seconds. No hang.
+- **The middle base passed its reboot test twice over.** It is "build-all-rekernel"
+  with only our own wayne patches on top (modem boot driver, IPA/WAN, defconfig,
+  mutex assert). Fourteen reboots in total were issued only after the modem was
+  connected with a data route — exactly the condition that hangs the newest base
+  — and every one came back with the USB link in about 84 seconds. No hang, and
+  the latest image did eight of them in a row.
 - **The mux fix is in and verified.** The next image logged zero IPA teardown errors, where the
   previous one logged one right after the interface registered. So the "interface looks fine but
   nothing forwards" bug is gone at the kernel level.

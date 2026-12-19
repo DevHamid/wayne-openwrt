@@ -12,8 +12,9 @@ This is the maintained engineering reference for bringing up ImmortalWrt on the 
 WLED `_MODULE` guard). Kernel run `50511412816`, ROM `50515319389`, image `testbuild-25.12.1-barbase1`,
 `wayne-sysupgrade.bin` sha256 `8ef242d55bbd9388d9a08dff16f65adbab4ba4228040f38166abea33f697c940`.
 
-**6/6 reboots issued only with the modem `connected` and a default route came back** (USB-ECM + SSH at ~84 s
-uptime), i.e. the condition that hangs the newer base does not hang this one. Open issue on this base: modem
+**Reboots issued only with the modem `connected` and a default route came back every time**: 6/6 on
+`barbase1` and **8/8 on `barbase6`** (USB-ECM + SSH at ~84 s uptime), i.e. the condition that hangs the newer
+base does not hang this one. Records: `docs/evidence/wayne-barbase6-reboot-test-20261219.md`. Open issue on this base: modem
 bring-up is slow and not deterministic — `connected` at ~198 s uptime when it works, and one boot where
 ModemManager produced no modem object inside 600 s (radio `online`, `qmi-proxy` up, no
 `ipa2_deregister_intf` error). Records: `docs/evidence/wayne-barbase1-reboot-test-20261219.md`,
