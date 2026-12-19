@@ -1257,8 +1257,12 @@ def main():
                         # pairs the ports.
                         ('wayne-modem-boot', 99),
                         ('wayne-mm-netport', 99),
-                        # After both: it only acts when MM still has no modem.
-                        ('wayne-modem-heal', 99)]:
+                        # S20, not S99: rcS is sequential and wayne-wlan blocks
+                        # until the modem is up, so a late worker only starts
+                        # waiting after the modem already connected (measured on
+                        # barbase7: still waiting at 325 s uptime). The worker
+                        # waits before judging, so an early start is harmless.
+                        ('wayne-modem-heal', 20)]:
         link = root / f'etc/rc.d/S{order}{name}'
         link.unlink(missing_ok=True)
         link.symlink_to('../init.d/' + name)

@@ -15,6 +15,13 @@
 # restarting ModemManager tears the bearer down and is known to wedge the modem
 # until a reboot, and is deliberately not done here.
 #
+# #### Explanation: this runs from S20, NOT S99. rcS is sequential and
+# wayne-wlan's start blocks until the modem is up, so an S99 worker only begins
+# its wait after the modem is already connected -- measured on device
+# 2026-12-19 (barbase7): the worker was still in its startup wait at 325 s
+# uptime, i.e. far too late to rescue anything. Starting early costs nothing
+# because the worker waits before judging.
+#
 # Bounded by design: at most HEAL_ROUNDS reports, HEAL_INTERVAL apart.
 
 MMCLI=${MMCLI:-/usr/bin/mmcli}
@@ -27,7 +34,7 @@ log() { logger -t wayne-heal "$*"; }
 
 # busybox has no timeout applet on this image; bound the child by hand.
 bounded() {
-    "$@" >/dev/null 2>&1 &
+    "$@" >/tmp/.heal-out 2>/dev/null &
     local child=$! watchdog rc
     ( sleep 10; kill -TERM "$child" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
     watchdog=$!
@@ -37,8 +44,11 @@ bounded() {
     return "$rc"
 }
 
+# An unbounded `mmcli -L` blocked the first version of this script for minutes
+# while MM was mid-discovery, so the check is bounded too.
 modem_present() {
-    "$MMCLI" -L 2>/dev/null | grep -q 'Modem/'
+    bounded "$MMCLI" -L || :
+    grep -q 'Modem/' /tmp/.heal-out 2>/dev/null
 }
 
 # Wait for the firmware floor before judging anything: the modem is not
@@ -50,14 +60,17 @@ while [ "$waited" -lt "$HEAL_START" ]; do
     waited=$((waited + 5))
 done
 
-[ -d "/sys/class/net/$NET_IF" ] || { log "no $NET_IF netdev; nothing to re-report"; exit 1; }
-
 round=0
 while [ "$round" -lt "$HEAL_ROUNDS" ]; do
     round=$((round + 1))
     if modem_present; then
         [ "$round" -gt 1 ] && log "modem discovered after $((round - 1)) re-report(s)"
         exit 0
+    fi
+    if [ ! -d "/sys/class/net/$NET_IF" ]; then
+        log "round $round: no modem object and no $NET_IF netdev yet; waiting"
+        sleep "$HEAL_INTERVAL"
+        continue
     fi
     log "round $round: no modem object; re-reporting $NET_IF net port"
     bounded "$MMCLI" --report-kernel-event="action=add,name=$NET_IF,subsystem=net,uid=qcom-soc" || :
@@ -68,7 +81,7 @@ if modem_present; then
     exit 0
 fi
 log "still no modem after $HEAL_ROUNDS rounds; leaving discovery to the next boot"
-dmesg 2>/dev/null | grep -c 'peek QMI port' | while read -r n; do
-    log "peek QMI port failures this boot: $n"
-done
+n=$(dmesg 2>/dev/null | grep -c 'peek QMI port')
+log "peek QMI port failures this boot: $n"
+rm -f /tmp/.heal-out
 exit 1

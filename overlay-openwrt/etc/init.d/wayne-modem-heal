@@ -1,7 +1,7 @@
 #!/bin/sh /etc/rc.common
 # One-shot recovery worker: see /usr/lib/wayne/wayne-modem-heal for why.
 # Deliberately no respawn -- it acts once per boot and exits.
-START=99
+START=20
 STOP=10
 USE_PROCD=1
 
