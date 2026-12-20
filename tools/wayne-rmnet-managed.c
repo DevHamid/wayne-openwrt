@@ -54,7 +54,18 @@ int wayne_rmnet_ensure(void)
     /* Reserve before allocation; any failure requires inspection, not an
      * unsafe retry of SET_INGRESS_DATA_FORMAT. /tmp resets at boot. */
     int once=open("/tmp/wayne-rmnet-ingress.once",O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
-    if(once<0){close(fd);return -1;}close(once);
+    if(once<0){
+        /* An earlier bearer in this boot programmed the ingress pipe and later
+         * lost the child (SIM switch, netifd teardown). The pipe is not a
+         * per-bearer resource: re-create only the mux child, never redo the
+         * ingress format, and treat an already-registered channel as success. */
+        if(errno!=EEXIST){close(fd);return -1;}
+        if(linkop(1)){close(fd);return -1;}
+        int rc=extended(fd,RMNET_IOCTL_ADD_MUX_CHANNEL,0,1);
+        close(fd);
+        return (rc&&errno==EEXIST)?0:rc;
+    }
+    close(once);
     if(linkop(1)){close(fd);return -1;}
     int rc=extended(fd,RMNET_IOCTL_SET_EGRESS_DATA_FORMAT,RMNET_IOCTL_EGRESS_FORMAT_MAP|RMNET_IOCTL_EGRESS_FORMAT_MUXING,0);
     if(!rc)rc=extended(fd,RMNET_IOCTL_SET_INGRESS_DATA_FORMAT,RMNET_IOCTL_INGRESS_FORMAT_MAP|RMNET_IOCTL_INGRESS_FORMAT_DEMUXING,0);
