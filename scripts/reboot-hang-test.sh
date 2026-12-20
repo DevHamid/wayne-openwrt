@@ -74,16 +74,35 @@ while [ "$i" -le "$COUNT" ]; do
 	if up=$(wait_phone "$MAX_WAIT" "$before"); then
 		modem=$(phone 'mmcli -m any -K 2>/dev/null | grep -m1 state' | sed 's/.*: //')
 		routes=$(phone 'ip route | grep -c ^default')
+		# Wait for the modem HERE, not at the next pre-reboot check: a boot that
+		# needs the heal only shows it minutes in, and sampling at the 84 s
+		# return recorded heal=0 for a boot that never connected within 600 s
+		# (barbase16 reboot 2). Poll first, then read the counters, so each
+		# record describes the whole boot.
+		connected_at=none
+		if [ "$WAIT_CONNECTED" = 1 ]; then
+			cdeadline=$(( $(date +%s) + ${CONNECT_WAIT:-600} ))
+			while [ "$(date +%s)" -lt "$cdeadline" ]; do
+				st=$(phone 'mmcli -m any -K | grep -m1 state' | sed 's/.*: //')
+				rt=$(phone 'ip route | grep -c ^default' | grep -E '^[0-9]+$' | head -1)
+				if [ "$st" = connected ] && [ "${rt:-0}" -ge 1 ]; then
+					connected_at=$(phone 'cut -d. -f1 /proc/uptime' | grep -E '^[0-9]+$' | head -1)
+					modem=$st; routes=$rt
+					break
+				fi
+				sleep 15
+			done
+		fi
 		# Per-boot health counters, so a fixed bug can be proven gone instead
 		# of eyeballed: MM's QMI peek failures (the "SIM not detected" loop),
 		# qmi-proxy bind failures (the stray-socket loop) and how often the heal
-		# had to act. logread still holds the boot right after the return.
+		# had to act. logread still holds the boot at this point.
 		peek=$(phone 'logread | grep -c "Couldn.t peek QMI port"' | grep -E '^[0-9]+$' | head -1)
 		bind=$(phone 'logread | grep -c "Address in use"' | grep -E '^[0-9]+$' | head -1)
 		heal=$(phone 'logread | grep -c "wayne-heal"' | grep -E '^[0-9]+$' | head -1)
-		printf '%s{"n":%s,"started":"%s","outcome":"returned","uptime":%s,"modem":"%s","default_routes":%s,"peek_failures":%s,"proxy_bind_failures":%s,"heal_actions":%s}' \
-			"$sep" "$i" "$started" "$up" "$modem" "$routes" "${peek:-?}" "${bind:-?}" "${heal:-?}" >> "$OUT"
-		echo "reboot $i: returned (uptime ${up}s, modem=${modem:-?}, routes=${routes:-?}, peek=${peek:-?}, bind=${bind:-?}, heal=${heal:-?})"
+		printf '%s{"n":%s,"started":"%s","outcome":"returned","uptime":%s,"modem":"%s","default_routes":%s,"connected_at":%s,"peek_failures":%s,"proxy_bind_failures":%s,"heal_actions":%s}' \
+			"$sep" "$i" "$started" "$up" "$modem" "$routes" "$connected_at" "${peek:-?}" "${bind:-?}" "${heal:-?}" >> "$OUT"
+		echo "reboot $i: returned (uptime ${up}s, modem=${modem:-?}, routes=${routes:-?}, connected_at=${connected_at}, peek=${peek:-?}, bind=${bind:-?}, heal=${heal:-?})"
 	else
 		printf '%s{"n":%s,"started":"%s","outcome":"HUNG","waited":%s}' \
 			"$sep" "$i" "$started" "$MAX_WAIT" >> "$OUT"
