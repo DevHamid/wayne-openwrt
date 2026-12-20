@@ -175,6 +175,19 @@ start() {
     killall -q qmi-proxy 2>/dev/null || :
     sleep 1
     /etc/init.d/wayne-qmi-proxy restart >/dev/null 2>&1
+    # #### Explanation: MM opens qrtr0 through @qmi-proxy, so a direct qrtr
+    # probe says nothing about the path MM actually uses. barbase17, 5 boots:
+    # 4 spent 235-590 s in a qrtr0 "no longer controllable" reprobe storm
+    # (44-46 failed peeks) while a direct qmicli answered instantly, and the
+    # one debug boot that paired in 5 s had a working proxy path. Wait,
+    # bounded, until the proxy path itself answers before MM starts probing.
+    proxy_wait=0
+    while [ "$proxy_wait" -lt 120 ]; do
+        qmi_call --device-open-proxy -d qrtr://0 --dms-get-ids >/dev/null 2>&1 && break
+        sleep 3
+        proxy_wait=$((proxy_wait + 3))
+    done
+    log "proxy path probe waited ${proxy_wait}s before starting MM"
 	log "DPM, UIM and radio ready; starting persistent procd ModemManager"
 	"$MM_INIT" start
 	rc=$?
