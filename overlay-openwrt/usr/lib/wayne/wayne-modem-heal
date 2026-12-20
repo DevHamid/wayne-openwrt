@@ -76,19 +76,22 @@ while [ "$round" -lt "$HEAL_ROUNDS" ]; do
         sleep "$HEAL_INTERVAL"
         continue
     fi
-    # A dead qmi-proxy makes every QMI port peek fail, and MM then gives up on
-    # the port entirely -- re-reporting the net port cannot revive it. Checked
-    # and repaired here because procd only respawns within its retry budget.
-    # #### Explanation: match the binary, not its flags. The old check looked
-    # for "qmi-proxy --no-exit", so a stray instance started without that flag
-    # (or with a rewritten cmdline) read as "not running" while it still held
-    # the abstract @qmi-proxy socket -- the restart then spawned a second
-    # instance that died with "Address in use" and the heal logged a restart
-    # it could never complete (measured 2026-12-20, barbase15).
-    if ! pgrep -f "$QMI_PROXY" >/dev/null 2>&1; then
-        log "round $round: qmi-proxy is not running; restarting it"
+    # A qmi-proxy that is alive but not serving makes every QMI port peek fail,
+    # MM gives up on the port, and re-reporting the net port cannot revive it.
+    # #### Explanation: liveness is not serviceability. Measured on device
+    # 2026-12-20 (barbase15): a live qmi-proxy held the abstract @qmi-proxy
+    # socket while MM logged "SIM hot swap setup failed: Couldn't peek QMI port"
+    # on modem objects 165..232 -- 170 failed probes over 340 s, no SIM -- and
+    # the ONLY thing that recovered the boot was restarting the service (modem
+    # up 110 s later). So the first round restarts it unconditionally: it is
+    # cheap, idempotent, and the one repair with field evidence behind it. Later
+    # rounds only touch it when the process is actually gone, because a healthy
+    # boot must not have its working proxy pulled out from under MM.
+    if [ "$round" -eq 1 ] || ! pgrep -f "$QMI_PROXY" >/dev/null 2>&1; then
+        log "round $round: restarting qmi-proxy so MM can peek the QMI port"
+        killall -q qmi-proxy 2>/dev/null || :
+        sleep 1
         /etc/init.d/wayne-qmi-proxy restart >/dev/null 2>&1
-        # Give the guard time to kill the stray and bind before MM's next peek.
         sleep 5
         if pgrep -f "$QMI_PROXY" >/dev/null 2>&1; then
             log "round $round: qmi-proxy is up again"
