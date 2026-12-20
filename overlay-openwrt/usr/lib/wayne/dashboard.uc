@@ -288,7 +288,15 @@ function airplane(enabled) {
 			wifi: false, bluetooth: b.supported ? b.enabled : null };
 		// Save before the first write: even a partial failure has an explicit restore path.
 		if (writefile(AIR, sprintf('%J', saved)) == null) die('Cannot save radio restore state');
+		// MM cannot disable a modem that still owns a connected bearer, and
+		// netifd re-enables the modem while its interface is up: take the
+		// interface down first, then the bearer, then the modem, and read back.
+		if (m.generic.state == 'connected') run(['ifdown', 'wwan']);
+		if (m.generic.state == 'connected') run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'disconnect']);
 		set_modem(false);
+		let after = modem();
+		if (after && index(['disabled', 'disabling'], after.generic.state) < 0)
+			die('Modem still ' + after.generic.state + ' after disable; airplane mode not applied');
 		if (b.supported && b.enabled) set_bluetooth(false);
 	} else {
 		if (!saved) die('No airplane-mode restore state exists');
@@ -298,7 +306,13 @@ function airplane(enabled) {
 		if (saved.modem) set_modem(true);
 		if (saved.bluetooth === true) set_bluetooth(true);
 		if (saved.data) {
-			let connected = run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'connect']);
+			// Airplane mode took the interface down; bringing it up is what
+			// reconnects. Never race a live bearer for the IPA ownership lock.
+			run(['ifup', 'wwan']);
+			let m = modem(), st = m ? m.generic.state : '';
+			let connected = index(['connected', 'connecting', 'registered'], st) >= 0 ?
+				{ rc: 0, text: '{"ok":true}' } :
+				run(['/usr/lib/wayne/wayne-modem-ctl.sh', 'connect']);
 			let result = decode(connected.text);
 			if (connected.rc != 0 || !result?.ok) die('Data restore failed: ' + (result?.detail || connected.text));
 		}
