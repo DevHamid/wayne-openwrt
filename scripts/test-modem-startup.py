@@ -25,7 +25,10 @@ class StartupTests(unittest.TestCase):
             original = '#!/bin/sh\nmain() {\n\t/usr/sbin/ModemManager "$@" 1>/dev/null 2>/dev/null &\n\tmm_report_events_from_cache\n}\n'
             init_script = root / 'etc/init.d/modemmanager'
             init_script.parent.mkdir(parents=True)
-            init_original = '#!/bin/sh /etc/rc.common\nUSE_PROCD=1\nSTART=70\nstart_service() {\n\t:\n}\n'
+            init_original = ('#!/bin/sh /etc/rc.common\nUSE_PROCD=1\nSTART=70\nLOG_LEVEL="INFO"\n'
+                              'start_service() {\n'
+                              '\t[ "$LOG_LEVEL" = "DEBUG" ] && procd_append_param command --log-file "/var/log/mm.log"\n'
+                              '}\n')
             init_script.write_text(init_original)
             proto = root / 'lib/netifd/proto/modemmanager.sh'
             proto.parent.mkdir(parents=True)
