@@ -447,6 +447,19 @@ jobs:
             exit 1
           fi
           echo "PASS: post-build console config $(grep -E '^CONFIG_(VT|VT_CONSOLE|FRAMEBUFFER_CONSOLE)=' out/.config | tr '\n' ' ')"
+          # The console has shipped OFF four times while out/.config said ON, so
+          # print the three places the answer can live: the source Kconfig, the
+          # .config, and the config_data.gz that is LINKED INTO the Image.
+          echo "--- source Kconfig ---"; grep -n -A6 '^config VT$' drivers/tty/Kconfig
+          echo "--- out/.config ---"; grep -nE '^#? ?CONFIG_VT|^CONFIG_VT' out/.config
+          echo "--- out/kernel/config_data.gz (embedded in the Image) ---"
+          if [ -f out/kernel/config_data.gz ]; then
+            zcat out/kernel/config_data.gz | grep -nE '^#? ?CONFIG_VT' || echo "no CONFIG_VT line in embedded config"
+            echo "embedded config lines: $(zcat out/kernel/config_data.gz | wc -l)"
+          else
+            echo "no out/kernel/config_data.gz"
+          fi
+          echo "Image.gz-dtb sha256: $(sha256sum out/arch/arm64/boot/Image.gz-dtb)"
           ls out/arch/arm64/boot/dts/vendor/qcom/ | grep -i wayne || echo "WARN: wayne dtb missing"
           # HARD GATE: modem_boot.ko is the whole point of the injection step.
           # Kconfig can silently drop a tristate whose deps are unmet, and an
