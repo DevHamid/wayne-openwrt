@@ -5,18 +5,45 @@
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
 
+## Reboot hang: not present on `wayne/bar-base` (20 December 2026)
+
+19 connected-state reboots (modem `connected`, default route up) across barbase1
+(6), barbase6 (8) and barbase10 (5) returned in 84–90 s with **zero hangs**,
+while the newer loop base (`beta26`) hung on its first such reboot. Harness:
+`scripts/reboot-hang-test.sh N TIMEOUT` with `WAIT_CONNECTED=1`. Full analysis,
+including the discovery-latency data and what is still unproven:
+`docs/evidence/wayne-hang-verdict-20261220.md`.
+
 ## Verbose boot console
 
-The wayne defconfig carries `# CONFIG_VT is not set`, so there is no fbcon and no
+The wayne defconfig carried `# CONFIG_VT is not set`, so there is no fbcon and no
 console able to draw on the framebuffer: a boot that stalls before userspace is
 indistinguishable from a dead phone, because the panel keeps LK's splash forever.
-`kernel-config-fragment.txt` now enables `CONFIG_VT`, `CONFIG_VT_CONSOLE`,
-`CONFIG_FRAMEBUFFER_CONSOLE` and `CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY`, which
-bind fbcon to the already-built `CONFIG_FB_MSM` framebuffer. `scripts/pack-boot-root.py`
-drops `quiet` from the donor cmdline and appends `console=tty0 loglevel=7
-console=ttyGS0`, so the kernel log is drawn on the panel and mirrored over the USB
-ACM gadget (`screen /dev/ttyACM0` on the host). Both halves are required: the cmdline
-alone changes nothing without VT.
+
+Two things were needed and only the second one matters:
+
+1. `CONFIG_VT` in this tree is `bool "Virtual terminal" if EXPERT`. Without
+   `CONFIG_EXPERT=y` the symbol has no prompt and **the assignment is silently
+   discarded** — `/proc/config.gz` then contains no `CONFIG_VT` line at all, not
+   even `# CONFIG_VT is not set`. That is what defeated the first two attempts
+   (barbase9/10/11 all shipped with VT still off).
+2. The real fix lives in the **kernel defconfig**
+   (`arch/arm64/configs/vendor/wayne-oss-perf_defconfig`):
+   `CONFIG_EXPERT=y`, `CONFIG_VT=y`, `CONFIG_VT_CONSOLE=y`,
+   `CONFIG_FRAMEBUFFER_CONSOLE=y`, `CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y`,
+   binding fbcon to the already-built `CONFIG_FB_MSM` framebuffer. The ROM-side
+   `kernel-config-fragment.txt` deliberately no longer carries these lines
+   (duplicate-symbol override warnings).
+
+The cmdline half: `scripts/pack-boot.py` (25.12 hand-off path) and
+`scripts/pack-boot-root.py` (24.10 path) both drop `quiet` and append
+`console=tty0 loglevel=7 console=ttyGS0`, so the kernel log is drawn on the panel
+and mirrored over the USB ACM gadget (`screen /dev/ttyACM0` on the host).
+`PACK_KEEP_CMDLINE=1` reproduces the donor byte-for-byte and is used by the
+`build.yml` donor-control gate, which asserts exactly that.
+
+Note LK always prepends its own `quiet noirqdebug nodebugmon`; the trailing
+`loglevel=7` is parsed after it and wins.
 
 ## Mid-way base (`wayne/bar-base`) — 6 connected-state reboots, 0 hangs (19 December 2026)
 

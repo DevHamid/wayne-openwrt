@@ -1,6 +1,32 @@
 # Wayne Pocket Modem — Progress
 
-**Plain-English status · 20 December 2026**
+**Plain-English status · 20 December 2026 (evening)**
+
+## The hang is gone on our base — 19 connected reboots, zero hangs (20 Dec)
+
+- **Nineteen reboots with the modem connected and data up, none of them hung.**
+  Across three builds of the same kernel base: six on `barbase1`, eight on
+  `barbase6`, five on `barbase10`. Every one came back in 84–90 seconds. That is
+  the exact condition that killed the newest kernel base on its very first
+  reboot, so the difference is now clear and repeatable: the hang lives in the
+  newer kernel work that our base deliberately leaves out.
+- **The boot log on the panel needed three separate fixes, not one.** The image
+  packer was only patched in one of the two places it is used; a build gate that
+  checks the packer is byte-faithful to the stock image was then tripped by that
+  change (now has an explicit opt-out); and the kernel was dropping the text
+  console silently because the setting that makes it visible to the config
+  system was never turned on. All three are fixed and the image carrying them is
+  building.
+- **The modem still takes too long to appear — sometimes 7–10 minutes.** On a
+  good boot it is connected in 84–97 seconds; on a bad one the modem object does
+  not exist for 400–600 seconds and occasionally never appears. The helper that
+  watches for this can only re-report the network port; the modem manager
+  rejects a replay of the control port, so a boot that never enumerates it can
+  only be fixed by rebooting.
+- **The control-channel helper still crashes.** It segfaults on every boot and
+  the service manager keeps restarting it. A boot that connected perfectly did
+  so with that helper already dead, so it is not what makes the modem appear —
+  but it is not healthy either and is the next thing to look at.
 
 ## Verbose boot, a rescue that backfired, and the proxy that dies (20 Dec)
 
