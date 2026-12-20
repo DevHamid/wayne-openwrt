@@ -1,0 +1,79 @@
+{
+"test": "reboot-hang",
+"reboots": [
+{
+"n": 1,
+"started": "2026-12-20T21:55:25Z",
+"outcome": "returned",
+"uptime": 84,
+"modem": "connected",
+"default_routes": 1,
+"connected_at": 101,
+"peek_failures": 0,
+"proxy_bind_failures": 0,
+"heal_actions": 0
+},
+{
+"n": 2,
+"started": "2026-12-20T21:57:39Z",
+"outcome": "returned",
+"uptime": 84,
+"modem": "connected",
+"default_routes": 1,
+"connected_at": 101,
+"peek_failures": 0,
+"proxy_bind_failures": 0,
+"heal_actions": 0
+},
+{
+"n": 3,
+"started": "2026-12-20T21:59:52Z",
+"outcome": "returned",
+"uptime": 84,
+"modem": "connected",
+"default_routes": 1,
+"connected_at": 210,
+"peek_failures": 0,
+"proxy_bind_failures": 0,
+"heal_actions": 0
+},
+{
+"n": 4,
+"started": "2026-12-20T22:03:56Z",
+"outcome": "returned",
+"uptime": 84,
+"modem": "connected",
+"default_routes": 1,
+"connected_at": 101,
+"peek_failures": 0,
+"proxy_bind_failures": 0,
+"heal_actions": 0
+},
+{
+"n": 5,
+"started": "2026-12-20T22:06:10Z",
+"outcome": "returned",
+"uptime": 20,
+"modem": "connected",
+"default_routes": 1,
+"connected_at": 80,
+"peek_failures": 0,
+"proxy_bind_failures": 0,
+"heal_actions": 0,
+"interrupted": "fastboot drop: the phone came up in the bootloader, not OpenWrt; recovered with fastboot reboot on the PC, so 'returned' is the recovery, not a clean reboot"
+},
+{
+"n": 6,
+"started": "2026-12-20T22:11:43Z",
+"outcome": "returned",
+"uptime": 84,
+"modem": "connected",
+"default_routes": 1,
+"connected_at": 77,
+"peek_failures": 0,
+"proxy_bind_failures": 0,
+"heal_actions": 0
+}
+],
+"note": "Reboot 5 of 6 landed in fastboot and was recovered manually; it does not count as a clean reboot."
+}

@@ -222,6 +222,13 @@ Five reboots on the shipped `barbase19` image (`docs/evidence/barbase19-reboot-s
 Every boot had the modem connected with a default route by ~102 s uptime, with no
 failed peeks and no heal actions. Tally: 37/37 connected-state reboots returned.
 
+A 6-reboot series on `barbase21` added five more clean reboots (84 s return,
+connected 77-210 s, zero peeks) and one that came up in the **bootloader
+(fastboot)** instead of OpenWrt. It was recovered with `fastboot reboot` from
+the PC and `/sys/fs/pstore` was empty afterwards, so no crash record survived.
+That is the reboot-hang family in another shape: it is counted as a drop, not a
+clean reboot (one occurrence in ~45 connected-state reboots).
+
 ### SIM switch keeps data — `barbase20` round trip (20 December 2026)
 
 `tools/wayne-rmnet-managed.c` reserved the ingress pipe with a per-boot
