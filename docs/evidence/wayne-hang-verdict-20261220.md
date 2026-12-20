@@ -70,14 +70,31 @@ recovered by rebooting.
 2. **Byte-faithfulness gate.** `build.yml`'s donor-control step repacks the
    stock boot image and asserts byte identity; the cmdline transform broke it.
    Added `PACK_KEEP_CMDLINE=1` as an explicit opt-out for that gate only.
-3. **`CONFIG_VT` was invisible to Kconfig.** In this tree `drivers/tty/Kconfig`
-   has `config VT` / `bool "Virtual terminal" if EXPERT`. The defconfig never set
-   `CONFIG_EXPERT`, so the symbol had no prompt and **the assignment was silently
-   discarded** — `/proc/config.gz` contained no `CONFIG_VT` line at all, not even
-   `# CONFIG_VT is not set`. Setting `CONFIG_EXPERT=y` in
-   `vendor/wayne-oss-perf_defconfig` alongside the VT block fixes it; the VT
-   lines were removed from `kernel-config-fragment.txt` to stop duplicate-symbol
-   override warnings.
+3. **`CONFIG_VT` was invisible to Kconfig, and setting EXPERT is not enough.**
+   In this tree `drivers/tty/Kconfig` has `config VT` /
+   `bool "Virtual terminal" if EXPERT`. Kconfig evaluates each defconfig line
+   against the values applied **so far** and a dropped value emits no warning,
+   so:
+   - barbase9/10/11 (fragment only, no EXPERT): `/proc/config.gz` carried no
+     `CONFIG_VT` line at all, not even `# CONFIG_VT is not set`;
+   - barbase12 (defconfig `CONFIG_EXPERT=y` on line 503, `CONFIG_VT=y` on 504):
+     `CONFIG_EXPERT=y` reached the kernel, `CONFIG_VT` was still
+     `# CONFIG_VT is not set`. The immediately preceding EXPERT line does not
+     make the following VT line visible.
+
+   The fix that works is three layers:
+   - `drivers/tty/Kconfig` (`wayne/bar-base` `51c94c98d`): drop the `if EXPERT`
+     condition from the VT prompt so the defconfig value sticks;
+   - `build.yml`: `./scripts/config --file out/.config -e EXPERT -e VT
+     -e VT_CONSOLE -e FRAMEBUFFER_CONSOLE -e FRAMEBUFFER_CONSOLE_DETECT_PRIMARY`
+     on the **generated** config, then `olddefconfig`;
+   - `build.yml` gate: fail with `::error::CONFIG_VT still not set` and dump the
+     surrounding lines if it is ever dropped again. Confirmed passing on run
+     `50569426679`: `CONFIG_EXPERT=y CONFIG_VT=y CONFIG_VT_CONSOLE=y
+     CONFIG_FRAMEBUFFER_CONSOLE=y`.
+
+   The VT lines were removed from `kernel-config-fragment.txt` (duplicate-symbol
+   override warnings only).
 
 Evidence that the fragment alone never worked: `barbase11`'s on-device
 `/proc/config.gz` showed zero `CONFIG_VT` symbols while `kernel_source` listed

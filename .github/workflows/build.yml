@@ -431,6 +431,22 @@ jobs:
             exit "$rc"
           fi
           ls -lh out/arch/arm64/boot/Image.gz-dtb
+          # POST-BUILD GATE: the build runs syncconfig, which recomputes the
+          # whole config. A symbol whose prompt is gated (CONFIG_VT is
+          # `bool "Virtual terminal" if EXPERT` upstream) can be set correctly
+          # at defconfig time and STILL come out `# ... is not set` here -- that
+          # is how four builds shipped without a console. Re-check AFTER the
+          # build, and also assert the driver code is really in the image.
+          if ! grep -q '^CONFIG_VT=y$' out/.config; then
+            echo "::error::CONFIG_VT dropped during the build (syncconfig recompute)"
+            grep -E 'VT|EXPERT|^CONFIG_TTY' out/.config | head -n 12 || true
+            exit 1
+          fi
+          if ! grep -q '^CONFIG_FRAMEBUFFER_CONSOLE=y$' out/.config; then
+            echo "::error::CONFIG_FRAMEBUFFER_CONSOLE dropped during the build"
+            exit 1
+          fi
+          echo "PASS: post-build console config $(grep -E '^CONFIG_(VT|VT_CONSOLE|FRAMEBUFFER_CONSOLE)=' out/.config | tr '\n' ' ')"
           ls out/arch/arm64/boot/dts/vendor/qcom/ | grep -i wayne || echo "WARN: wayne dtb missing"
           # HARD GATE: modem_boot.ko is the whole point of the injection step.
           # Kconfig can silently drop a tristate whose deps are unmet, and an

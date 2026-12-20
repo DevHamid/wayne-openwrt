@@ -22,18 +22,25 @@ indistinguishable from a dead phone, because the panel keeps LK's splash forever
 
 Two things were needed and only the second one matters:
 
-1. `CONFIG_VT` in this tree is `bool "Virtual terminal" if EXPERT`. Without
-   `CONFIG_EXPERT=y` the symbol has no prompt and **the assignment is silently
-   discarded** — `/proc/config.gz` then contains no `CONFIG_VT` line at all, not
-   even `# CONFIG_VT is not set`. That is what defeated the first two attempts
-   (barbase9/10/11 all shipped with VT still off).
-2. The real fix lives in the **kernel defconfig**
-   (`arch/arm64/configs/vendor/wayne-oss-perf_defconfig`):
-   `CONFIG_EXPERT=y`, `CONFIG_VT=y`, `CONFIG_VT_CONSOLE=y`,
-   `CONFIG_FRAMEBUFFER_CONSOLE=y`, `CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y`,
-   binding fbcon to the already-built `CONFIG_FB_MSM` framebuffer. The ROM-side
-   `kernel-config-fragment.txt` deliberately no longer carries these lines
-   (duplicate-symbol override warnings).
+1. `CONFIG_VT` in this tree is `bool "Virtual terminal" if EXPERT`, and kconfig
+   evaluates each defconfig line against the symbol values applied **so far**.
+   A dropped value produces no warning at all — `/proc/config.gz` then carries
+   either no `CONFIG_VT` line or `# CONFIG_VT is not set`, while the build log
+   looks clean. Writing `CONFIG_EXPERT=y` on the line immediately above
+   `CONFIG_VT=y` is **not enough**: barbase9/10/11/12 all shipped with VT off
+   that way, including one where `CONFIG_EXPERT=y` verifiably reached the kernel.
+2. What actually works is three layers together:
+   - `drivers/tty/Kconfig` in `wayne/bar-base` makes the VT prompt
+     unconditional (`51c94c98d`), so the defconfig value sticks;
+   - `build.yml` forces the symbols into the **generated** `out/.config`
+     (`./scripts/config -e EXPERT -e VT -e VT_CONSOLE -e FRAMEBUFFER_CONSOLE
+     -e FRAMEBUFFER_CONSOLE_DETECT_PRIMARY`) and then runs `olddefconfig`;
+   - a hard gate immediately after **fails the build** with
+     `::error::CONFIG_VT still not set` and prints the surrounding config lines,
+     so a silent drop can never ship again.
+   fbcon then binds to the already-built `CONFIG_FB_MSM` framebuffer. The
+   ROM-side `kernel-config-fragment.txt` deliberately carries none of these
+   lines (it would only add duplicate-symbol override warnings).
 
 The cmdline half: `scripts/pack-boot.py` (25.12 hand-off path) and
 `scripts/pack-boot-root.py` (24.10 path) both drop `quiet` and append
