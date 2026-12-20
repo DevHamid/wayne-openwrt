@@ -1,0 +1,2 @@
+{"test":"reboot-hang","reboots":[
+{"n":1,"started":"2026-12-20T05:25:39Z","outcome":"returned","uptime":84,"modem":"","default_routes":0},{"n":2,"started":"2026-12-20T05:30:29Z","outcome":"returned","uptime":85,"modem":"","default_routes":ssh: connect to host 100.86.22.114 port 22: Connection timed out},{"n":3,"started":"2026-12-20T05:35:48Z","outcome":"returned","uptime":84,"modem":"","default_routes":0}

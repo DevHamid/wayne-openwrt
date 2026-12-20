@@ -26,6 +26,7 @@
 
 MMCLI=${MMCLI:-/usr/bin/mmcli}
 NET_IF=${NET_IF:-rmnet_ipa0}
+QMI_PROXY=${QMI_PROXY:-/usr/libexec/qmi-proxy}
 HEAL_ROUNDS=${HEAL_ROUNDS:-6}
 HEAL_INTERVAL=${HEAL_INTERVAL:-30}
 # 240 s: MM's own discovery completes at ~180-210 s on a healthy boot, so an
@@ -78,10 +79,22 @@ while [ "$round" -lt "$HEAL_ROUNDS" ]; do
     # A dead qmi-proxy makes every QMI port peek fail, and MM then gives up on
     # the port entirely -- re-reporting the net port cannot revive it. Checked
     # and repaired here because procd only respawns within its retry budget.
-    if ! pgrep -f "qmi-proxy --no-exit" >/dev/null 2>&1; then
+    # #### Explanation: match the binary, not its flags. The old check looked
+    # for "qmi-proxy --no-exit", so a stray instance started without that flag
+    # (or with a rewritten cmdline) read as "not running" while it still held
+    # the abstract @qmi-proxy socket -- the restart then spawned a second
+    # instance that died with "Address in use" and the heal logged a restart
+    # it could never complete (measured 2026-12-20, barbase15).
+    if ! pgrep -f "$QMI_PROXY" >/dev/null 2>&1; then
         log "round $round: qmi-proxy is not running; restarting it"
         /etc/init.d/wayne-qmi-proxy restart >/dev/null 2>&1
+        # Give the guard time to kill the stray and bind before MM's next peek.
         sleep 5
+        if pgrep -f "$QMI_PROXY" >/dev/null 2>&1; then
+            log "round $round: qmi-proxy is up again"
+        else
+            log "round $round: qmi-proxy still not running after the restart"
+        fi
     fi
     log "round $round: no modem object; re-reporting $NET_IF net port"
     bounded "$MMCLI" --report-kernel-event="action=add,name=$NET_IF,subsystem=net,uid=qcom-soc" || :
