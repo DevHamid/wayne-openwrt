@@ -81,19 +81,10 @@ CONFIG_USB_GADGET=y
 CONFIG_USB_CONFIGFS_ACM=y
 CONFIG_USB_LIBCOMPOSITE=y
 
-# --- verbose boot console: real kernel text on the panel, not a frozen splash ---
-# The wayne defconfig has `# CONFIG_VT is not set`, and without VT there is no
-# fbcon, so there is no console to draw on the framebuffer at all. That is why a
-# boot that stalls before userspace is indistinguishable from a dead phone ("stuck
-# on the Xiaomi logo"): the panel still shows LK's splash and nothing else can
-# ever appear on it. VT + fbcon over the already-built CONFIG_FB_MSM framebuffer
-# turns the same stall into a readable kernel log on the panel.
-# The cmdline side (drop `quiet`, add console=tty0/ttyGS0 + loglevel=7) is in
-# scripts/pack-boot-root.py; both halves are required.
-CONFIG_VT=y
-CONFIG_VT_CONSOLE=y
-CONFIG_FRAMEBUFFER_CONSOLE=y
-CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
+# Verbose boot console is now enabled in the kernel defconfig itself
+# (vendor/wayne-oss-perf_defconfig: CONFIG_EXPERT + CONFIG_VT + fbcon). This
+# fragment is intentionally left without VT to avoid duplicate-symbol override
+# warnings; the defconfig is the single source of truth.
 
 # eMMC/block (already vendor-enabled, re-affirmed).
 CONFIG_MMC=y
