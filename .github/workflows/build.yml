@@ -385,6 +385,27 @@ jobs:
             CC=clang CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld \
             ${{ env.GCC_64 }} ${{ env.GCC_32 }} \
             vendor/wayne-oss-perf_defconfig
+          # CONFIG_VT IS 'bool "Virtual terminal" if EXPERT', and kconfig
+          # evaluates a defconfig line against the symbol values already applied,
+          # so the defconfig's CONFIG_VT=y is SILENTLY DROPPED (no warning, no
+          # '# CONFIG_VT is not set' echo of the line) even with CONFIG_EXPERT=y
+          # written a line above it. Three builds shipped with VT off that way.
+          # Force the symbols in the GENERATED .config, then let olddefconfig
+          # resolve dependencies, then FAIL LOUDLY if it still did not take.
+          ./scripts/config --file out/.config \
+            -e EXPERT -e VT -e VT_CONSOLE -e FRAMEBUFFER_CONSOLE \
+            -e FRAMEBUFFER_CONSOLE_DETECT_PRIMARY
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld \
+            ${{ env.GCC_64 }} ${{ env.GCC_32 }} \
+            olddefconfig > /tmp/olddefconfig.log 2>&1 || true
+          if ! grep -q '^CONFIG_VT=y$' out/.config; then
+            echo "::error::CONFIG_VT still not set after scripts/config + olddefconfig"
+            grep -E 'VT|EXPERT|^CONFIG_TTY' out/.config | head -n 12 || true
+            tail -n 20 /tmp/olddefconfig.log || true
+            exit 1
+          fi
+          echo "kernel console config: $(grep -E '^CONFIG_(VT|VT_CONSOLE|FRAMEBUFFER_CONSOLE|EXPERT)=' out/.config | tr '\n' ' ')"
           # Job logs are admin-only (403 for this account), so a failed build
           # told us nothing but "exit code 2". Emit the actual compiler errors
           # as check-run annotations -- that API IS readable -- so the break is
