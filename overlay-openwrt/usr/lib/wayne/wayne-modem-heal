@@ -91,7 +91,38 @@ done
 if modem_present; then
     exit 0
 fi
-log "still no modem after $HEAL_ROUNDS rounds; leaving discovery to the next boot"
+# #### Explanation: re-reporting the net port is the cheap recovery and it works
+# when MM simply dropped the event. It does NOT work when MM never got a QMI
+# port at all -- observed on device 2026-12-19/20 (barbase8 boot1: 6 rounds, no
+# modem object, 0 QMI peek failures; barbase10: no object for 650 s) and in
+# those boots the phone sat dead until the next reboot. Restarting
+# ModemManager is not an option (it tears the bearer down and wedges the modem
+# until a reboot), but restarting the MODEM SUBSYSTEM through modem-boot is the
+# designed path: it re-runs PIL, the firmware re-registers its QRTR node and MM
+# gets a fresh port to discover. One attempt, bounded, and only after the cheap
+# recovery has already failed.
+MODEM_RESTART=/sys/class/modem-boot/modem0/restart
+if [ -e "$MODEM_RESTART" ]; then
+    log "no modem after $HEAL_ROUNDS re-reports; restarting the modem subsystem once"
+    echo 1 > "$MODEM_RESTART" 2>/dev/null || log "modem restart write failed"
+    # PIL reload takes ~40-60 s before the firmware answers QMI again.
+    sleep 60
+    round=0
+    while [ "$round" -lt 3 ]; do
+        round=$((round + 1))
+        if modem_present; then
+            log "modem discovered after the subsystem restart (round $round)"
+            exit 0
+        fi
+        log "post-restart round $round: no modem object; re-reporting $NET_IF"
+        bounded "$MMCLI" --report-kernel-event="action=add,name=$NET_IF,subsystem=net,uid=qcom-soc" || :
+        sleep "$HEAL_INTERVAL"
+    done
+    if modem_present; then
+        exit 0
+    fi
+fi
+log "still no modem after the re-reports and one subsystem restart; leaving discovery to the next boot"
 n=$(dmesg 2>/dev/null | grep -c 'peek QMI port')
 log "peek QMI port failures this boot: $n"
 rm -f /tmp/.heal-out
