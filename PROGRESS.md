@@ -16,11 +16,12 @@
   with a working data route about 102 seconds after boot, with no failed
   connection attempts at all. Before, the same hardware took 200-600 seconds and
   the recovery helper had to act on the worst boots.
-- **SIM switching moves the SIM but breaks data.** The switch really changes
-  which card is active, but afterwards the modem cannot open a data session
-  ("IPA acquire failed: File exists") and that survives a reboot. The screen
-  says data is reconnecting; it is not. Switching back and rebooting restores
-  the original connection.
+- **SIM switching now keeps data working.** A round trip slot 1 -> 2 -> 1 on
+  the latest image reconnected on TELKOMSEL after the first switch and back on
+  XL Axiata after the second, each with a working data route, without a reboot.
+  The previous image dead-ended on "IPA acquire failed: File exists" because the
+  data pipe was treated as a one-shot per boot while the interface it fed could
+  disappear; the fix reuses the existing pipe and only re-creates the interface.
 - **"SIM not detected" had a concrete cause, and it was the helper, not the SIM.**
   On a bad boot the modem manager retried the same failing step 170 times over
   five and a half minutes — it could not open the control channel because the

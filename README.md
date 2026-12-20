@@ -222,6 +222,20 @@ Five reboots on the shipped `barbase19` image (`docs/evidence/barbase19-reboot-s
 Every boot had the modem connected with a default route by ~102 s uptime, with no
 failed peeks and no heal actions. Tally: 37/37 connected-state reboots returned.
 
+### SIM switch keeps data — `barbase20` round trip (20 December 2026)
+
+`tools/wayne-rmnet-managed.c` reserved the ingress pipe with a per-boot
+`O_EXCL` marker (`/tmp/wayne-rmnet-ingress.once`). After a SIM switch or netifd
+teardown the mux child `rmnet_data0` is gone but the marker and the programmed
+pipe are not, so every later acquire failed with `Wayne IPA acquire failed:
+File exists` until a reboot. Commit `9df24c20` (checked out by both workflows)
+handles `EEXIST` by re-creating only the mux child, never redoing the ingress
+format, and treating an already-registered mux channel as success.
+
+Round trip on `barbase20` (`docs/evidence/barbase20-sim-switch-roundtrip.txt`):
+slot 1 XL Axiata connected → switch → slot 2 TELKOMSEL connected with a route
+(213 s) → switch back → slot 1 XL Axiata connected with a route (244 s).
+
 **Device reachability:** the phone is reached as `root@192.168.1.1` through the PC's USB
 bridge (`devhamid@100.86.22.114`). When the ECM link drops the PC shows no `usb0/ecm`
 interface and no 192.168.1.x route; re-attach the USB data link and clean-boot to resume.
