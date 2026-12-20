@@ -165,6 +165,16 @@ start() {
     "$IP" link set rmnet_ipa0 up || return 1
     "$UIM_INIT" start || { log "UIM activation failed; refusing MM probe"; return 1; }
     qmi_call -d qrtr://0 --dms-set-operating-mode=online || return 1
+    # #### Explanation: hand MM a freshly bound proxy. The S97 instance can be
+    # stuck behind a respawn collision (procd respawns the command directly, so
+    # start_service's stray-kill does not run) and MM's first QMI peek is what
+    # decides how long discovery takes. Measured on barbase16, 5 reboots:
+    # 39-47 failed peeks per boot and the modem only connected at 189-365 s,
+    # even on boots with zero bind failures. Restarting here is cheap and
+    # idempotent, and it runs after the modem has proven it answers QMI.
+    killall -q qmi-proxy 2>/dev/null || :
+    sleep 1
+    /etc/init.d/wayne-qmi-proxy restart >/dev/null 2>&1
 	log "DPM, UIM and radio ready; starting persistent procd ModemManager"
 	"$MM_INIT" start
 	rc=$?
