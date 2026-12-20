@@ -7,10 +7,10 @@ This is the maintained engineering reference for bringing up ImmortalWrt on the 
 
 ## Reboot hang: not present on `wayne/bar-base` (20 December 2026)
 
-22 connected-state reboots (modem `connected`, default route up) across barbase1
-(6), barbase6 (8), barbase10 (5) and barbase15 (3) returned in 84–90 s with
-**zero hangs**, while the newer loop base (`beta26`) hung on its first such
-reboot. Harness:
+32 connected-state reboots (modem `connected`, default route up) across barbase1
+(6), barbase6 (8), barbase10 (5), barbase15 (3), barbase16 (10 in two series)
+returned in 84–85 s with **zero hangs**, while the newer loop base (`beta26`) hung
+on its first such reboot. Harness:
 `scripts/reboot-hang-test.sh N TIMEOUT` with `WAIT_CONNECTED=1`. Full analysis,
 including the discovery-latency data and what is still unproven:
 `docs/evidence/wayne-hang-verdict-20261220.md`.
@@ -181,9 +181,30 @@ unconditionally on its **first** no-modem round instead of trusting a pgrep that
 the wrong command line. Recovery is now bounded by the heal's 240 s start delay instead
 of an unbounded wait.
 
-**Device reachability:** the phone's USB-ECM management link has been dropping and the PC
-shows no `usb0/ecm` interface (no 192.168.1.x route). Re-attach the phone's USB data link
-(and clean-boot) to resume device verification. No partition/recovery writes are performed.
+### Measured after the fix: no dead boots, but discovery is slow (20 December 2026)
+
+Five reboots on `barbase16` (`docs/evidence/barbase16-reboot-heal-test2.json`), each
+recorded after waiting for the modem, not at the 84 s return:
+
+| boot | connected_at | peek failures | bind failures | heal actions |
+|---|---|---|---|---|
+| 1 | 189 s | 39 | 11 | 0 |
+| 2 | 320 s | 45 | 6 | 0 |
+| 3 | none (probe timed out) | 46 | 0 | 3 |
+| 4 | 365 s | 47 | 8 | 4 |
+| 5 | 364 s | 46 | 0 | 0 |
+
+All five returned in 84 s, so the no-hang tally is now 32/32 connected-state reboots.
+Every boot connected eventually; boots 3 and 4 are the ones where the heal acted. Boot 5
+is the useful one: `bind=0` yet still 46 failed peeks and a 364 s connect, so the socket
+collision is not the only cause. `ModemManager`'s first QMI peek decides how long
+discovery takes, so `barbase17` rebinds the proxy right before MM starts, after the modem
+has already answered QMI in the `wayne-dpm-open` gate.
+
+**Device reachability:** the phone is reached as `root@192.168.1.1` through the PC's USB
+bridge (`devhamid@100.86.22.114`). When the ECM link drops the PC shows no `usb0/ecm`
+interface and no 192.168.1.x route; re-attach the USB data link and clean-boot to resume.
+No partition/recovery writes are performed.
 
 ## SIM slot switching can take the modem down (15 December 2026)
 

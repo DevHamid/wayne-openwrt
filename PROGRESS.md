@@ -2,14 +2,21 @@
 
 **Plain-English status · 20 December 2026 (evening)**
 
-## The hang is gone on our base — 22 connected reboots, zero hangs (20 Dec)
+## The hang is gone on our base — 32 connected reboots, zero hangs (20 Dec)
 
-- **Twenty-two reboots with the modem connected and data up, none of them hung.**
-  Across four builds of the same kernel base: six on `barbase1`, eight on
-  `barbase6`, five on `barbase10`, three on `barbase15`. Every one came back in
-  84–90 seconds. That is the exact condition that killed the newest kernel base
-  on its very first reboot, so the difference is now clear and repeatable: the
-  hang lives in the newer kernel work that our base deliberately leaves out.
+- **Thirty-two reboots with the modem connected and data up, none of them hung.**
+  Across five builds of the same kernel base: six on `barbase1`, eight on
+  `barbase6`, five on `barbase10`, three on `barbase15`, ten on `barbase16`. Every
+  one came back in 84–85 seconds. That is the exact condition that killed the
+  newest kernel base on its very first reboot, so the difference is now clear and
+  repeatable: the hang lives in the newer kernel work that our base deliberately
+  leaves out.
+- **The modem now always comes up, but it takes minutes, not seconds.** Ten
+  reboots on `barbase16` connected every time, between 189 and 365 seconds, with
+  the recovery helper acting on the two worst boots. The remaining cost is the
+  modem manager failing its first ~40 attempts to open the control channel before
+  one succeeds; `barbase17` restarts the helper right before it starts, once the
+  modem has already answered a query, to cut that window down.
 - **"SIM not detected" had a concrete cause, and it was the helper, not the SIM.**
   On a bad boot the modem manager retried the same failing step 170 times over
   five and a half minutes — it could not open the control channel because the
