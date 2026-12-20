@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 4a51eddf4e8ee3c0af39968a8f642f6fd11f386d
+          ref: 9df24c20ae1a7a5e5d93abd941e253cf9fc27a12
           path: managed-r24
       - name: Install SDK prerequisites
         run: |
