@@ -1,0 +1,81 @@
+# Modem discovery: a race, not a slow modem (20 December 2026)
+
+Evidence for why the modem takes 100-590 s to come up after boot, and what has
+been ruled out. All numbers were measured on the phone (`barbase16`/`barbase17`/
+`barbase18`, 25.12.1, kernel `wayne/bar-base`).
+
+## The two shapes
+
+Good boot (`/var/log/mm.log`, MM debug, saved at `scratch/mm-debug.log`):
+
+```
+[qrtr0/qmi] Opening device with flags: version-info, proxy...
+[modem0] port 'net/rmnet_ipa0' grabbed
+[modem0] port 'qrtr/qrtr0' grabbed
+[modem0] SIM hot swap setup succeeded
+[modem0] state changed (unknown -> disabled)
+...
+[modem0/bearer1] connected
+```
+
+One `modem0`, paired 5 s after MM start, connected 16 s after MM start, zero
+failed peeks.
+
+Bad boot (`logread`):
+
+```
+[modem171] port 'qrtr0' no longer controllable, reprobing
+[modem169] unhandled QMI radio interface '9'
+[modem172] net/rmnet_ipa0: net (data)
+[modem172] qrtr/qrtr0: qmi
+[modem172] port 'qrtr0' no longer controllable, reprobing
+[modem172] SIM hot swap setup failed: Couldn't peek QMI port
+```
+
+MM keeps building modem objects (`modem165`..`modem233`), each losing control of
+`qrtr0` and being reprobed, until one finally sticks.
+
+## Measured connect times (`connected_at`, seconds of uptime)
+
+| image | boot | connected_at | peek fails | bind fails | heal actions |
+|---|---|---|---|---|---|
+| barbase16 | 1 | 189 | 39 | 11 | 0 |
+| barbase16 | 2 | 320 | 45 | 6 | 0 |
+| barbase16 | 3 | none in 600 s (probe timeout) | 46 | 0 | 3 |
+| barbase16 | 4 | 365 | 47 | 8 | 4 |
+| barbase16 | 5 | 364 | 46 | 0 | 0 |
+| barbase17 | post-flash | 590 | 46 | 0 | 7 |
+| barbase17 | debug boot | ~110 (16 s after MM start) | 0 | 0 | 0 |
+| barbase17 | 1 | 301 | 44 | 9 | 0 |
+| barbase17 | 2 | 235 | 46 | 0 | 0 |
+| barbase17 | 3 | 323 | 45 | 8 | 0 |
+| barbase18 | post-flash | 213 | 24 | 0 | 0 |
+
+Every boot that returned did so in 84-85 s: 32/32 connected-state reboots with
+zero hangs.
+
+## Ruled out
+
+- **Kernel base.** `feat/le9uo-switch-zstd` (beta26's base) differs from
+  `build-all-rekernel` in 756 files, but only two modem-path files
+  (`rmnet_map_data.c` checksum offset, `qrtr.c` CIP136 hardening hunks), both
+  from the CIP136 merge. See `wayne-base-modem-path-diff-20261220.md`.
+- **Stray qmi-proxy holding @qmi-proxy.** The init script now kills strays
+  before procd opens the instance. Boots with `bind=0` are still slow (barbase16
+  boot 5: 46 peeks, 364 s), so this was a real but not the only cause.
+- **Proxy state at MM start.** `barbase17` rebinds qmi-proxy right before MM
+  starts; the next boot was the slowest measured (590 s).
+- **Proxy path readiness at the gate.** `barbase18` probes with
+  `qmicli --device-open-proxy` (the path MM uses) and waits until it answers.
+  On its first boot the gate waited 0 s, i.e. the proxy path answered
+  immediately, yet MM still failed 24 peeks and connected at 213 s.
+
+## Still open
+
+The reason behind `port 'qrtr0' no longer controllable` is only logged at MM
+debug level, and the one debug boot captured so far was a good boot. An MM debug
+capture of a bad boot is the next step; the log level is set temporarily in
+`/etc/init.d/modemmanager` and reverted after pulling `/var/log/mm.log`.
+
+`unhandled QMI radio interface '9'` appears in good and bad boots alike and is
+not by itself the cause.
