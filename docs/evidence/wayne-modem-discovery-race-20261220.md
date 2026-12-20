@@ -69,6 +69,15 @@ zero hangs.
   `qmicli --device-open-proxy` (the path MM uses) and waits until it answers.
   On its first boot the gate waited 0 s, i.e. the proxy path answered
   immediately, yet MM still failed 24 peeks and connected at 213 s.
+- **The proxy path and the modem during MM's failure window.** A witness loop
+  ran `qmicli --device-open-proxy -d qrtr://0 --dms-get-ids` every 2 s from
+  uptime 100 s to 297 s while MM was probing: **90 of 91 calls succeeded** while
+  MM's peek failures climbed **26 -> 52** in the same window. The modem and
+  `@qmi-proxy` answer fine; the failure is inside MM's own port handling. The
+  same probe showed the `qmi-proxy` pid changing on every sample, i.e. proxies
+  are being spawned and exiting per client instead of one instance serving all.
+- **A plain delay before MM.** 30 s of delay (injected in `/etc` on the device,
+  no rebuild) gave connected_at 390 s with 46 peeks, no better than baseline.
 
 ## Still open
 
