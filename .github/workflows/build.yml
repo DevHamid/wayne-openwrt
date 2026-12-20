@@ -460,6 +460,15 @@ jobs:
             echo "no out/kernel/config_data.gz"
           fi
           echo "Image.gz-dtb sha256: $(sha256sum out/arch/arm64/boot/Image.gz-dtb)"
+          # .config says VT=y and the linked Image does not contain VT, so print
+          # the COMPILE-TIME artifacts: the object file, auto.conf and the
+          # Makefile that decides whether drivers/tty/vt is even entered.
+          echo "--- compile-time truth ---"
+          ls -l out/drivers/tty/vt/vt.o 2>/dev/null || echo "vt.o ABSENT"
+          grep -n 'CONFIG_VT' out/include/config/auto.conf || echo "no CONFIG_VT in auto.conf"
+          grep -n 'CONFIG_VT\|CONFIG_VT_CONSOLE' out/include/generated/autoconf.h || echo "no CONFIG_VT in autoconf.h"
+          grep -n 'vt' drivers/tty/Makefile | head -3
+          echo "kbuild log vt lines: $(grep -c 'tty/vt' /tmp/kbuild.log 2>/dev/null || echo 0)"
           ls out/arch/arm64/boot/dts/vendor/qcom/ | grep -i wayne || echo "WARN: wayne dtb missing"
           # HARD GATE: modem_boot.ko is the whole point of the injection step.
           # Kconfig can silently drop a tristate whose deps are unmet, and an
