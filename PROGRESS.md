@@ -11,11 +11,11 @@
   newest kernel base on its very first reboot, so the difference is now clear and
   repeatable: the hang lives in the newer kernel work that our base deliberately
   leaves out.
-- **The modem now comes up fast when ModemManager runs at debug level.** Ten
-  boots in a row paired on the first try and connected about 16 seconds after
-  ModemManager started, against 200-600 seconds at the normal log level. The
-  log is thrown away, so it costs nothing on disk; it is a workaround, not a
-  root cause, and it ships in the next build.
+- **The modem now comes up fast and reliably.** On the shipped `barbase19` image
+  five reboots in a row came back in 84-86 seconds and the modem was connected
+  with a working data route about 102 seconds after boot, with no failed
+  connection attempts at all. Before, the same hardware took 200-600 seconds and
+  the recovery helper had to act on the worst boots.
 - **SIM switching moves the SIM but breaks data.** The switch really changes
   which card is active, but afterwards the modem cannot open a data session
   ("IPA acquire failed: File exists") and that survives a reboot. The screen

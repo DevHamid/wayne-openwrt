@@ -201,6 +201,27 @@ collision is not the only cause. `ModemManager`'s first QMI peek decides how lon
 discovery takes, so `barbase17` rebinds the proxy right before MM starts, after the modem
 has already answered QMI in the `wayne-dpm-open` gate.
 
+### MM debug pacing — `barbase19`, 5/5 clean reboots at ~102 s connect (20 December 2026)
+
+Running `ModemManager` at `--log-level=DEBUG` (log to `/dev/null`) makes the QMI port
+pair on the first try. Ten boots measured that way connected 16 s after MM start with
+zero failed peeks; at INFO, 9 of 10 boots spent 44-46 failed peeks in the
+`qrtr0 no longer controllable` storm. A plain 30 s delay before MM did not reproduce
+the effect, so it is MM's own pacing. `scripts/patch-mm-startup.py` now ships it.
+
+Five reboots on the shipped `barbase19` image (`docs/evidence/barbase19-reboot-series.json`):
+
+| boot | returned | connected_at | peek | bind | heal |
+|---|---|---|---|---|---|
+| 1 | 86 s | 104 s | 0 | 0 | 0 |
+| 2 | 84 s | 101 s | 0 | 0 | 0 |
+| 3 | 84 s | 102 s | 0 | 0 | 0 |
+| 4 | 85 s | 102 s | 0 | 0 | 0 |
+| 5 | 84 s | 101 s | 0 | 0 | 0 |
+
+Every boot had the modem connected with a default route by ~102 s uptime, with no
+failed peeks and no heal actions. Tally: 37/37 connected-state reboots returned.
+
 **Device reachability:** the phone is reached as `root@192.168.1.1` through the PC's USB
 bridge (`devhamid@100.86.22.114`). When the ECM link drops the PC shows no `usb0/ecm`
 interface and no 192.168.1.x route; re-attach the USB data link and clean-boot to resume.
