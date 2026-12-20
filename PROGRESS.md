@@ -11,12 +11,16 @@
   newest kernel base on its very first reboot, so the difference is now clear and
   repeatable: the hang lives in the newer kernel work that our base deliberately
   leaves out.
-- **The modem now always comes up, but it takes minutes, not seconds.** Ten
-  reboots on `barbase16` connected every time, between 189 and 365 seconds, with
-  the recovery helper acting on the two worst boots. The remaining cost is the
-  modem manager failing its first ~40 attempts to open the control channel before
-  one succeeds; `barbase17` restarts the helper right before it starts, once the
-  modem has already answered a query, to cut that window down.
+- **The modem now comes up fast when ModemManager runs at debug level.** Ten
+  boots in a row paired on the first try and connected about 16 seconds after
+  ModemManager started, against 200-600 seconds at the normal log level. The
+  log is thrown away, so it costs nothing on disk; it is a workaround, not a
+  root cause, and it ships in the next build.
+- **SIM switching moves the SIM but breaks data.** The switch really changes
+  which card is active, but afterwards the modem cannot open a data session
+  ("IPA acquire failed: File exists") and that survives a reboot. The screen
+  says data is reconnecting; it is not. Switching back and rebooting restores
+  the original connection.
 - **"SIM not detected" had a concrete cause, and it was the helper, not the SIM.**
   On a bad boot the modem manager retried the same failing step 170 times over
   five and a half minutes — it could not open the control channel because the

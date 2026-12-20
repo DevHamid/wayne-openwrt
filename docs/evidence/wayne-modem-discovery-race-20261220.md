@@ -79,12 +79,44 @@ zero hangs.
 - **A plain delay before MM.** 30 s of delay (injected in `/etc` on the device,
   no rebuild) gave connected_at 390 s with 46 peeks, no better than baseline.
 
+## The workaround that holds: MM at debug level
+
+With MM started at `--log-level=DEBUG` (log file `/dev/null`) pairing succeeds on
+the first try: **10 boots out of 10** connected 16 s after MM start with zero
+failed peeks. At INFO, 9 of 10 boots showed 44-46 failed peeks and connected at
+200-600 s. A plain 30 s delay before MM does not reproduce this, so it is MM's
+own pacing, not the start time. `scripts/patch-mm-startup.py` now ships that
+configuration and the log goes to `/dev/null` so nothing accumulates on tmpfs.
+
+## SIM switch: provisioning moves, data does not follow
+
+Measured on `barbase17` with both slots populated (slot 1 `ready`, slot 2
+`detected`), through the real UI path (`wayne.dashboard control action=sim`,
+radio writes armed):
+
+- The switch itself reports `ok: true, verified: true` and the UIM read-back
+  confirms slot 2 `ready`, slot 1 `detected`.
+- The modem then registers on the new card (TELKOMSEL, LTE, signal 62).
+- Connecting fails with `Wayne IPA acquire failed: File exists` and keeps
+  failing after a full reboot; `/tmp/wayne-managed-ipa.lock` exists but removing
+  it does not change the error, so the conflict is the QMAP mux/header the
+  previous bearer registered, not the lock file.
+- The UI's "Mobile data is reconnecting on the new SIM" is not true: nothing
+  reconnects it.
+- Switching back to slot 1 also leaves data down until a reboot; after the
+  reboot the modem is connected again on XL Axiata.
+
+So the switch is half-working: correct provisioning move, broken data handover.
+The fix belongs in the Wayne managed-bearer IPA acquire path (release or reuse
+the mux instead of failing with EEXIST), not in the SIM switch itself.
+
 ## Still open
 
-The reason behind `port 'qrtr0' no longer controllable` is only logged at MM
-debug level, and the one debug boot captured so far was a good boot. An MM debug
-capture of a bad boot is the next step; the log level is set temporarily in
-`/etc/init.d/modemmanager` and reverted after pulling `/var/log/mm.log`.
+The reason behind `port 'qrtr0' no longer controllable` is still unknown. It is
+only logged at MM debug level, and debug logging itself suppresses the storm
+(10/10 good boots), so a bad-boot debug capture is not obtainable that way. The
+remaining route is to reason from MM's source or to instrument without changing
+its pacing.
 
 `unhandled QMI radio interface '9'` appears in good and bad boots alike and is
 not by itself the cause.
