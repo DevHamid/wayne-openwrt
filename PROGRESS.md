@@ -16,6 +16,12 @@
   with a working data route about 102 seconds after boot, with no failed
   connection attempts at all. Before, the same hardware took 200-600 seconds and
   the recovery helper had to act on the worst boots.
+- **Airplane mode now really switches the radios off and back on.** Turning it
+  on takes the modem down (Wi-Fi deliberately stays up, it is the only uplink
+  left), and turning it off brings data back. Before, the modem quietly came
+  back up while "airplane mode" claimed to be on, and the restore step failed
+  with an IPA error because it tried to connect a modem that was already
+  connected.
 - **SIM switching now keeps data working.** A round trip slot 1 -> 2 -> 1 on
   the latest image reconnected on TELKOMSEL after the first switch and back on
   XL Axiata after the second, each with a working data route, without a reboot.

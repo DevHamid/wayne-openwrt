@@ -236,6 +236,20 @@ Round trip on `barbase20` (`docs/evidence/barbase20-sim-switch-roundtrip.txt`):
 slot 1 XL Axiata connected → switch → slot 2 TELKOMSEL connected with a route
 (213 s) → switch back → slot 1 XL Axiata connected with a route (244 s).
 
+### Airplane mode takes the modem down and restores it (20 December 2026)
+
+`--disable` alone did not hold: netifd re-enables the modem while the `wwan`
+interface is up, and MM cannot disable a modem that owns a connected bearer.
+`dashboard.uc` now runs `ifdown wwan` → bearer disconnect → `mmcli --disable`
+and reads the state back, refusing to report success otherwise. Restore brings
+`wwan` up and only calls `connect` when the modem did not reconnect by itself,
+so it never races the live bearer for the IPA ownership lock
+(`Resource temporarily unavailable`).
+
+Verified on shipped `barbase21` (`f5b0902`, dashboard.uc md5 `c8b2b774…`):
+before connected/1 route → airplane on: modem `disabled`, 0 routes, Wi-Fi
+radios/SSID/links untouched → airplane off: `connected`, route back.
+
 **Device reachability:** the phone is reached as `root@192.168.1.1` through the PC's USB
 bridge (`devhamid@100.86.22.114`). When the ECM link drops the PC shows no `usb0/ecm`
 interface and no 192.168.1.x route; re-attach the USB data link and clean-boot to resume.
