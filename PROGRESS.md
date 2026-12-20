@@ -2,31 +2,38 @@
 
 **Plain-English status · 20 December 2026 (evening)**
 
-## The hang is gone on our base — 19 connected reboots, zero hangs (20 Dec)
+## The hang is gone on our base — 22 connected reboots, zero hangs (20 Dec)
 
-- **Nineteen reboots with the modem connected and data up, none of them hung.**
-  Across three builds of the same kernel base: six on `barbase1`, eight on
-  `barbase6`, five on `barbase10`. Every one came back in 84–90 seconds. That is
-  the exact condition that killed the newest kernel base on its very first
-  reboot, so the difference is now clear and repeatable: the hang lives in the
-  newer kernel work that our base deliberately leaves out.
-- **The boot log on the panel needed three separate fixes, not one.** The image
-  packer was only patched in one of the two places it is used; a build gate that
-  checks the packer is byte-faithful to the stock image was then tripped by that
-  change (now has an explicit opt-out); and the kernel was dropping the text
-  console silently because the setting that makes it visible to the config
-  system was never turned on. All three are fixed and the image carrying them is
-  building.
+- **Twenty-two reboots with the modem connected and data up, none of them hung.**
+  Across four builds of the same kernel base: six on `barbase1`, eight on
+  `barbase6`, five on `barbase10`, three on `barbase15`. Every one came back in
+  84–90 seconds. That is the exact condition that killed the newest kernel base
+  on its very first reboot, so the difference is now clear and repeatable: the
+  hang lives in the newer kernel work that our base deliberately leaves out.
+- **"SIM not detected" had a concrete cause, and it was the helper, not the SIM.**
+  On a bad boot the modem manager retried the same failing step 170 times over
+  five and a half minutes — it could not open the control channel because the
+  helper that owns that channel had left a stray copy holding its socket. The
+  modem itself was healthy the whole time: it was out of reset at 28 seconds and
+  answered the IMEI query directly. Restarting the helper brought the modem up
+  110 seconds later. The fix makes that restart happen by itself on the first
+  failed round, and stops a stray copy from ever holding the socket again.
+- **The panel boot log is still not on the screen, and I am parking it.** The
+  kernel does compile the console code (a 123 KB object exists in the build), yet
+  the image that ships still reports the console as off — three separate runs
+  produced images of exactly the same size with the console absent. Something
+  between compiling and linking drops it, and it is not what stands between us
+  and a working pocket modem, so it goes behind the modem work.
+- **The helper crash claim was wrong, and the correction matters.** It is not
+  crashing: it fails to start because the socket is already taken, then the
+  service manager starts another copy that fails the same way. That is the same
+  bug as above, seen from the other side.
 - **The modem still takes too long to appear — sometimes 7–10 minutes.** On a
   good boot it is connected in 84–97 seconds; on a bad one the modem object does
-  not exist for 400–600 seconds and occasionally never appears. The helper that
-  watches for this can only re-report the network port; the modem manager
-  rejects a replay of the control port, so a boot that never enumerates it can
-  only be fixed by rebooting.
-- **The control-channel helper still crashes.** It segfaults on every boot and
-  the service manager keeps restarting it. A boot that connected perfectly did
-  so with that helper already dead, so it is not what makes the modem appear —
-  but it is not healthy either and is the next thing to look at.
+  not exist for 400–600 seconds. The heal now has a recovery that does not need a
+  reboot (restart the control-channel helper, then the modem subsystem itself),
+  so a bad boot should end in a connected modem rather than a dead phone.
+
 
 ## Verbose boot, a rescue that backfired, and the proxy that dies (20 Dec)
 

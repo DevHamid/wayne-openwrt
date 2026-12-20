@@ -7,9 +7,10 @@ This is the maintained engineering reference for bringing up ImmortalWrt on the 
 
 ## Reboot hang: not present on `wayne/bar-base` (20 December 2026)
 
-19 connected-state reboots (modem `connected`, default route up) across barbase1
-(6), barbase6 (8) and barbase10 (5) returned in 84–90 s with **zero hangs**,
-while the newer loop base (`beta26`) hung on its first such reboot. Harness:
+22 connected-state reboots (modem `connected`, default route up) across barbase1
+(6), barbase6 (8), barbase10 (5) and barbase15 (3) returned in 84–90 s with
+**zero hangs**, while the newer loop base (`beta26`) hung on its first such
+reboot. Harness:
 `scripts/reboot-hang-test.sh N TIMEOUT` with `WAIT_CONNECTED=1`. Full analysis,
 including the discovery-latency data and what is still unproven:
 `docs/evidence/wayne-hang-verdict-20261220.md`.
@@ -150,6 +151,35 @@ flow-control window hit on the proxy's persistent socket. `libqrtr-glib` 1.2.2
 `qrtr_client_send()` is patched to poll(`POLLOUT`) and retry with a bounded backoff on
 `EAGAIN`. The patched shared lib is built into both the 24.10 and 25.12 lanes and shadows
 stock via the `wayne` override feed. See `docs/evidence/wayne-mm-qrtr-eagain-fix-20261217.md`.
+
+### The peek loop came back as socket ownership (20 December 2026)
+
+A second, unrelated mechanism produces the same `Couldn't peek QMI port` symptom, and
+it was measured live on `barbase15`:
+
+```
+[modem165] SIM hot swap setup failed: Couldn't peek QMI port
+... 170 failures, modem objects 165..232, 340 s ...
+qmi-proxy[19293]: error: Error binding to address (GUnixSocketAddress): Address in use
+```
+
+The modem was fine the whole time — `pil-q6v5-mss` had it out of reset at 28 s and
+`qmicli -d qrtr://0 --dms-get-ids` returned the IMEI. The fault was on the proxy side:
+
+- `qmi-proxy` listens on the **abstract** unix socket `@qmi-proxy`, which has no
+  filesystem entry, so a stray instance cannot be cleaned up by unlinking a file.
+- One stray started without `--no-exit` held that socket. The heal's liveness check
+  was `pgrep -f "qmi-proxy --no-exit"`, so it reported "not running" while the stray
+  was alive, and its restart spawned an instance that died instantly with
+  `Address in use` — 254 times.
+- Restarting the service by hand was the only thing that recovered the boot (modem up
+  110 s later), which is what identified the proxy, not the modem, as the failing side.
+
+Fix (`barbase16`): the init script kills strays before procd opens the instance, so any
+restart owns the socket exactly once, and `wayne-modem-heal` restarts the proxy
+unconditionally on its **first** no-modem round instead of trusting a pgrep that matched
+the wrong command line. Recovery is now bounded by the heal's 240 s start delay instead
+of an unbounded wait.
 
 **Device reachability:** the phone's USB-ECM management link has been dropping and the PC
 shows no `usb0/ecm` interface (no 192.168.1.x route). Re-attach the phone's USB data link
