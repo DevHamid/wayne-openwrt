@@ -88,6 +88,12 @@ while [ "$round" -lt "$HEAL_ROUNDS" ]; do
     # rounds only touch it when the process is actually gone, because a healthy
     # boot must not have its working proxy pulled out from under MM.
     if [ "$round" -eq 1 ] || ! pgrep -f "$QMI_PROXY" >/dev/null 2>&1; then
+        # Record who actually owns the socket before touching it: the 2026-12-20
+        # failure was a stray started without --no-exit and the log had no trace
+        # of where it came from, which cost a whole diagnosis round.
+        for _p in $(pgrep -f "$QMI_PROXY" 2>/dev/null); do
+            log "round $round: pre-restart qmi-proxy pid=$_p ppid=$(awk '{print $4}' /proc/$_p/stat 2>/dev/null) cmd=$(tr '\0' ' ' </proc/$_p/cmdline 2>/dev/null)"
+        done
         log "round $round: restarting qmi-proxy so MM can peek the QMI port"
         killall -q qmi-proxy 2>/dev/null || :
         sleep 1
