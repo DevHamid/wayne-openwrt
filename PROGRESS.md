@@ -2,7 +2,15 @@
 
 **Latest verified update · 21 December 2026**
 
-The matched barbase22 recovery restore completed and its first boot returned; modem and Wi-Fi AP were up at 57 seconds. But the next reboot—started with modem connected and route present—lost SSH for the four-minute stop limit. The PC saw Wayne’s USB gadget return, but no ADB device and no active host-side ECM link/address. A pre-existing serial bridge log contained an OpenWrt root-shell banner, so the evidence points to a failed management path, not yet a proven kernel hang. I did not stop or compete with that serial reader, and did not reboot or flash again. We need current shell/link evidence before changing anything. Details: [`barbase22 reboot evidence`](docs/evidence/barbase22-reboot-series2.json).
+The phone is back on `barbase22` and boots ImmortalWrt 25.12.1. On a good boot everything the goal needs is real, not assumed: the modem connects with a default route, and the PC's own Wi-Fi card scanned and saw the `ImmortalWrt` access point at 100% signal on channel 1 (hostapd `ENABLED`, `wlan0` inside `br-lan`). Wi-Fi is therefore working on this image.
+
+Two problems remain, and one of them turned out to be misdiagnosed:
+
+- **The LTE modem still fails to appear on some boots.** After a reboot, `mmcli -L` answered `No modems were found` and `mm-netport` retried port pairing until it gave up; no data route. This is the open `modem-not-detected-after-reboot` item, reproduced today.
+- **The "dead phone after reboot" may not be a phone hang at all.** The phone's USB Ethernet port gets a **new random MAC address on every boot** (`.243` → `.168`, and a different interface name each time) even though the image asks for a fixed one. Measured on the running phone: writing that setting reports success but the kernel rejects it (`No such device`) and keeps its own random value — so the PC sees a brand-new network device each boot, and a saved network profile for the old name never applies. The link can then sit "up" with no address and no SSH while the phone is perfectly healthy.
+- **The console log we used to judge "hung" was also unreliable.** It was pinned to a fixed `/dev/ttyACM1`, which changes depending on USB enumeration order, so a boot where the phone landed on `ttyACM0` looked silent. It is now pinned to the phone's USB identity instead, and a failed boot records the PC-side link state next to the console text, so the next failure says which side broke.
+
+Details: [`ECM random MAC evidence`](docs/evidence/wayne-usb-ecm-random-mac-20261221.md), [`barbase22 reboot evidence`](docs/evidence/barbase22-reboot-series2.json).
 
 **Plain-English status · 20 December 2026 (evening)**
 

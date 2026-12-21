@@ -154,9 +154,17 @@ while [ "$i" -le "$COUNT" ]; do
 		# A hang leaves the gadget alive but no shell. Dump whatever the phone
 		# printed after the last good boot so the stall point is visible.
 		conl=$(conlog_since "${consz:-0}" 120 | tr '\n' '|' | tr -d '"' | cut -c1-4000)
-		printf '%s{"n":%s,"started":"%s","outcome":"HUNG","waited":%s,"bridge_failures":%s,"console_after_reboot":"%s"}' \
-			"$sep" "$i" "$started" "$MAX_WAIT" "${BRIDGE_FAILS:-0}" "$conl" >> "$OUT"
+		# Which side actually failed? A phone that booted fine can still look
+		# dead when the host never brought the USB netdev up (the gadget picks a
+		# RANDOM MAC each boot, so the host iface name changes and a stale
+		# NetworkManager profile never matches). Record the host link state.
+		hlink=$(host 'ip -br addr show | grep -E "^enx"' | tr '\n' '|' | tr -s ' ' | tr -d '"')
+		nmstate=$(host 'nmcli -t -f DEVICE,STATE,CONNECTION device 2>/dev/null | grep -E "^enx"' | tr '\n' '|' | tr -d '"')
+		printf '%s{"n":%s,"started":"%s","outcome":"HUNG","waited":%s,"bridge_failures":%s,"host_links":"%s","host_nm":"%s","console_after_reboot":"%s"}' \
+			"$sep" "$i" "$started" "$MAX_WAIT" "${BRIDGE_FAILS:-0}" "$hlink" "$nmstate" "$conl" >> "$OUT"
 		echo "reboot $i: HUNG - no SSH within ${MAX_WAIT}s (bridge failures: ${BRIDGE_FAILS:-0}). Stopping cold; do not reflash or reboot again." >&2
+		echo "--- host USB netdevs: ${hlink:-none} ---" >&2
+		echo "--- host NetworkManager: ${nmstate:-none} ---" >&2
 		if [ -n "$conl" ]; then
 			echo "--- console output after the reboot (${CONLOG}) ---" >&2
 			echo "$conl" | tr '|' '\n' >&2

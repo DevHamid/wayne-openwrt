@@ -1634,3 +1634,40 @@ ModemManager; it will load the SIM and register.
 Build note: the assemble stage and CI now refuse a 0-byte helper
 (`test -s` / `st_size > 0`), so a failed build can't silently ship a dead
 helper again.
+
+## USB-ECM MAC is kernel-random every boot; the configfs store is a no-op (2026-12-21)
+
+`overlay-common/usb-gadget.sh` writes `02:1a:11:11:55:00` /
+`02:1a:11:11:55:01` to `functions/ecm.usb0/host_addr` and `dev_addr`. On the
+vendor 4.19 tree those stores return `ENODEV`: the shell's `echo` still exits 0
+because the error surfaces on `close()`, and the `2>/dev/null` in the helper
+hides the message. The ECM function keeps the random locally-administered
+addresses it generated at instance setup, so the host's `cdc_ether` netdev is
+renamed every boot (`enxbe51…` → `enx420c…` → `enx4e73…`) and its DHCP address
+changes with it.
+
+Consequences to keep in mind when reading reboot evidence:
+
+- A NetworkManager profile pinned to a previous interface name or MAC is
+  ineligible for the new netdev, so the link can be up with no address and no
+  SSH while the phone itself is healthy. "No SSH after reboot" alone does not
+  prove a phone hang.
+- `usb_gadget_up()` logs `already bound to <UDC>` on every later invocation, so
+  the idempotent early-return path never re-attempts the MAC write.
+
+Do not try to fix this by rewriting the netdev address after bind — the
+interface descriptor has already been sent to the host. A stable descriptor MAC
+needs the kernel store fixed, or a function whose MAC is settable. Until then,
+pin the host side by USB identity (`1d6b:0104`, serial `deadbeef001155`).
+
+Measurement and evidence:
+[`docs/evidence/wayne-usb-ecm-random-mac-20261221.md`](docs/evidence/wayne-usb-ecm-random-mac-20261221.md).
+
+Related tooling: the PC's USB console bridge must be pinned to
+`/dev/serial/by-id/usb-Xiaomi_Wayne_M5_deadbeef001155-if00`, never to
+`/dev/ttyACM<n>` — the number depends on enumeration order, and a wrong pin
+produces a *silently empty* console log that reads as a phone hang.
+`scripts/reboot-hang-test.sh` now records the host `enx*` link state and
+NetworkManager device state alongside the captured console output for a failed
+boot.
+

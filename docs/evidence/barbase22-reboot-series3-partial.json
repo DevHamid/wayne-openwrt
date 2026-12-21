@@ -1,0 +1,2 @@
+{"test":"reboot-hang","reboots":[
+{"n":1,"started":"2026-12-21T15:04:52Z","outcome":"returned","uptime":88,"modem":"","default_routes":0,"connected_at":none,"peek_failures":0,"proxy_bind_failures":0,"heal_actions":5}
