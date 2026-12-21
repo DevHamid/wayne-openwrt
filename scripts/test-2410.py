@@ -127,10 +127,13 @@ class BootstrapTests(unittest.TestCase):
             'install -D -m 0755 overlay-common/usb-gadget.sh "$ROOTFS/usr/lib/wayne/usb-gadget.sh"',
             workflow,
         )
-        self.assertIn(
-            "tar -tzf build/rom/system/rootfs.tar.gz | grep -Fxq './usr/lib/wayne/usb-gadget.sh'",
-            workflow,
-        )
+        # build.yml no longer zips its 21.02.7 debug rootfs into a ROM (it was
+        # being mistaken for the product image), so the ROM-side tar check now
+        # lives only in the split-ROM lane.
+        self.assertNotIn('zip -qr ../wayne-openwrt-rom.zip', workflow)
+        split = (BASE / '.github/workflows/build-2410-split-rom.yml').read_text()
+        self.assertIn('./usr/lib/wayne/usb-gadget.sh ./root/screen.sh', split)
+        self.assertIn('install -D -m 0755 overlay-common/usb-gadget.sh "$R/usr/lib/wayne/usb-gadget.sh"', split)
         self.assertIn('test -x "$ROOTFS/root/screen.sh"', workflow)
         self.assertIn('test -x "$ROOTFS/etc/init.d/burnin-guard"', workflow)
         self.assertIn('test -f "$BL_DIR/qcom-spmi-wled.ko"', workflow)
