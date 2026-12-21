@@ -1211,6 +1211,7 @@ def main():
         ('overlay-openwrt/etc/init.d/wayne-wlfw', 'etc/init.d/wayne-wlfw'),
         ('overlay-openwrt/etc/init.d/wayne-wlan', 'etc/init.d/wayne-wlan'),
         ('overlay-openwrt/usr/lib/wayne/wlan-load.sh', 'usr/lib/wayne/wlan-load.sh'),
+        ('overlay-openwrt/usr/lib/wayne/wlan-supervise.sh', 'usr/lib/wayne/wlan-supervise.sh'),
         ('overlay-openwrt/usr/lib/wayne/guest-mac.sh', 'usr/lib/wayne/guest-mac.sh'),
         # The WLFW userspace phase is built from the same source tree as the ROM.
         # Do not silently assemble a ROM with only the kernel-side ICNSS client.

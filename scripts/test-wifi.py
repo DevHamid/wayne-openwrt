@@ -290,6 +290,50 @@ esac''',
         self.assertIn('STA', log)
 
 
+class WlanServiceTests(unittest.TestCase):
+    SERVICE = BASE / 'overlay-openwrt/etc/init.d/wayne-wlan'
+    SUPERVISOR = BASE / 'overlay-openwrt/usr/lib/wayne/wlan-supervise.sh'
+
+    def test_init_service_uses_failure_only_supervisor(self):
+        service = self.SERVICE.read_text()
+        assembly = (BASE / 'scripts/assemble-2410.py').read_text()
+        self.assertIn('procd_set_param command /bin/sh /usr/lib/wayne/wlan-supervise.sh', service)
+        self.assertNotIn('procd_set_param respawn', service)
+        self.assertIn("('overlay-openwrt/usr/lib/wayne/wlan-supervise.sh', 'usr/lib/wayne/wlan-supervise.sh')", assembly)
+
+    def run_supervisor(self, outcomes):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            state = root / 'attempts'
+            fake_loader = root / 'loader.sh'
+            fake_loader.write_text(
+                '#!/bin/sh\n'
+                f'n=$(cat {state} 2>/dev/null || echo 0)\n'
+                'n=$((n + 1))\n'
+                f'echo "$n" > {state}\n'
+                + ('exit 0\n' if outcomes == 'success' else 'if [ "$n" -lt 2 ]; then exit 1; fi\nexit 0\n'))
+            fake_loader.chmod(0o755)
+            source = self.SUPERVISOR.read_text().replace(
+                'LOAD=/usr/lib/wayne/wlan-load.sh', f'LOAD={fake_loader}')
+            harness = 'sleep() { echo "$1" >> ' + str(root / 'sleeps') + '; }\nlogger() { :; }\n'
+            result = subprocess.run(['sh', '-c', harness + source], text=True,
+                                    capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            attempts = int(state.read_text())
+            sleeps = (root / 'sleeps').read_text().splitlines() if (root / 'sleeps').exists() else []
+            return attempts, sleeps
+
+    def test_supervisor_retries_failure_then_stops_after_success(self):
+        attempts, sleeps = self.run_supervisor('retry')
+        self.assertEqual(attempts, 2)
+        self.assertEqual(sleeps, ['60'])
+
+    def test_supervisor_does_not_repeat_successful_wifi_setup(self):
+        attempts, sleeps = self.run_supervisor('success')
+        self.assertEqual(attempts, 1)
+        self.assertEqual(sleeps, [])
+
+
 class NativeDefaultsTests(unittest.TestCase):
     def test_native_detection_defaults_disabled_before_hotplug_can_reload(self):
         spec = importlib.util.spec_from_file_location('assembly', BASE / 'scripts/assemble-2410.py')
