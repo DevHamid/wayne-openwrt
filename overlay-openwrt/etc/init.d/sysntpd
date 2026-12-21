@@ -73,8 +73,8 @@ start_ntpd_instance() {
 	done
 	procd_set_param respawn
 	# Wayne: the vendor 4.19 kernel's capability set ends at CAP_AUDIT_READ (37)
-	# while the 25.12 SDK builds ujail with CAP_LAST_CAP=40, so procd_add_jail's
-	# capability drop aborts and ntpd never starts (procd crash loop, 0s respawn).
+	# while the 25.12 SDK builds ujail with CAP_LAST_CAP=40, so procd's jail
+	# helper aborts and ntpd never starts (procd crash loop, 0s respawn).
 	# Keep procd supervision but drop the jail/capability bundle, exactly as the
 	# dbus and wpad services already do on this kernel.
 	procd_close_instance

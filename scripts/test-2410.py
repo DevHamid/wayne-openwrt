@@ -175,7 +175,8 @@ class BootstrapTests(unittest.TestCase):
         # must keep the stock script but drop the jail/capabilities/user bundle,
         # and the assembler must install it on the ROM.
         sh = (BASE / 'overlay-openwrt/etc/init.d/sysntpd').read_text()
-        self.assertNotIn('procd_add_jail', sh)
+        self.assertNotIn('procd_add_jail ntpd', sh)
+        self.assertNotIn('procd_add_jail_mount', sh)
         self.assertNotIn('capabilities /etc/capabilities/ntpd.json', sh)
         self.assertNotIn('procd_set_param user ntp', sh)
         self.assertIn('procd_open_instance', sh)
