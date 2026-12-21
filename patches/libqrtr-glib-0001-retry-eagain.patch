@@ -15,9 +15,9 @@
 +/* QRTR SMD can transiently reject a datagram while its TX queue drains.
 + * Keep the proxy socket persistent, but wait for POLLOUT and retry a bounded
 + * number of times instead of turning one transient EAGAIN into a port reset. */
-+#define QRTR_SEND_MAX_ATTEMPTS       8
++#define QRTR_SEND_MAX_ATTEMPTS       100
 +#define QRTR_SEND_INITIAL_BACKOFF_MS 1
-+#define QRTR_SEND_MAX_BACKOFF_MS     64
++#define QRTR_SEND_MAX_BACKOFF_MS     50
 +
  gboolean
  qrtr_client_send (QrtrClient    *self,
