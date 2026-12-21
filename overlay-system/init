@@ -39,15 +39,33 @@ mount -t devpts devpts /dev/pts 2>/dev/null || \
 mount -t tmpfs tmpfs /tmp 2>/dev/null || \
     echo "bootstrap: WARNING mount tmpfs failed" > /dev/console
 
-# --- 1. Build USB gadget SYNCHRONOUSLY (must complete before switch_root) ----
-# The background builder (&) was killed by switch_root, leaving the gadget
-# half-configured: enumerated but carrier=0, no DHCP/SSH. Run foreground so
-# the builder finishes before the PID 1 replacement at line 174.
+# --- 1. Build the USB gadget with a HARD TIME LIMIT --------------------------
+# The builder must be bounded. Writing the UDC name is a kernel call: on this
+# dwc3-msm tree it can block indefinitely (observed: ACM node and ECM netdev
+# appear, the ECM never gets carrier, and nothing after this line ever runs -
+# no mount, no switch_root, no network, and the console answers nothing because
+# PID 1 is inside the write, not in a rescue shell). Booting without USB is
+# recoverable - Wi-Fi AP and the modem still come up, and the procd
+# usb-gadget service retries the build - while a wedged PID 1 is a dead phone.
+# The background builder was previously killed by switch_root; the completion
+# marker lets us distinguish "finished" from "gave up waiting" without needing
+# a kill applet (this BusyBox has none installed).
 if [ -r /usb-gadget.sh ]; then
-    echo "bootstrap: USB gadget setup starting (foreground)" > /dev/console
+    echo "bootstrap: USB gadget setup starting (bounded)" > /dev/console
+    echo "bootstrap: USB gadget setup starting (bounded)" > /dev/kmsg 2>/dev/null || true
     . /usb-gadget.sh
-    usb_gadget_up
-    echo "bootstrap: USB gadget setup complete" > /dev/console
+    rm -f /tmp/gadget.done
+    ( usb_gadget_up; : > /tmp/gadget.done ) &
+    n=0
+    while [ ! -e /tmp/gadget.done ] && [ $n -lt 30 ]; do
+        sleep 1; n=$((n+1))
+    done
+    if [ -e /tmp/gadget.done ]; then
+        echo "bootstrap: USB gadget setup complete (${n}s)" > /dev/console
+    else
+        echo "bootstrap: WARNING gadget build exceeded ${n}s; booting root anyway" > /dev/console
+        echo "bootstrap: WARNING gadget build exceeded ${n}s; booting root anyway" > /dev/kmsg 2>/dev/null || true
+    fi
 else
     echo "bootstrap: WARNING /usb-gadget.sh missing" > /dev/console
 fi
@@ -67,10 +85,12 @@ done
 [ -b "$TARGET" ] || bootstrap_fatal "$TARGET is not a block device"
 
 echo "bootstrap: system partition is $TARGET" > /dev/console
+echo "bootstrap: system partition is $TARGET" > /dev/kmsg 2>/dev/null || true
 
 # --- 3. Mount system -------------------------------------------------------
 MNT=/mnt/system
 mkdir -p "$MNT"
+echo "bootstrap: mounting $TARGET" > /dev/kmsg 2>/dev/null || true
 mount -t ext4 "$TARGET" "$MNT" 2>/dev/null || \
     bootstrap_fatal "mount $MNT failed (system not formatted ext4?)"
 
@@ -202,6 +222,7 @@ if [ -d /sys/fs/pstore ]; then
 fi
 
 echo "bootstrap: system mounted; /sbin/init present" > /dev/console
+echo "bootstrap: system mounted; /sbin/init present" > /dev/kmsg 2>/dev/null || true
 
 # --- 4. Hand off (mount --move + switch_root, same as installer) -----------
 mkdir -p "$MNT/dev" "$MNT/proc" "$MNT/sys" "$MNT/tmp"
@@ -211,6 +232,7 @@ mount --move /sys  "$MNT/sys"   2>/dev/null || bootstrap_fatal "move /sys failed
 mount --move /tmp  "$MNT/tmp"   2>/dev/null || bootstrap_fatal "move /tmp failed"
 
 echo "bootstrap: switch_root -> $MNT /sbin/init" > /dev/console
+echo "bootstrap: switch_root -> $MNT /sbin/init" > /dev/kmsg 2>/dev/null || true
 # BusyBox requires PID 1. Replace this shell rather than spawning a child.
 # Rescue is available for the checked failures above; once exec succeeds,
 # an error inside switch_root cannot return to this shell.

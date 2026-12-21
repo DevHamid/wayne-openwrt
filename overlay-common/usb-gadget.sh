@@ -85,6 +85,11 @@ usb_gadget_up() {
     ln -sf "$G/functions/ecm.usb0" "$G/configs/c.1/"
 
     # 6) Bind
+    # This write is a kernel call, not a file write: the UDC bind runs the
+    # function binds and the pull-up, and on this dwc3-msm tree it can block.
+    # The marker goes to /dev/kmsg so a wedged bind is identifiable even when
+    # the console was opened after it happened.
+    log "binding UDC $UDC (kernel call; may block)"
     if ! echo "$UDC" > "$G/UDC" 2>/dev/null; then
         log "FAIL bind $UDC (errno=$?); diagnostics:"
         log "  gadget dirs: $(ls /sys/kernel/config/usb_gadget/ 2>/dev/null)"

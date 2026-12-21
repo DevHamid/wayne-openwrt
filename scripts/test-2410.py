@@ -136,24 +136,33 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn('test -f "$BL_DIR/qcom-spmi-wled.ko"', workflow)
 
     def test_bootstrap_starts_usb_gadget_without_blocking_system_lookup(self):
-        # The bootloop post-mortem (commit 8b2db33) established the OPPOSITE
-        # contract from what this test used to assert: usb_gadget_up MUST run
-        # FOREGROUND. The old background subshell (&) was killed mid-build by
-        # switch_root on cold boots, leaving the gadget half-configured
-        # (carrier=0, no DHCP/SSH). Foreground guarantees the gadget completes
-        # before the PID-1 handoff.
+        # Contract history, because it has now moved twice and the reason
+        # matters:
+        #   1. The bootloop post-mortem (commit 8b2db33) proved a plain
+        #      background build (&) was killed mid-build by switch_root,
+        #      leaving the gadget half-configured (carrier=0, no DHCP/SSH).
+        #   2. The gadget was then run FOREGROUND - and that became a permanent
+        #      hang: `echo $UDC > $G/UDC` is a kernel call on this dwc3-msm
+        #      tree and can block. Observed: ACM node and ECM netdev appear,
+        #      ECM never gets carrier, and nothing after the call ever runs -
+        #      no mount, no switch_root, no network - and the console answers
+        #      nothing because PID 1 is inside the write.
+        # The contract now: the build runs in the background BUT the bootstrap
+        # WAITS for a completion marker with a hard bound, so the normal build
+        # still finishes before the PID-1 handoff, while a wedged bind can only
+        # cost the USB path - not the whole boot.
         init = (BASE / 'overlay-system/init').read_text()
-        # Gadget section must begin before the system-partition lookup...
-        start = init.index('USB gadget setup starting (foreground)')
-        complete = init.index('USB gadget setup complete')
+        start = init.index('USB gadget setup starting (bounded)')
         locate = init.index('locating system partition')
-        self.assertLess(start, complete)
-        self.assertLess(complete, locate)
+        self.assertLess(start, locate)
         gadget = init[init.index('if [ -r /usb-gadget.sh ]'):locate]
-        # ...and must run SYNCHRONOUSLY: no backgrounding operator may appear
-        # in the gadget section, or switch_root can kill it mid-build again.
-        self.assertNotRegex(gadget, r'\) >/dev/null 2>&1 &')
         self.assertIn('usb_gadget_up', gadget)
+        # The wait must be bounded by a literal limit, not a busy loop.
+        self.assertIn('/tmp/gadget.done', gadget)
+        self.assertRegex(gadget, r'\[ \$n -lt [0-9]+ \]')
+        # Giving up on the gadget must NOT stop the root handoff.
+        self.assertIn('booting root anyway', gadget)
+        self.assertNotIn('bootstrap_fatal', gadget)
 
     def test_usb_gadget_service_retries_a_missing_ecm_netdev(self):
         # A boot that loses the ECM netdev leaves no management path at all,
