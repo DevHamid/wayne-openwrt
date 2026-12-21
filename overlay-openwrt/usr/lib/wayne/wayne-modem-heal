@@ -26,7 +26,6 @@
 
 MMCLI=${MMCLI:-/usr/bin/mmcli}
 NET_IF=${NET_IF:-rmnet_ipa0}
-QMI_PROXY=${QMI_PROXY:-/usr/libexec/qmi-proxy}
 HEAL_ROUNDS=${HEAL_ROUNDS:-6}
 HEAL_INTERVAL=${HEAL_INTERVAL:-30}
 # 240 s: MM's own discovery completes at ~180-210 s on a healthy boot, so an
@@ -76,34 +75,13 @@ while [ "$round" -lt "$HEAL_ROUNDS" ]; do
         sleep "$HEAL_INTERVAL"
         continue
     fi
-    # A qmi-proxy that is alive but not serving makes every QMI port peek fail,
-    # MM gives up on the port, and re-reporting the net port cannot revive it.
-    # #### Explanation: liveness is not serviceability. Measured on device
-    # 2026-12-20 (barbase15): a live qmi-proxy held the abstract @qmi-proxy
-    # socket while MM logged "SIM hot swap setup failed: Couldn't peek QMI port"
-    # on modem objects 165..232 -- 170 failed probes over 340 s, no SIM -- and
-    # the ONLY thing that recovered the boot was restarting the service (modem
-    # up 110 s later). So the first round restarts it unconditionally: it is
-    # cheap, idempotent, and the one repair with field evidence behind it. Later
-    # rounds only touch it when the process is actually gone, because a healthy
-    # boot must not have its working proxy pulled out from under MM.
-    if [ "$round" -eq 1 ] || ! pgrep -f "$QMI_PROXY" >/dev/null 2>&1; then
-        # Record who actually owns the socket before touching it: the 2026-12-20
-        # failure was a stray started without --no-exit and the log had no trace
-        # of where it came from, which cost a whole diagnosis round.
-        for _p in $(pgrep -f "$QMI_PROXY" 2>/dev/null); do
-            log "round $round: pre-restart qmi-proxy pid=$_p ppid=$(awk '{print $4}' /proc/$_p/stat 2>/dev/null) cmd=$(tr '\0' ' ' </proc/$_p/cmdline 2>/dev/null)"
-        done
-        log "round $round: restarting qmi-proxy so MM can peek the QMI port"
-        killall -q qmi-proxy 2>/dev/null || :
-        sleep 1
-        /etc/init.d/wayne-qmi-proxy restart >/dev/null 2>&1
+    # A live but unserviceable proxy must be recycled before MM's first peek.
+    # Keep this recovery behind the serialized service control so procd remains
+    # the owner and the service can remove only a known unmanaged stray.
+    if [ "$round" -eq 1 ] || ! /usr/lib/wayne/wayne-qmi-proxy-control ready; then
+        log "round $round: restarting procd-owned qmi-proxy after failed discovery"
+        /usr/lib/wayne/wayne-qmi-proxy-control restart || log "round $round: qmi-proxy service restart/readiness failed"
         sleep 5
-        if pgrep -f "$QMI_PROXY" >/dev/null 2>&1; then
-            log "round $round: qmi-proxy is up again"
-        else
-            log "round $round: qmi-proxy still not running after the restart"
-        fi
     fi
     log "round $round: no modem object; re-reporting $NET_IF net port"
     bounded "$MMCLI" --report-kernel-event="action=add,name=$NET_IF,subsystem=net,uid=qcom-soc" || :

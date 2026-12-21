@@ -69,10 +69,65 @@ start_service
                 ],
             )
 
+    def test_procd_owns_proxy_but_service_cleans_only_unmanaged_strays(self):
+        service = SERVICE.read_text()
+        self.assertIn("procd_set_param command \"$QMI_PROXY\" --no-exit", service)
+        self.assertIn("procd_set_param respawn 3600 5 0", service)
+        # Cleanup is guarded by absence of the exact procd-managed signature;
+        # only PPID-1 processes lacking --no-exit are eligible for termination.
+        self.assertIn("procd_proxy_running()", service)
+        self.assertIn("procd_proxy_running && return 0", service)
+        self.assertIn("[ \"$_ppid\" = 1 ]", service)
+        self.assertIn("*--no-exit*", service)
+        self.assertIn('kill "$_p"', service)
+
+    def test_recovery_restarts_use_service_and_keep_field_mitigations(self):
+        heal = (ROOT / "overlay-openwrt/usr/lib/wayne/wayne-modem-heal").read_text()
+        dpm = (ROOT / "overlay-openwrt/etc/init.d/wayne-dpm-open").read_text()
+        self.assertIn('[ "$round" -eq 1 ]', heal)
+        self.assertIn("wayne-qmi-proxy-control restart", heal)
+        self.assertNotIn("killall -q qmi-proxy", heal)
+        self.assertIn("wayne-qmi-proxy-control restart", dpm)
+        self.assertNotIn("killall -q qmi-proxy", dpm)
+        self.assertIn("--device-open-proxy", dpm)
+        self.assertIn("proxy_ready=0", dpm)
+        self.assertIn('[ "$proxy_ready" -eq 1 ] || {', dpm)
+        self.assertIn("refusing ModemManager probe", dpm)
+        self.assertLess(
+            dpm.index("if /usr/lib/wayne/wayne-qmi-proxy-control ready"),
+            dpm.index("qmi_call --device-open-proxy"),
+        )
+
+    def test_control_serializes_service_restart_and_checks_bound_socket(self):
+        control = (ROOT / "overlay-openwrt/usr/lib/wayne/wayne-qmi-proxy-control").read_text()
+        self.assertIn('LOCK=${LOCK:-/var/run/wayne-qmi-proxy.restart.lock}', control)
+        self.assertIn('mkdir "$LOCK"', control)
+        self.assertIn('"$SERVICE" restart', control)
+        self.assertIn("wait_ready", control)
+        self.assertIn("[ \"$ppid\" = 1 ]", control)
+        self.assertIn("*--no-exit*", control)
+        self.assertIn("grep -Fq '@qmi-proxy' /proc/net/unix", control)
+
+    def test_only_dpm_open_uses_qmicli_proxy_auto_open(self):
+        callers = []
+        for path in (ROOT / "overlay-openwrt").rglob("*"):
+            if path.is_file():
+                try:
+                    text = path.read_text()
+                except (UnicodeDecodeError, OSError):
+                    continue
+                if "--device-open-proxy" in text:
+                    callers.append(str(path.relative_to(ROOT)))
+        self.assertEqual(callers, ["overlay-openwrt/etc/init.d/wayne-dpm-open"])
+
     def test_assembly_stages_service_after_modem_boot_before_mm_gate(self):
         assembly = ASSEMBLY.read_text()
         self.assertIn(
             "('overlay-openwrt/etc/init.d/wayne-qmi-proxy', 'etc/init.d/wayne-qmi-proxy')",
+            assembly,
+        )
+        self.assertIn(
+            "('overlay-openwrt/usr/lib/wayne/wayne-qmi-proxy-control', 'usr/lib/wayne/wayne-qmi-proxy-control')",
             assembly,
         )
         trigger = "('modem-boot-trigger', 97)"
@@ -81,6 +136,7 @@ start_service
         self.assertLess(assembly.index(trigger), assembly.index(proxy))
         self.assertLess(assembly.index(proxy), assembly.index(mm_gate))
         self.assertIn("'etc/init.d/wayne-qmi-proxy'", CHECK.read_text())
+        self.assertIn("'usr/lib/wayne/wayne-qmi-proxy-control'", CHECK.read_text())
         self.assertIn("('wayne-qmi-proxy', 97)", CHECK.read_text())
 
 

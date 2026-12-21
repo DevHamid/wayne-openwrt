@@ -9,23 +9,43 @@ USE_PROCD=1
 
 QMI_PROXY=/usr/libexec/qmi-proxy
 
+procd_proxy_running() {
+	for _p in $(pidof qmi-proxy 2>/dev/null); do
+		[ -r "/proc/$_p/stat" ] || continue
+		_ppid=$(awk '{print $4}' "/proc/$_p/stat" 2>/dev/null)
+		_cmd=$(tr '\0' ' ' <"/proc/$_p/cmdline" 2>/dev/null)
+		[ "$_ppid" = 1 ] || continue
+		case "$_cmd" in
+			*--no-exit*) return 0 ;;
+		esac
+	done
+	return 1
+}
+
+cleanup_unmanaged_strays() {
+	procd_proxy_running && return 0
+	for _p in $(pidof qmi-proxy 2>/dev/null); do
+		[ -r "/proc/$_p/stat" ] || continue
+		_ppid=$(awk '{print $4}' "/proc/$_p/stat" 2>/dev/null)
+		_cmd=$(tr '\0' ' ' <"/proc/$_p/cmdline" 2>/dev/null)
+		[ "$_ppid" = 1 ] || continue
+		case "$_cmd" in *--no-exit*) continue ;; esac
+		logger -t wayne-qmi-proxy "removing unmanaged qmi-proxy pid=$_p ppid=$_ppid cmd=$_cmd"
+		kill "$_p" 2>/dev/null || :
+		sleep 1
+		kill -0 "$_p" 2>/dev/null && kill -KILL "$_p" 2>/dev/null || :
+	done
+}
+
 start_service() {
 	[ -x "$QMI_PROXY" ] || {
 		logger -t wayne-qmi-proxy "missing executable: $QMI_PROXY"
 		return 1
 	}
-	# #### Explanation: qmi-proxy listens on the ABSTRACT unix socket
-	# @qmi-proxy, so a stray instance cannot be cleaned up by unlinking a
-	# file, and while it lives every new instance dies instantly with
-	# "error: Error binding to address (GUnixSocketAddress): Address in use".
-	# Measured on device 2026-12-20 (barbase15): one stray started without
-	# --no-exit held the socket, procd kept spawning doomed instances every
-	# 5 s (254 "Address in use" lines) and ModemManager logged "SIM hot swap
-	# setup failed: Couldn't peek QMI port" on modem objects 165..232 -- 170
-	# failed probes over 340 s, i.e. no SIM at all. Killing strays here makes
-	# every (re)start own the socket exactly once. The command stays the bare
-	# binary + --no-exit so procd's respawn path is unchanged.
-	killall -q qmi-proxy 2>/dev/null || :
+	# The abstract @qmi-proxy socket cannot be unlinked. Remove only a known
+	# orphan (PPID 1 without --no-exit), and only when no procd-shaped instance
+	# (PPID 1 with --no-exit) is running; never kill a managed respawn.
+	cleanup_unmanaged_strays
 	procd_open_instance
 	procd_set_param command "$QMI_PROXY" --no-exit
 	# retry 0 = unlimited. With a finite budget procd stops respawning the

@@ -1176,6 +1176,7 @@ def main():
         # and MM stays at 'No modems were found' until a reboot. Verified on
         # device 2026-12-19: re-reporting the event picked the modem up in 25 s.
         ('overlay-openwrt/usr/lib/wayne/wayne-modem-heal', 'usr/lib/wayne/wayne-modem-heal'),
+        ('overlay-openwrt/usr/lib/wayne/wayne-qmi-proxy-control', 'usr/lib/wayne/wayne-qmi-proxy-control'),
         ('overlay-openwrt/etc/init.d/wayne-modem-heal', 'etc/init.d/wayne-modem-heal'),
         # LuCI "Wayne Modem" status/control app (luci-app-wayne-modem).
         # Backend helpers are STATELESS mmcli --output-json readers/drivers: the

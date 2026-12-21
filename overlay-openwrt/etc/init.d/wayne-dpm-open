@@ -165,29 +165,30 @@ start() {
     "$IP" link set rmnet_ipa0 up || return 1
     "$UIM_INIT" start || { log "UIM activation failed; refusing MM probe"; return 1; }
     qmi_call -d qrtr://0 --dms-set-operating-mode=online || return 1
-    # #### Explanation: hand MM a freshly bound proxy. The S97 instance can be
-    # stuck behind a respawn collision (procd respawns the command directly, so
-    # start_service's stray-kill does not run) and MM's first QMI peek is what
-    # decides how long discovery takes. Measured on barbase16, 5 reboots:
-    # 39-47 failed peeks per boot and the modem only connected at 189-365 s,
-    # even on boots with zero bind failures. Restarting here is cheap and
-    # idempotent, and it runs after the modem has proven it answers QMI.
-    killall -q qmi-proxy 2>/dev/null || :
-    sleep 1
-    /etc/init.d/wayne-qmi-proxy restart >/dev/null 2>&1
-    # #### Explanation: MM opens qrtr0 through @qmi-proxy, so a direct qrtr
-    # probe says nothing about the path MM actually uses. barbase17, 5 boots:
-    # 4 spent 235-590 s in a qrtr0 "no longer controllable" reprobe storm
-    # (44-46 failed peeks) while a direct qmicli answered instantly, and the
-    # one debug boot that paired in 5 s had a working proxy path. Wait,
-    # bounded, until the proxy path itself answers before MM starts probing.
+    # Restart through the serialized service control, preserving procd as the
+    # owner. The helper waits for the managed process and abstract socket.
+    /usr/lib/wayne/wayne-qmi-proxy-control restart || {
+        log "qmi-proxy service restart/readiness failed; refusing ModemManager probe"
+        return 1
+    }
+    # qmicli --device-open-proxy can spawn an unmanaged daemon if the socket
+    # is absent. Never issue it until the procd-shaped process and socket exist.
     proxy_wait=0
+    proxy_ready=0
     while [ "$proxy_wait" -lt 120 ]; do
-        qmi_call --device-open-proxy -d qrtr://0 --dms-get-ids >/dev/null 2>&1 && break
+        if /usr/lib/wayne/wayne-qmi-proxy-control ready && \
+            qmi_call --device-open-proxy -d qrtr://0 --dms-get-ids >/dev/null 2>&1; then
+            proxy_ready=1
+            break
+        fi
         sleep 3
         proxy_wait=$((proxy_wait + 3))
     done
-    log "proxy path probe waited ${proxy_wait}s before starting MM"
+    log "managed proxy path probe waited ${proxy_wait}s before starting MM"
+    [ "$proxy_ready" -eq 1 ] || {
+        log "managed proxy path did not become ready; refusing ModemManager probe"
+        return 1
+    }
 	log "DPM, UIM and radio ready; starting persistent procd ModemManager"
 	"$MM_INIT" start
 	rc=$?

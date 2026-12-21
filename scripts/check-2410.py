@@ -27,6 +27,7 @@ def check(image_path, source_kernel, expected_ujail=None, max_mib=32):
         'init', 'sbin/init', 'sbin/procd', 'usr/libexec/login.sh', 'bin/busybox-static',
         'usr/bin/rmtfs', 'etc/init.d/rmtfs', 'etc/init.d/modem-boot-trigger',
         'etc/init.d/wayne-qmi-proxy', 'usr/libexec/qmi-proxy',
+        'usr/lib/wayne/wayne-qmi-proxy-control',
         'root/screen.sh', 'etc/init.d/burnin-guard', 'etc/config/wayne-modem',
         'usr/sbin/iw', 'usr/bin/iwinfo', 'usr/sbin/wpad', 'etc/init.d/wpad',
         'sbin/wifi', 'lib/wifi/mac80211.uc', 'usr/share/hostap/wifi-detect.uc', 'etc/wayne-build.json',

@@ -209,11 +209,18 @@ class ModemOneshotDispatchTests(unittest.TestCase):
                             path = root / binary
                             path.write_text('#!/bin/sh\n' + body + '\n')
                             path.chmod(0o755)
+                        proxy_control = root / 'proxy-control'
+                        proxy_control.write_text(
+                            '#!/bin/sh\n'
+                            'echo "proxy-control $*" >> "$FIXTURE/calls"\n'
+                            'exit 0\n')
+                        proxy_control.chmod(0o755)
                         common = root / 'mm-common'
                         common.write_text('mm_report_event() { :; }\n')
                         source = (BASE / 'overlay-openwrt/etc/init.d' / name).read_text()
-                        source = source.replace(
-                            '/usr/share/ModemManager/modemmanager.common', str(common))
+                        source = source.replace('/usr/lib/wayne/wayne-qmi-proxy-control',
+                                                str(proxy_control))
+                        source = source.replace('/usr/share/ModemManager/modemmanager.common', str(common))
                         source = source.replace('/etc/init.d/modemmanager',
                                                 str(root / 'modemmanager'))
                         source = source.replace('/usr/lib/wayne/mm-netport-replay', str(root / 'replay'))
