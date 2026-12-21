@@ -1,5 +1,9 @@
 # Wayne Pocket Modem — Progress
 
+**Latest verified update · 21 December 2026**
+
+After the OTA boot of barbase22 hung on the first reboot, I restored the matched 25.12.1 full ROM through OrangeFox. The archive and payload hashes checked out; the installer exited 0 and rewrote only system and boot. The phone returned after one reboot, with the modem connected and a default route, plus the 2.4 GHz `ImmortalWrt` AP up. At 113 seconds, qmi-proxy had one procd-managed instance and there were zero bind errors or heal messages. This is encouraging, but **not yet a fix verdict**: the earlier hang remains real and we still need a repeated reboot series. AP+STA and a real client connection also remain untested. Evidence: [`barbase22 recovery restore`](docs/evidence/barbase22-recovery-reinstall-20261221.json).
+
 **Plain-English status · 20 December 2026 (evening)**
 
 ## The hang is gone on our base — 32 connected reboots, zero hangs (20 Dec)

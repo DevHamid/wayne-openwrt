@@ -4,6 +4,10 @@
 
 This is the maintained engineering reference for bringing up ImmortalWrt on the Xiaomi Mi 6X (codename **wayne**, Qualcomm SDM660). It is organized by system area, not as a dated investigation log. Older forensic records remain in [`docs/`](docs/README.md).
 
+## barbase22 recovery restore and first boot (21 December 2026)
+
+After its OTA attempt, barbase22 had one reboot recorded as `HUNG` (bridge failures 0). OrangeFox identified the device as `wayne`; the matched `testbuild-25.12.1-barbase22` recovery ZIP was downloaded on the PC, CRC-checked, and its boot/rootfs hashes matched the published manifest. The recovery installer completed with `exit=0`, targeting only system (`mmcblk0p61`) and boot (`mmcblk0p58`); the boot partition readback hash matched the payload. The phone returned from its first post-install reboot at 31 s uptime, with modem connected and default route at 57 s, WLAN AP `ImmortalWrt` up, one procd-owned qmi-proxy and zero `Address in use`/heal messages at 113 s. This is a successful restore/boot, **not** proof the intermittent reboot fault is fixed: repeat reboot testing remains required. AP+STA/client association remains unverified. Evidence: [`docs/evidence/barbase22-recovery-reinstall-20261221.json`](docs/evidence/barbase22-recovery-reinstall-20261221.json).
+
 
 ## Reboot hang: not present on `wayne/bar-base` (20 December 2026)
 
