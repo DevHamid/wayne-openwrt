@@ -2,7 +2,7 @@
 
 **Latest verified update · 21 December 2026**
 
-After the OTA boot of barbase22 hung on the first reboot, I restored the matched 25.12.1 full ROM through OrangeFox. The archive and payload hashes checked out; the installer exited 0 and rewrote only system and boot. The phone returned after one reboot, with the modem connected and a default route, plus the 2.4 GHz `ImmortalWrt` AP up. At 113 seconds, qmi-proxy had one procd-managed instance and there were zero bind errors or heal messages. This is encouraging, but **not yet a fix verdict**: the earlier hang remains real and we still need a repeated reboot series. AP+STA and a real client connection also remain untested. Evidence: [`barbase22 recovery restore`](docs/evidence/barbase22-recovery-reinstall-20261221.json).
+The matched barbase22 recovery restore completed and its first boot returned; modem and Wi-Fi AP were up at 57 seconds. But the next reboot—started with modem connected and route present—lost SSH for the four-minute stop limit. The PC saw Wayne’s USB gadget return, but no ADB device and no active host-side ECM link/address. A pre-existing serial bridge log contained an OpenWrt root-shell banner, so the evidence points to a failed management path, not yet a proven kernel hang. I did not stop or compete with that serial reader, and did not reboot or flash again. We need current shell/link evidence before changing anything. Details: [`barbase22 reboot evidence`](docs/evidence/barbase22-reboot-series2.json).
 
 **Plain-English status · 20 December 2026 (evening)**
 

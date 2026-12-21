@@ -1,0 +1,29 @@
+{
+  "test": "reboot-hang",
+  "image": "testbuild-25.12.1-barbase22",
+  "reboots": [
+    {
+      "n": 1,
+      "started": "2026-12-21T10:38:50Z",
+      "outcome": "NO_SSH_WITHIN_LIMIT",
+      "waited_seconds": 240,
+      "bridge_failures": 0,
+      "pre_reboot_modem": "connected",
+      "pre_reboot_default_routes": 1,
+      "host_usb_observation": {
+        "wayne_gadget_reenumerated": true,
+        "adb_devices": [],
+        "usb_ethernet_host_interface": "enx3e891166c9c7",
+        "host_interface_state": "DOWN",
+        "host_ipv4": null
+      },
+      "serial_observation": {
+        "reader": "pre-existing acm-bridge.py on /dev/ttyACM1",
+        "reader_was_not_stopped_or_competed_with": true,
+        "captured_log_contains_openwrt_root_shell_banner": true,
+        "exact_command_responsiveness_at_capture": "not established"
+      },
+      "classification": "Management SSH did not return, but this is not proven to be a kernel/userspace hang: the host ECM link was down/no IPv4 and the existing serial log contained an OpenWrt root shell prompt. Stop condition honored; no second reboot or partition write."
+    }
+  ]
+}

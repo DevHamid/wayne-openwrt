@@ -8,6 +8,8 @@ This is the maintained engineering reference for bringing up ImmortalWrt on the 
 
 After its OTA attempt, barbase22 had one reboot recorded as `HUNG` (bridge failures 0). OrangeFox identified the device as `wayne`; the matched `testbuild-25.12.1-barbase22` recovery ZIP was downloaded on the PC, CRC-checked, and its boot/rootfs hashes matched the published manifest. The recovery installer completed with `exit=0`, targeting only system (`mmcblk0p61`) and boot (`mmcblk0p58`); the boot partition readback hash matched the payload. The phone returned from its first post-install reboot at 31 s uptime, with modem connected and default route at 57 s, WLAN AP `ImmortalWrt` up, one procd-owned qmi-proxy and zero `Address in use`/heal messages at 113 s. This is a successful restore/boot, **not** proof the intermittent reboot fault is fixed: repeat reboot testing remains required. AP+STA/client association remains unverified. Evidence: [`docs/evidence/barbase22-recovery-reinstall-20261221.json`](docs/evidence/barbase22-recovery-reinstall-20261221.json).
 
+The next connected-state reboot failed to restore SSH within the four-minute limit, with zero bridge failures. The PC saw Wayne's gadget re-enumerate, but ADB was empty and its ECM interface was `DOWN` with no IPv4. An already-running serial bridge log contained an OpenWrt root-shell banner; it was left running and not competed with. So this is a **management-path failure, not yet a proven kernel hang**. No second reboot or write was attempted. Evidence: [`docs/evidence/barbase22-reboot-series2.json`](docs/evidence/barbase22-reboot-series2.json).
+
 
 ## Reboot hang: not present on `wayne/bar-base` (20 December 2026)
 
