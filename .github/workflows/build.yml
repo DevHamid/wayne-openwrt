@@ -78,7 +78,10 @@ jobs:
           ls -l tc/gcc-64/bin/ | grep gcc || echo "ERROR: gcc binary NOT in bin/"
           ls -l tc/gcc-32/bin/ | grep gcc || echo "ERROR: gcc binary NOT in bin/"
 
-      - name: Download ImmortalWrt rootfs (21.02.7 armvirt/64)
+      # Debug base only. It is NOT the product rootfs: the shippable image is
+      # 24.10.4 / 25.12.1, assembled by the split-ROM workflows. No ROM zip is
+      # produced from this tree any more (see the note near "Upload artifacts").
+      - name: Download ImmortalWrt rootfs (21.02.7 armvirt/64 debug base)
         run: |
           mkdir -p rootfs
           wget -q \
@@ -756,33 +759,12 @@ jobs:
             || { echo "::error::WLED module dependency metadata missing"; exit 1; }
           echo "ROM rootfs: gadget helper, screen guard, matched backlight modules, modem+wifi fw and wpad/iw staged"
 
-      - name: Assemble flashable ROM zip (rootfs -> system partition)
-        run: |
-          # THE v1.0 deliverable: TWRP/OrangeFox zip (M9 structure).
-          # update-binary formats the SYSTEM partition ext4, extracts
-          # system/rootfs.tar.gz there, and dd's boot/boot.img (kernel +
-          # bootstrap) to the boot partition. Config/packages persist on
-          # userdata via the rootfs fstab (/overlay). OrangeFox (p59) untouched.
-          mkdir -p build/rom/boot build/rom/system build/rom/META-INF/com/google/android
-          cp build/rom-boot.img build/rom/boot/boot.img
-          tar -czf build/rom/system/rootfs.tar.gz \
-            --exclude=./proc --exclude=./sys --exclude=./dev --exclude=./tmp \
-            --exclude=./mnt --exclude=./init --exclude=./rom --exclude=./usb-gadget.sh \
-            -C build/openwrt .
-          tar -tzf build/rom/system/rootfs.tar.gz | grep -q '^./sbin/init$' \
-            || { echo "::error::rootfs.tar.gz missing ./sbin/init"; exit 1; }
-          tar -tzf build/rom/system/rootfs.tar.gz | grep -Fxq './usr/lib/wayne/usb-gadget.sh' \
-            || { echo "::error::ROM rootfs tar missing persistent USB gadget helper"; exit 1; }
-          tar -tzf build/rom/system/rootfs.tar.gz | grep -Fxq './root/screen.sh' \
-            || { echo "::error::ROM rootfs tar missing screen helper"; exit 1; }
-          tar -tzf build/rom/system/rootfs.tar.gz | grep -Fxq './etc/rc.d/S99burnin-guard' \
-            || { echo "::error::ROM rootfs tar missing burn-in guard service"; exit 1; }
-          cp recovery/update-binary  build/rom/META-INF/com/google/android/update-binary
-          cp recovery/updater-script build/rom/META-INF/com/google/android/updater-script
-          (cd build/rom && zip -qr ../wayne-openwrt-rom.zip .)
-          ls -lh build/wayne-openwrt-rom.zip
-          unzip -l build/wayne-openwrt-rom.zip
-
+      # The flashable ROM zip is NOT built here any more. This job's rootfs is
+      # ImmortalWrt 21.02.7 armvirt/64 (a debug base), and publishing it as
+      # `wayne-openwrt-rom.zip` made it indistinguishable from the real product
+      # image: installing it gives a phone that boots but has no modem, no Wi-Fi
+      # AP and no wayne tools. The product ROM is built only by
+      # build-2410-split-rom.yml / build-2512-split-rom.yml.
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -801,7 +783,6 @@ jobs:
             kernel/out/arch/arm64/boot/Image.gz-dtb
             build/rom-boot.img
             build/bootstrap-initramfs.cpio.gz
-            build/wayne-openwrt-rom.zip
             build/kernel-source.txt
             kernel/out/.config
           include-hidden-files: true
@@ -1236,7 +1217,7 @@ jobs:
               body = text[m.start(): nxt.start() if nxt else len(text)].strip()
           else:
               body = text.strip()
-          body += "\n\n---\n**Attached: `wayne-openwrt-rom.zip` — the TWRP/OrangeFox flashable ROM.** Installs OpenWrt to the system partition; system + userdata are wiped (keep a boot backup for rollback). The raw .img files are for `fastboot boot` testing only.\n"
+          body += "\n\n---\n**No ROM zip is attached to this release on purpose.** This workflow produces the kernel and its debug boot images from an ImmortalWrt 21.02.7 debug base; the flashable ROM (boot + 24.10/25.12.1 rootfs) is built and published by the split-ROM workflows.\n"
           pathlib.Path('release-notes.md').write_text(body)
           print(body[:400])
           PYEOF
@@ -1248,5 +1229,5 @@ jobs:
           body_path: release-notes.md
           files: |
             out/*.img
-            out/*.zip
+          # No out/*.zip any more: this workflow no longer builds a ROM zip.
           fail_on_unmatched_files: true
