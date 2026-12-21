@@ -31,12 +31,26 @@ phone() { # run a command on the phone through the bridge
 	ssh $SSH_O -i "$KEY" "$HOST" "$PHONE_SSH '$1' 2>&1" 2>&1 | tr -d '\r' | grep -v Warning
 }
 
+bridge_up() { # is the host that reaches the phone reachable at all?
+	ssh $SSH_O -i "$KEY" "$HOST" true >/dev/null 2>&1
+}
+
 wait_phone() { # wait_phone <max_wait> <previous_uptime> -> fresh uptime or nothing
 	# A reachable phone is not a rebooted phone: the bridge can be down when
 	# the reboot is issued, and a stale uptime would count as 'returned'.
 	# Require the uptime to be lower than before the reboot.
+	# A dead BRIDGE is not a hung phone: count those separately instead of
+	# burning the deadline on an unreachable PC (a tailscale hiccup once
+	# reported reboot 9 as HUNG while the phone had been up for minutes).
 	deadline=$(( $(date +%s) + $1 ))
+	BRIDGE_FAILS=0
 	while [ "$(date +%s)" -lt "$deadline" ]; do
+		if ! bridge_up; then
+			BRIDGE_FAILS=$((BRIDGE_FAILS + 1))
+			echo "bridge unreachable (#$BRIDGE_FAILS), still waiting" >&2
+			sleep 20
+			continue
+		fi
 		up=$(phone 'cut -d. -f1 /proc/uptime' | grep -E '^[0-9]+$' | head -1)
 		[ -n "$up" ] && [ "$up" -lt "$2" ] && { echo "$up"; return 0; }
 		sleep 20
@@ -104,9 +118,9 @@ while [ "$i" -le "$COUNT" ]; do
 			"$sep" "$i" "$started" "$up" "$modem" "$routes" "$connected_at" "${peek:-?}" "${bind:-?}" "${heal:-?}" >> "$OUT"
 		echo "reboot $i: returned (uptime ${up}s, modem=${modem:-?}, routes=${routes:-?}, connected_at=${connected_at}, peek=${peek:-?}, bind=${bind:-?}, heal=${heal:-?})"
 	else
-		printf '%s{"n":%s,"started":"%s","outcome":"HUNG","waited":%s}' \
-			"$sep" "$i" "$started" "$MAX_WAIT" >> "$OUT"
-		echo "reboot $i: HUNG - no SSH within ${MAX_WAIT}s. Stopping cold; do not reflash or reboot again." >&2
+		printf '%s{"n":%s,"started":"%s","outcome":"HUNG","waited":%s,"bridge_failures":%s}' \
+			"$sep" "$i" "$started" "$MAX_WAIT" "${BRIDGE_FAILS:-0}" >> "$OUT"
+		echo "reboot $i: HUNG - no SSH within ${MAX_WAIT}s (bridge failures: ${BRIDGE_FAILS:-0}). Stopping cold; do not reflash or reboot again." >&2
 		rc=2
 		break
 	fi
