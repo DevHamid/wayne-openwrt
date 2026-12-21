@@ -243,6 +243,15 @@ Round trip on `barbase20` (`docs/evidence/barbase20-sim-switch-roundtrip.txt`):
 slot 1 XL Axiata connected → switch → slot 2 TELKOMSEL connected with a route
 (213 s) → switch back → slot 1 XL Axiata connected with a route (244 s).
 
+### WLAN bring-up is supervised (21 December 2026)
+
+`/etc/init.d/wayne-wlan` ran `wlan-load.sh` as a one-shot procd job: one
+transient boot race (modem late, WLFW slow, PHY not up) left Wi-Fi down until
+the next boot. It now runs `wlan-supervise.sh`, which retries only failed
+attempts (60 s apart) and exits after the first success, so procd never
+re-runs the native configuration on a healthy boot. Analysis and the
+qualification plan: `docs/wifi-boot-reliability-analysis.md`.
+
 ### Airplane mode takes the modem down and restores it (20 December 2026)
 
 `--disable` alone did not hold: netifd re-enables the modem while the `wwan`

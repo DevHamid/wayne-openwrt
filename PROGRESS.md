@@ -16,6 +16,10 @@
   with a working data route about 102 seconds after boot, with no failed
   connection attempts at all. Before, the same hardware took 200-600 seconds and
   the recovery helper had to act on the worst boots.
+- **Wi-Fi now retries itself if it fails to start.** The Wi-Fi loader used to
+  run once per boot: if a transient race hit it, Wi-Fi stayed down until you
+  rebooted. A small supervisor now retries only failed attempts (60 s apart)
+  and stops as soon as one succeeds, so a healthy boot is never touched again.
 - **Airplane mode now really switches the radios off and back on.** Turning it
   on takes the modem down (Wi-Fi deliberately stays up, it is the only uplink
   left), and turning it off brings data back. Before, the modem quietly came
