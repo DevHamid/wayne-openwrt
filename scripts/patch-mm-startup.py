@@ -65,18 +65,25 @@ def patch_startup(root):
     # Wayne: MM at debug level pairs the QMI port on the first try. Measured on
     # barbase17/18: 10 boots with DEBUG connected 16 s after MM start with zero
     # failed peeks; at INFO, 9 of 10 boots spent 44-46 failed peeks and
-    # 200-600 s in a qrtr0 "no longer controllable" reprobe storm. The log goes
-    # to /dev/null so nothing accumulates on tmpfs.
+    # 200-600 s in a qrtr0 "no longer controllable" reprobe storm.
     # See docs/evidence/wayne-modem-discovery-race-20261220.md.
+    #
+    # The log goes to /tmp/mm.log, NOT /dev/null. "modem not detected after
+    # reboot" is the one failure we cannot diagnose from outside: when MM never
+    # creates the modem object, mmcli says only "No modems were found" and the
+    # wrapper gives up once MM dies. Discarding MM's own log threw away the only
+    # record of why. tmpfs is cleared on every boot, so the file costs one boot
+    # of RAM and cannot accumulate across reboots; reboot-hang-test.sh copies it
+    # out when a boot comes back without a modem.
     if 'LOG_LEVEL="DEBUG"' not in texts[modem_init]:
         if texts[modem_init].count('LOG_LEVEL="INFO"') != 1:
             raise ValueError('unexpected ModemManager LOG_LEVEL anchor')
         texts[modem_init] = texts[modem_init].replace('LOG_LEVEL="INFO"', 'LOG_LEVEL="DEBUG"', 1)
     logfile = '[ "$LOG_LEVEL" = "DEBUG" ] && procd_append_param command --log-file "/var/log/mm.log"'
-    if '--log-file "/dev/null"' not in texts[modem_init]:
+    if '--log-file "/tmp/mm.log"' not in texts[modem_init]:
         if texts[modem_init].count(logfile) != 1:
             raise ValueError('unexpected ModemManager log-file anchor')
-        texts[modem_init] = texts[modem_init].replace(logfile, logfile.replace('/var/log/mm.log', '/dev/null'), 1)
+        texts[modem_init] = texts[modem_init].replace(logfile, logfile.replace('/var/log/mm.log', '/tmp/mm.log'), 1)
     daemon = '\t/usr/sbin/ModemManager "$@" 1>/dev/null 2>/dev/null &\n'
     if '# Wayne pre-daemon readiness gate' not in texts[wrapper]:
         if texts[wrapper].count(daemon) != 1:

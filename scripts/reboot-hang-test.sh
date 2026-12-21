@@ -16,6 +16,10 @@ set -u
 
 COUNT=${1:-3}
 MAX_WAIT=${2:-300}
+# MAX_WAIT is the SLOW threshold, not the deadline: a boot that returns late is
+# still a returned boot, and treating it as a hang costs a whole series. Wait up
+# to HARD_WAIT, then classify anything slower than MAX_WAIT as SLOW.
+HARD_WAIT=${HARD_WAIT:-900}
 # WAIT_CONNECTED=1 makes each reboot happen only after the modem is actually
 # connected with a data route -- the condition under which the hang was seen.
 WAIT_CONNECTED=${WAIT_CONNECTED:-0}
@@ -117,8 +121,12 @@ while [ "$i" -le "$COUNT" ]; do
 	started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 	consz=$(conlog_size)
 	phone 'reboot' >/dev/null
+	t0=$(date +%s)
 	sleep 90
-	if up=$(wait_phone "$MAX_WAIT" "$before"); then
+	if up=$(wait_phone "$HARD_WAIT" "$before"); then
+		elapsed=$(( $(date +%s) - t0 ))
+		slow=no
+		[ "$elapsed" -gt "$MAX_WAIT" ] && slow=yes
 		modem=$(phone 'mmcli -m any -K 2>/dev/null | grep -m1 state' | sed 's/.*: //')
 		routes=$(phone 'ip route | grep -c ^default')
 		# Wait for the modem HERE, not at the next pre-reboot check: a boot that
@@ -147,9 +155,9 @@ while [ "$i" -le "$COUNT" ]; do
 		peek=$(phone 'logread | grep -c "Couldn.t peek QMI port"' | grep -E '^[0-9]+$' | head -1)
 		bind=$(phone 'logread | grep -c "Address in use"' | grep -E '^[0-9]+$' | head -1)
 		heal=$(phone 'logread | grep -c "wayne-heal"' | grep -E '^[0-9]+$' | head -1)
-		printf '%s{"n":%s,"started":"%s","outcome":"returned","uptime":%s,"modem":"%s","default_routes":%s,"connected_at":%s,"peek_failures":%s,"proxy_bind_failures":%s,"heal_actions":%s}' \
-			"$sep" "$i" "$started" "$up" "$modem" "$routes" "$connected_at" "${peek:-?}" "${bind:-?}" "${heal:-?}" >> "$OUT"
-		echo "reboot $i: returned (uptime ${up}s, modem=${modem:-?}, routes=${routes:-?}, connected_at=${connected_at}, peek=${peek:-?}, bind=${bind:-?}, heal=${heal:-?})"
+		printf '%s{"n":%s,"started":"%s","outcome":"returned","returned_after_s":%s,"slow":"%s","uptime":%s,"modem":"%s","default_routes":%s,"connected_at":%s,"peek_failures":%s,"proxy_bind_failures":%s,"heal_actions":%s}' \
+			"$sep" "$i" "$started" "$elapsed" "$slow" "$up" "$modem" "$routes" "$connected_at" "${peek:-?}" "${bind:-?}" "${heal:-?}" >> "$OUT"
+		echo "reboot $i: returned after ${elapsed}s (slow=${slow}, uptime ${up}s, modem=${modem:-?}, routes=${routes:-?}, connected_at=${connected_at}, peek=${peek:-?}, bind=${bind:-?}, heal=${heal:-?})"
 	else
 		# A hang leaves the gadget alive but no shell. Dump whatever the phone
 		# printed after the last good boot so the stall point is visible.
@@ -162,7 +170,7 @@ while [ "$i" -le "$COUNT" ]; do
 		nmstate=$(host 'nmcli -t -f DEVICE,STATE,CONNECTION device 2>/dev/null | grep -E "^enx"' | tr '\n' '|' | tr -d '"')
 		printf '%s{"n":%s,"started":"%s","outcome":"HUNG","waited":%s,"bridge_failures":%s,"host_links":"%s","host_nm":"%s","console_after_reboot":"%s"}' \
 			"$sep" "$i" "$started" "$MAX_WAIT" "${BRIDGE_FAILS:-0}" "$hlink" "$nmstate" "$conl" >> "$OUT"
-		echo "reboot $i: HUNG - no SSH within ${MAX_WAIT}s (bridge failures: ${BRIDGE_FAILS:-0}). Stopping cold; do not reflash or reboot again." >&2
+		echo "reboot $i: HUNG - no SSH within ${HARD_WAIT}s (bridge failures: ${BRIDGE_FAILS:-0}). Stopping cold; do not reflash or reboot again." >&2
 		echo "--- host USB netdevs: ${hlink:-none} ---" >&2
 		echo "--- host NetworkManager: ${nmstate:-none} ---" >&2
 		if [ -n "$conl" ]; then
