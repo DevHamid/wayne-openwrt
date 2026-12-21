@@ -289,6 +289,7 @@ jobs:
           sh scripts/test-ota.sh
           sh scripts/test-usb-gadget-bringup.sh
           sh scripts/test-boot-gadget-bound.sh
+          python3 scripts/test-rom-provenance.py
 
       - name: Build wayne-diagd userspace (static aarch64, /dev/diag drain)
         run: |

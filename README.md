@@ -1671,3 +1671,31 @@ produces a *silently empty* console log that reads as a phone hang.
 NetworkManager device state alongside the captured console output for a failed
 boot.
 
+
+
+## ROM provenance gate: check the zip before installing (2026-12-21)
+
+Two wrong installs in one day, both because the artifact looked right:
+
+- `build.yml` published an ImmortalWrt 21.02.7 armvirt rootfs as
+  `wayne-openwrt-rom.zip` (same name as the product zip from the split-ROM
+  lanes). Removed from `build.yml`; the product image now comes only from
+  `build-2410-split-rom.yml` / `build-2512-split-rom.yml`.
+- The 25.12.1 image was built on `kernel_ref feat/le9uo-switch-zstd`. That
+  branch is the documented hang-prone kernel (see
+  `docs/evidence/wayne-warm-reboot-revert-20261219.md` and the 32/32 clean
+  reboots on `wayne/bar-base`). Its first warm reboot hung at the logo.
+
+`scripts/check-rom-provenance.py ROM.zip` reads the facts out of the zip:
+
+```
+$ python3 scripts/check-rom-provenance.py wayne-openwrt-rom.zip \
+      --expect-rootfs 25.12.1 --expect-kernel-ref wayne/bar-base
+openwrt_release 25.12.1
+wayne-build.json rootfs=25.12.1 source_run=50843901103
+kernel_ref      feat/le9uo-switch-zstd
+FAIL: kernel_ref feat/le9uo-switch-zstd != expected wayne/bar-base
+```
+
+Run it before every install; CI runs `scripts/test-rom-provenance.py` (synthetic
+zips: good / wrong kernel / 21.02.7 donor / no wayne-build.json).

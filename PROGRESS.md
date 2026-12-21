@@ -1,5 +1,16 @@
 # Wayne Pocket Modem — Progress
 
+**Latest verified update · 21 December 2026 (night)**
+
+**The reboot hang was my build mistake, not a new bug.** The image installed tonight hung on its first warm reboot exactly like the ones before it. The build's own provenance file said which kernel it carried: `kernel_ref feat/le9uo-switch-zstd`. That is the kernel branch this project's own evidence identifies as the hang-prone one — the branch is the documented reason the phone hangs at the logo on reboot. The images that survived 19/19 and 32/32 reboots were built on `wayne/bar-base`. So: wrong kernel branch, same class of mistake as the wrong rootfs earlier today.
+
+Two guards are now in place so this cannot happen silently again:
+
+- `scripts/check-rom-provenance.py` reads a ROM zip and prints what is really inside — `openwrt_release`, `wayne-build.json`, `kernel_ref`, `kernel_sha256` — and fails when the rootfs is the 21.02.7 donor or the kernel branch is not the one expected. It is run before any install and wired into CI (`scripts/test-rom-provenance.py`, 4 checks).
+- `build.yml` no longer builds or publishes a 21.02.7 image under the product ROM name.
+
+A new ROM is building from `wayne/bar-base` (build `50905103533`, kernel ref verified in the artifact) and the 25.12.1 split-ROM is assembling from it.
+
 **Latest verified update · 21 December 2026**
 
 The phone is back on `barbase22` and boots ImmortalWrt 25.12.1. On a good boot everything the goal needs is real, not assumed: the modem connects with a default route, and the PC's own Wi-Fi card scanned and saw the `ImmortalWrt` access point at 100% signal on channel 1 (hostapd `ENABLED`, `wlan0` inside `br-lan`). Wi-Fi is therefore working on this image.
