@@ -27,6 +27,26 @@ OUT=${OUT:-$PWD/reboot-hang-test.json}
 SSH_O="-F /dev/null -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
 PHONE_SSH="ssh -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $PHONE"
 
+# The PC keeps the phone's USB console in a log file (acm-bridge.py). When a
+# reboot hangs, the ONLY surviving evidence is what the phone printed after the
+# last good boot, so capture the byte offset before each reboot and dump the
+# delta afterwards. CONLOG="" disables it.
+CONLOG=${CONLOG:-/tmp/acm2.log}
+
+host() { # run a command on the bridge host itself
+	ssh $SSH_O -i "$KEY" "$HOST" "$1" 2>&1 | tr -d '\r' | grep -v Warning
+}
+
+conlog_size() {
+	[ -n "$CONLOG" ] || { echo 0; return; }
+	host "stat -c %s $CONLOG 2>/dev/null || echo 0" | grep -E '^[0-9]+$' | head -1
+}
+
+conlog_since() { # conlog_since <offset> <lines>
+	[ -n "$CONLOG" ] || return 0
+	host "tail -c +$(($1 + 1)) $CONLOG 2>/dev/null | strings | tail -$2"
+}
+
 phone() { # run a command on the phone through the bridge
 	ssh $SSH_O -i "$KEY" "$HOST" "$PHONE_SSH '$1' 2>&1" 2>&1 | tr -d '\r' | grep -v Warning
 }
@@ -65,6 +85,18 @@ rc=0
 while [ "$i" -le "$COUNT" ]; do
 	before=$(phone 'cut -d. -f1 /proc/uptime' | grep -E '^[0-9]+$' | head -1)
 	if [ -z "$before" ]; then
+		# A single failed sample is usually a transient on the PC's USB link
+		# (the host iface re-enumerates), not a dead phone. Retry before
+		# aborting the whole series.
+		n=0
+		while [ -z "$before" ] && [ $n -lt 8 ]; do
+			n=$((n + 1))
+			echo "phone not reachable yet before reboot $i (retry $n/8)" >&2
+			sleep 15
+			before=$(phone 'cut -d. -f1 /proc/uptime' | grep -E '^[0-9]+$' | head -1)
+		done
+	fi
+	if [ -z "$before" ]; then
 		echo "ERROR: phone not reachable before reboot $i" >&2
 		rc=1
 		break
@@ -83,6 +115,7 @@ while [ "$i" -le "$COUNT" ]; do
 		echo "pre-reboot $i: modem=${st:-?} routes=${rt:-?}"
 	fi
 	started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	consz=$(conlog_size)
 	phone 'reboot' >/dev/null
 	sleep 90
 	if up=$(wait_phone "$MAX_WAIT" "$before"); then
@@ -118,9 +151,18 @@ while [ "$i" -le "$COUNT" ]; do
 			"$sep" "$i" "$started" "$up" "$modem" "$routes" "$connected_at" "${peek:-?}" "${bind:-?}" "${heal:-?}" >> "$OUT"
 		echo "reboot $i: returned (uptime ${up}s, modem=${modem:-?}, routes=${routes:-?}, connected_at=${connected_at}, peek=${peek:-?}, bind=${bind:-?}, heal=${heal:-?})"
 	else
-		printf '%s{"n":%s,"started":"%s","outcome":"HUNG","waited":%s,"bridge_failures":%s}' \
-			"$sep" "$i" "$started" "$MAX_WAIT" "${BRIDGE_FAILS:-0}" >> "$OUT"
+		# A hang leaves the gadget alive but no shell. Dump whatever the phone
+		# printed after the last good boot so the stall point is visible.
+		conl=$(conlog_since "${consz:-0}" 120 | tr '\n' '|' | tr -d '"' | cut -c1-4000)
+		printf '%s{"n":%s,"started":"%s","outcome":"HUNG","waited":%s,"bridge_failures":%s,"console_after_reboot":"%s"}' \
+			"$sep" "$i" "$started" "$MAX_WAIT" "${BRIDGE_FAILS:-0}" "$conl" >> "$OUT"
 		echo "reboot $i: HUNG - no SSH within ${MAX_WAIT}s (bridge failures: ${BRIDGE_FAILS:-0}). Stopping cold; do not reflash or reboot again." >&2
+		if [ -n "$conl" ]; then
+			echo "--- console output after the reboot (${CONLOG}) ---" >&2
+			echo "$conl" | tr '|' '\n' >&2
+		else
+			echo "--- console was silent after the reboot ---" >&2
+		fi
 		rc=2
 		break
 	fi
