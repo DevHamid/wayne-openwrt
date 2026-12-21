@@ -1699,3 +1699,23 @@ FAIL: kernel_ref feat/le9uo-switch-zstd != expected wayne/bar-base
 
 Run it before every install; CI runs `scripts/test-rom-provenance.py` (synthetic
 zips: good / wrong kernel / 21.02.7 donor / no wayne-build.json).
+
+
+## sysntpd crash loop: ujail capability mismatch on the 4.19 kernel (2026-12-21)
+
+`logread` on 25.12.1: `Instance sysntpd::instance1 s in a crash loop 9 crashes, 0
+seconds since last crash`. Not config, not DNS: the stock `sysntpd` still calls
+`procd_add_jail` and passes `capabilities /etc/capabilities/ntpd.json`.
+
+The 25.12 SDK builds `ujail` against newer uapi headers (`CAP_LAST_CAP =
+CAP_CHECKPOINT_RESTORE = 40`) while the vendor 4.19 kernel's capability set stops
+at `CAP_AUDIT_READ = 37`. procd's capability drop loop therefore calls
+`prctl(PR_CAPBSET_DROP, 38)` -> `EINVAL`, ujail returns that errno and aborts
+before `execve`, so `ntpd` never starts and procd respawns it every 5 s.
+
+Same class already worked around for `dbus` (overlay) and `wpad`. The 25.12
+assemble had no override, so `overlay-openwrt/etc/init.d/sysntpd` now ships the
+stock script with only the jail/capabilities/user bundle removed (procd
+supervision, triggers and peer parsing untouched), installed by
+`assemble-2410.py:install_wayne_sysntpd`. Test:
+`test_sysntpd_override_drops_the_jail_bundle`.

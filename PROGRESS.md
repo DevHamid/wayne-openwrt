@@ -11,6 +11,8 @@ Two guards are now in place so this cannot happen silently again:
 
 A new ROM is building from `wayne/bar-base` (build `50905103533`, kernel ref verified in the artifact) and the 25.12.1 split-ROM is assembling from it.
 
+**Also fixed: the time service was crash-looping every boot.** `sysntpd` logged `in a crash loop 9 crashes, 0 seconds since last crash`. Cause: the stock script still asks procd to run `ntpd` inside a jailed (ujail) sandbox with a capability list, and on this 4.19 kernel the sandbox helper aborts before `ntpd` ever starts — the 25.12 toolchain assumes a newer kernel capability set than this kernel has. The image now ships the same script with only the sandbox bundle removed (supervision kept), the same workaround already used for `dbus` and `wpad`.
+
 **Latest verified update · 21 December 2026**
 
 The phone is back on `barbase22` and boots ImmortalWrt 25.12.1. On a good boot everything the goal needs is real, not assumed: the modem connects with a default route, and the PC's own Wi-Fi card scanned and saw the `ImmortalWrt` access point at 100% signal on channel 1 (hostapd `ENABLED`, `wlan0` inside `br-lan`). Wi-Fi is therefore working on this image.
