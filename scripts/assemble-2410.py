@@ -919,6 +919,16 @@ def install_wayne_dbus(repo, root):
     copy(repo, root, 'overlay-openwrt/etc/init.d/dbus', 'etc/init.d/dbus')
 
 
+def install_wayne_sysntpd(repo, root):
+    """Stock sysntpd minus the ujail bundle: procd_add_jail aborts on this kernel.
+
+    The 25.12 SDK builds ujail with CAP_LAST_CAP=40 while the vendor 4.19 kernel
+    stops at CAP_AUDIT_READ (37), so the capability drop loop fails and ntpd
+    never execs - procd logs 'in a crash loop N crashes, 0 seconds since last
+    crash' every 5 s. Same workaround as dbus and wpad."""
+    copy(repo, root, 'overlay-openwrt/etc/init.d/sysntpd', 'etc/init.d/sysntpd')
+
+
 def install_wayne_power_storage(repo, root):
     """Ship default-enabled charge inhibition and non-destructive Android media exposure."""
     paths = (
@@ -1281,6 +1291,7 @@ def main():
     install_wayne_router(root, repo)
     packages += install_modem(root)
     install_wayne_dbus(repo, root)
+    install_wayne_sysntpd(repo, root)
     # ModemManager's package init script is installed, but it must not be
     # boot-enabled independently of DPM. Remove inherited/package-generated
     # enable links; wayne-dpm-open starts it after the confirmed endpoint open.

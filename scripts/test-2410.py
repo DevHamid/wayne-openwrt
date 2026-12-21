@@ -167,6 +167,23 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn('booting root anyway', gadget)
         self.assertNotIn('bootstrap_fatal', gadget)
 
+    def test_sysntpd_override_drops_the_jail_bundle(self):
+        # The vendor 4.19 kernel's capability set ends at CAP_AUDIT_READ (37) while
+        # the 25.12 SDK builds ujail with CAP_LAST_CAP=40, so procd_add_jail's
+        # capability drop aborts before exec and ntpd never starts: procd logs
+        # 'in a crash loop N crashes, 0 seconds since last crash'. The override
+        # must keep the stock script but drop the jail/capabilities/user bundle,
+        # and the assembler must install it on the ROM.
+        sh = (BASE / 'overlay-openwrt/etc/init.d/sysntpd').read_text()
+        self.assertNotIn('procd_add_jail', sh)
+        self.assertNotIn('capabilities /etc/capabilities/ntpd.json', sh)
+        self.assertNotIn('procd_set_param user ntp', sh)
+        self.assertIn('procd_open_instance', sh)
+        self.assertIn('procd_set_param respawn', sh)
+        asm = (BASE / 'scripts/assemble-2410.py').read_text()
+        self.assertIn("'overlay-openwrt/etc/init.d/sysntpd', 'etc/init.d/sysntpd'", asm)
+        self.assertIn('install_wayne_sysntpd(repo, root)', asm)
+
     def test_usb_gadget_service_retries_a_missing_ecm_netdev(self):
         # A boot that loses the ECM netdev leaves no management path at all,
         # so the service must retry the gadget instead of returning silently.
