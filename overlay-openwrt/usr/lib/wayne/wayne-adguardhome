@@ -1,0 +1,13 @@
+#!/bin/sh
+# Intentionally opt into first-run setup; never rewrite dnsmasq or an AGH YAML.
+set -e
+case "${1:-}" in
+	start)
+		uci -q set adguardhome.config.enabled='1'
+		uci -q commit adguardhome
+		/etc/init.d/adguardhome disable
+		/etc/init.d/adguardhome enable
+		/etc/init.d/adguardhome start
+		;;
+	*) echo 'usage: wayne-adguardhome start' >&2; exit 2 ;;
+esac

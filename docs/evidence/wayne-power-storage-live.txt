@@ -1,0 +1,160 @@
+=== real ubus enable at 100 ===
+{
+	"ok": true,
+	"supported": true,
+	"enabled": true,
+	"limit": 100,
+	"hysteresis": 5,
+	"capacity": 100,
+	"usb_present": true,
+	"inhibited": true,
+	"owned": true,
+	"bypass": false,
+	"battery_status": "Full",
+	"input_suspend": 0,
+	"main_fcc_ua": 0,
+	"detail": "Charge-current inhibition only; battery remains connected. USB power can be supplemented by the battery under load."
+}
+=== independent readback, after one daemon interval ===
+{
+	"ok": true,
+	"supported": true,
+	"enabled": true,
+	"limit": 100,
+	"hysteresis": 5,
+	"capacity": 100,
+	"usb_present": true,
+	"inhibited": true,
+	"owned": true,
+	"bypass": false,
+	"battery_status": "Charging",
+	"input_suspend": 0,
+	"main_fcc_ua": 0,
+	"detail": "Charge-current inhibition only; battery remains connected. USB power can be supplemented by the battery under load."
+}
+/sys/class/qcom-battery/restrict_chg=1
+/sys/class/qcom-battery/restrict_cur=0
+/sys/class/power_supply/battery/current_now=-29296
+/sys/class/power_supply/usb/present=1
+/sys/class/power_supply/pc_port/online=1
+/sys/class/power_supply/usb/input_current_now=236894
+{
+	"wayne-charge": {
+		"instances": {
+			"instance1": {
+				"running": true,
+				"pid": 20319,
+				"command": [
+					"/usr/lib/wayne/charge-loop"
+				],
+				"term_timeout": 15,
+				"respawn": {
+					"threshold": 3600,
+					"timeout": 5,
+					"retry": 5
+				}
+			}
+		}
+	}
+}
+{
+	"ok": true,
+	"supported": true,
+	"enabled": false,
+	"limit": 80,
+	"hysteresis": 5,
+	"capacity": 100,
+	"usb_present": true,
+	"inhibited": false,
+	"owned": false,
+	"bypass": false,
+	"battery_status": "Charging",
+	"input_suspend": 0,
+	"main_fcc_ua": 3000000,
+	"detail": "Charge-current inhibition only; battery remains connected. USB power can be supplemented by the battery under load."
+}
+RESTORED restrict_chg=0 restrict_cur=1000000
+=== storage idempotence and native LuCI mount inventory ===
+{
+	"result": [
+		{
+			"device": "devtmpfs",
+			"mount": "/dev",
+			"size": 524288,
+			"avail": 524288,
+			"free": 524288
+		},
+		{
+			"device": "tmpfs",
+			"mount": "/tmp",
+			"size": 1905500160,
+			"avail": 1898053632,
+			"free": 1898053632
+		},
+		{
+			"device": "/dev/mmcblk0p61",
+			"mount": "/",
+			"size": 6167257088,
+			"avail": 5604986880,
+			"free": 5939720192
+		},
+		{
+			"device": "tmpfs",
+			"mount": "/tmp",
+			"size": 1905500160,
+			"avail": 1898053632,
+			"free": 1898053632
+		},
+		{
+			"device": "tmpfs",
+			"mount": "/dev",
+			"size": 524288,
+			"avail": 524288,
+			"free": 524288
+		},
+		{
+			"device": "/dev/mmcblk0p56",
+			"mount": "/mnt/wayne-modem-firmware",
+			"size": 201244672,
+			"avail": 88932352,
+			"free": 88932352
+		},
+		{
+			"device": "/dev/mmcblk0p56",
+			"mount": "/mnt/mmcblk0p56",
+			"size": 201244672,
+			"avail": 88932352,
+			"free": 88932352
+		},
+		{
+			"device": "/dev/mmcblk0p64",
+			"mount": "/mnt/wayne-userdata",
+			"size": 51717160960,
+			"avail": 50853560320,
+			"free": 51004555264
+		},
+		{
+			"device": "/dev/mmcblk0p64",
+			"mount": "/mnt/sdcard",
+			"size": 51717160960,
+			"avail": 50853560320,
+			"free": 51004555264
+		}
+	]
+}
+=== no active overlay/userdata alias ===
+/dev/mmcblk0p61 / ext4 rw,noatime 0 0
+/dev/mmcblk0p64 /mnt/wayne-userdata ext4 ro,nosuid,nodev,noexec,noatime,norecovery,resgid=1065 0 0
+/dev/mmcblk0p64 /mnt/sdcard ext4 ro,nosuid,nodev,noexec,noatime,norecovery,resgid=1065 0 0
+=== readonly write rejection ===
+PASS media write refused
+=== service stop/start reversible mounts ===
+/dev/mmcblk0p64 /mnt/wayne-userdata ext4 ro,nosuid,nodev,noexec,noatime,norecovery,resgid=1065 0 0
+/dev/mmcblk0p64 /mnt/sdcard ext4 ro,nosuid,nodev,noexec,noatime,norecovery,resgid=1065 0 0
+f8b51fa6-ed3c-4413-a461-83d0aecaa565
+
+STDERR:
+Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.
+Warning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.
+
+RC=0

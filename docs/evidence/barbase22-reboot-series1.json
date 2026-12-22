@@ -1,0 +1,2 @@
+{"test":"reboot-hang","reboots":[
+{"n":1,"started":"2026-12-21T08:13:27Z","outcome":"HUNG","waited":900,"bridge_failures":0}]}

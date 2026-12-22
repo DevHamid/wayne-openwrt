@@ -1,0 +1,6 @@
+#!/bin/sh
+# The requested home dashboard uses the installed shadcn theme.
+[ -f /www/luci-static/shadcn/main.css ] || exit 0
+uci -q set luci.main.mediaurlbase='/luci-static/shadcn'
+uci -q commit luci
+exit 0

@@ -1,0 +1,274 @@
+{
+  "date_utc": "2026-12-07",
+  "reported_client": {
+    "supports_2ghz": true,
+    "supports_5ghz": true,
+    "basis": "user confirmation",
+    "model": null,
+    "own_fresh_scan_available": false
+  },
+  "observer": {
+    "adapter": "AR9462",
+    "driver": "ath9k",
+    "interface": "wlp3s0",
+    "regdomain": "US",
+    "ch36_no_ir": true,
+    "manual_scan_authorized": false,
+    "automatic_scans_observed": true,
+    "connection_changed": false
+  },
+  "scan_batches": [
+    {
+      "source_log": "ch36-followup-observe-20261207T175037Z.log",
+      "initial": {
+        "utc": "2026-12-07T17:46:37.715082+00:00",
+        "lastscan_ms": 8536708,
+        "scan_age": 86.733,
+        "frequency_counts": {
+          "5785": 2,
+          "5180": 1,
+          "2437": 3,
+          "2462": 1,
+          "2412": 1
+        },
+        "targets": [
+          {
+            "ssid": "ImmortalWrt",
+            "bssid": "C4:52:67:A5:C8:27",
+            "freq": 5180,
+            "strength": 100,
+            "last_seen": 8529,
+            "age": 94.441
+          }
+        ]
+      },
+      "final": {
+        "utc": "2026-12-07T17:50:37.965954+00:00",
+        "lastscan_ms": 8847400,
+        "scan_age": 16.283,
+        "frequency_counts": {
+          "5785": 2,
+          "5180": 1,
+          "2437": 2,
+          "2462": 1,
+          "2412": 2
+        },
+        "targets": [
+          {
+            "ssid": "ImmortalWrt",
+            "bssid": "C4:52:67:A5:C8:27",
+            "freq": 5180,
+            "strength": 100,
+            "last_seen": 8840,
+            "age": 23.683
+          }
+        ]
+      },
+      "completed_new_scan": true,
+      "target_last_seen_advanced": true
+    },
+    {
+      "source_log": "ch36-followup-observe-20261207T175538Z.log",
+      "initial": {
+        "utc": "2026-12-07T17:52:38.433296+00:00",
+        "lastscan_ms": 8847400,
+        "scan_age": 136.76,
+        "frequency_counts": {
+          "5785": 2,
+          "5180": 1,
+          "2437": 2,
+          "2462": 1,
+          "2412": 2
+        },
+        "targets": [
+          {
+            "ssid": "ImmortalWrt",
+            "bssid": "C4:52:67:A5:C8:27",
+            "freq": 5180,
+            "strength": 100,
+            "last_seen": 8840,
+            "age": 144.16
+          }
+        ]
+      },
+      "final": {
+        "utc": "2026-12-07T17:55:38.612781+00:00",
+        "lastscan_ms": 9158139,
+        "scan_age": 6.191,
+        "frequency_counts": {
+          "5785": 2,
+          "5180": 1,
+          "2462": 2,
+          "2437": 1,
+          "2412": 2
+        },
+        "targets": [
+          {
+            "ssid": "ImmortalWrt",
+            "bssid": "C4:52:67:A5:C8:27",
+            "freq": 5180,
+            "strength": 100,
+            "last_seen": 9151,
+            "age": 13.33
+          }
+        ]
+      },
+      "completed_new_scan": true,
+      "target_last_seen_advanced": true
+    },
+    {
+      "source_log": "ch36-followup-observe-20261207T180111Z.log",
+      "initial": {
+        "utc": "2026-12-07T17:56:40.935840+00:00",
+        "lastscan_ms": 9158139,
+        "scan_age": 68.528,
+        "frequency_counts": {
+          "5785": 2,
+          "5180": 1,
+          "2462": 2,
+          "2437": 1,
+          "2412": 2
+        },
+        "targets": [
+          {
+            "ssid": "ImmortalWrt",
+            "bssid": "C4:52:67:A5:C8:27",
+            "freq": 5180,
+            "strength": 100,
+            "last_seen": 9151,
+            "age": 75.667
+          }
+        ]
+      },
+      "final": {
+        "utc": "2026-12-07T18:01:11.228003+00:00",
+        "lastscan_ms": 9468819,
+        "scan_age": 28.127,
+        "frequency_counts": {
+          "5785": 2,
+          "5180": 1,
+          "2437": 1,
+          "2462": 1,
+          "2412": 2
+        },
+        "targets": [
+          {
+            "ssid": "ImmortalWrt",
+            "bssid": "C4:52:67:A5:C8:27",
+            "freq": 5180,
+            "strength": 100,
+            "last_seen": 9461,
+            "age": 35.946
+          }
+        ]
+      },
+      "completed_new_scan": true,
+      "target_last_seen_advanced": true
+    },
+    {
+      "source_log": "ch36-followup-observe-20261207T180617Z.log",
+      "initial": {
+        "utc": "2026-12-07T18:03:46.835885+00:00",
+        "lastscan_ms": 9468819,
+        "scan_age": 183.745,
+        "frequency_counts": {
+          "5785": 2,
+          "5180": 1,
+          "2437": 1,
+          "2462": 1,
+          "2412": 2
+        },
+        "targets": [
+          {
+            "ssid": "ImmortalWrt",
+            "bssid": "C4:52:67:A5:C8:27",
+            "freq": 5180,
+            "strength": 100,
+            "last_seen": 9461,
+            "age": 191.564
+          }
+        ]
+      },
+      "final": {
+        "utc": "2026-12-07T18:06:16.971866+00:00",
+        "lastscan_ms": 9779487,
+        "scan_age": 23.206,
+        "frequency_counts": {
+          "5785": 2,
+          "2462": 2,
+          "2437": 1,
+          "2412": 2
+        },
+        "targets": []
+      },
+      "completed_new_scan": true,
+      "target_last_seen_advanced": false,
+      "interpretation": "No target at fresh scan, but subsequent AP read reaches a different boot at uptime39.68 with hostapd absent. This is a startup-interrupted negative, not stable-AP invisibility."
+    }
+  ],
+  "scan_batch_count": 4,
+  "trials": [
+    {
+      "source_log": "ch36-followup-trial-width-20261207T175233Z.log",
+      "field": "htmode",
+      "boot_id": "478dace5-36c6-4454-a4dc-31e22a4fe70b",
+      "snapshot_count": 3,
+      "first_uptime_seconds": 145.76,
+      "last_uptime_seconds": 175.82,
+      "phone_wall_clock_unreliable": true,
+      "hostapd_enabled_snapshots": 3,
+      "phone_ssh_exit": 255,
+      "timed_rollback_completed": false
+    },
+    {
+      "source_log": "ch36-followup-trial-country-20261207T175621Z.log",
+      "field": "country",
+      "boot_id": "309e549a-eac3-4c58-a497-a99dbdf812fe",
+      "snapshot_count": 17,
+      "first_uptime_seconds": 202.65,
+      "last_uptime_seconds": 443.13,
+      "phone_wall_clock_unreliable": true,
+      "hostapd_enabled_snapshots": 17,
+      "phone_ssh_exit": 255,
+      "timed_rollback_completed": false
+    }
+  ],
+  "trial_count": 2,
+  "width_conclusion": "VHT40/op_class116/center38 reached ENABLED; reboot before fresh external scan; later positive scan is VHT80 and does not validate VHT40.",
+  "country_conclusion": "UCI country removed; generated country_code/ieee80211d absent; effective global and PHY CN unchanged. Fresh positive PC reception during trial; no causal improvement over baseline demonstrated. Actual CN-to-US/00 change not performed.",
+  "kernel_bss": {
+    "acquisition_utc": "2026-12-07T17:55:51.036634+00:00",
+    "bssid": "c4:52:67:a5:c8:27",
+    "freq_mhz": 5180,
+    "seen_ms_ago": 26263,
+    "signal_mbm": -3900,
+    "vht_operation_hex": "012a00feff",
+    "country_ie_in_returned_ie_set": false
+  },
+  "restoration": {
+    "final_readback_log": "ch36-followup-final-20261207T180720Z.log",
+    "boot_id": "ce85e951-06ef-4c1f-866e-e88100fbfa8f",
+    "uptime_seconds": 98.54,
+    "hostapd_status": "ENABLED",
+    "modem_state": "connected",
+    "persisted_wireless_sha256": "80816f9b94fb9b68a21dc94623b435ee32f4b336df3945191c05682e20a84e22",
+    "pending_wireless_changes": 0,
+    "htmode": "VHT80",
+    "country": "CN",
+    "method": "uncommitted changes discarded on reboot; exact config hash and UCI read back",
+    "permanent_change": false
+  },
+  "reboots": {
+    "issued_by_investigation": false,
+    "cause_known": false,
+    "pstore_empty_on_sampled_boot": true
+  },
+  "acceptance": {
+    "root_cause_identified": false,
+    "dual_band_observer_reception_verified": true,
+    "affected_client_reception_or_join_verified": false,
+    "vht40_external_comparison_completed": false,
+    "effective_country_change_tested": false,
+    "permanent_fix_applied": false
+  }
+}

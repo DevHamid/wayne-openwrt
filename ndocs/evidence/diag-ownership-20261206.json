@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-06",
+  "repo_baseline": "7d91cc9cc90aeada7952104e299a027812d43880",
+  "kernel_source": "DevHamid/LKGeek_sdm660",
+  "kernel_ref": "debug/wayne-wlan-sfr-v2",
+  "kernel_sha": "d7504033b3ce71586fdeaeb19ceb44cea169456b",
+  "core_blob": "de2a572fc677033842a68be4881e871463d127c5",
+  "identical_diag_ref": {
+    "branch": "adios-wayne",
+    "sha": "f6721685969a5ee5210ff8630821d9441a6e5be0"
+  },
+  "bridge_observation": {
+    "pc": "100.86.22.114",
+    "adb_serial": "ed0cc268",
+    "state": "recovery",
+    "kernel": "4.19.259-Miku-gd0f131",
+    "openwrt_ssh": "timed out",
+    "pstore_entries_observed": 0
+  },
+  "exact_historical_owner_pid": null,
+  "modem_boot_attempted": false,
+  "kernel_build_attempted": false,
+  "boot_rootfs_flash_attempted": false,
+  "nv_efs_write_attempted": false,
+  "lte_verified": false,
+  "verification_scope": "Host-only extracted code and ioctl shims; source patch applicability; NOT kernel compilation, concurrency, modem, or LTE validation",
+  "tests": {
+    "vendor_lifecycle": {
+      "exit_code": 0,
+      "output": "PASS: fresh claim installs caller in AP RAM map\nPASS: foreign caller rejected; original owner preserved\nREPRODUCED: vendor same-owner retry returns success but unmaps modem\nREPRODUCED: LSM_DEINIT queues DEINIT; read removes the current client\nREPRODUCED: ioctl can recreate an MD owner after client removal (ghost)\nPASS: modeled new driver lifetime has no surviving owner\nSOURCE: /opt/data/profiles/shifu/cache/scratch/wayne-diag-rca-20261206/kernel\nLIMIT: extracted-code sequential harness; not a kernel/concurrency/modem test"
+    },
+    "candidate_idempotence": {
+      "exit_code": 0,
+      "output": "PASS: fresh claim installs caller in AP RAM map\nPASS: foreign caller rejected; original owner preserved\nPASS: candidate patch preserves same-owner retry\nPASS: candidate patch preserves owned-subset retry\nREPRODUCED: LSM_DEINIT queues DEINIT; read removes the current client\nREPRODUCED: ioctl can recreate an MD owner after client removal (ghost)\nPASS: modeled new driver lifetime has no surviving owner\nSOURCE: /opt/data/profiles/shifu/cache/scratch/wayne-diag-rca-20261206/kernel\nLIMIT: extracted-code sequential harness; not a kernel/concurrency/modem test"
+    },
+    "query_probe": {
+      "exit_code": 0,
+      "output": "PASS: --help requires no DIAG device\nPASS: owner_mask=0 exit=0; only query ioctls; unsafe ALL shortcut excluded\nPASS: owner_mask=0x2 exit=0; only query ioctls; unsafe ALL shortcut excluded\nPASS: owner_mask=0x3 exit=0; only query ioctls; unsafe ALL shortcut excluded\nPASS: owner_mask=0xff exit=2; only query ioctls; unsafe ALL shortcut excluded\nLIMIT: userspace ioctl-shim test, not on-device ownership evidence"
+    },
+    "candidate_userspace": {
+      "exit_code": 0,
+      "output": "PASS: normal exit=0; one claim, correct ABI, no LSM_DEINIT/COMMAND_REG\nPASS: claim-fail exit=1; one claim, correct ABI, no LSM_DEINIT/COMMAND_REG\nPASS: read-einval exit=1; one claim, correct ABI, no LSM_DEINIT/COMMAND_REG\nLIMIT: mocked device calls; no claim of modem stability or LTE packets"
+    },
+    "patch_application": {
+      "exit_code": 0,
+      "output": ""
+    }
+  }
+}

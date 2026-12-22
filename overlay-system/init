@@ -1,0 +1,239 @@
+#!/bin/busybox-static sh
+# /init -- M9 SYSTEM bootstrap (kernel on boot, OS on system, like Android).
+#
+# This replaces the OS-carrying initramfs. The boot partition now holds ONLY
+# the kernel (14.9MB) plus this tiny static bootstrap. It does one job:
+#   mount the system partition (p61), then switch_root into it.
+# OpenWrt's procd (/sbin/init) then owns the real root. Config lives on the
+# writable SYSTEM tree; staged OTA explicitly preserves /etc/config in RAM.
+#
+# Why NOT root= on the cmdline: pack-boot-root.py's appended root= made the
+# kernel try to mount the target as root BEFORE /init ran, and it panicked
+# (v0.9.4). The donor cmdline is preserved verbatim; /init does the mount.
+#
+# Why static busybox: OpenWrt's /bin/sh is a symlink to its *dynamic* busybox
+# needing the musl loader. If that chain fails before switch_root the kernel
+# panics "Requested init /init failed" with no output. A static shell cannot.
+
+mount -t devtmpfs devtmpfs /dev      2>/dev/null
+
+[ -e /dev/console ] || mknod -m 600 /dev/console c 5 1
+[ -e /dev/null    ] || mknod -m 666 /dev/null    c 1 3
+
+bootstrap_fatal() {
+    echo "bootstrap: FATAL -- $*" > /dev/console
+    echo "bootstrap: rescue shell; system handoff stopped" > /dev/console
+    while true; do
+        [ -e /dev/ttyGS0 ] && /bin/sh < /dev/ttyGS0 > /dev/ttyGS0 2>&1 || /bin/sh
+        echo "bootstrap: rescue shell exited -- respawning" > /dev/console
+        sleep 1
+    done
+}
+
+echo "bootstrap: M9 /init reached PID 1" > /dev/console
+
+mount -t proc proc /proc 2>/dev/null || bootstrap_fatal "mount proc failed"
+mount -t sysfs sysfs /sys 2>/dev/null || bootstrap_fatal "mount sysfs failed"
+mount -t devpts devpts /dev/pts 2>/dev/null || \
+    echo "bootstrap: WARNING mount devpts failed" > /dev/console
+mount -t tmpfs tmpfs /tmp 2>/dev/null || \
+    echo "bootstrap: WARNING mount tmpfs failed" > /dev/console
+
+# --- 1. Build the USB gadget with a HARD TIME LIMIT --------------------------
+# The builder must be bounded. Writing the UDC name is a kernel call: on this
+# dwc3-msm tree it can block indefinitely (observed: ACM node and ECM netdev
+# appear, the ECM never gets carrier, and nothing after this line ever runs -
+# no mount, no switch_root, no network, and the console answers nothing because
+# PID 1 is inside the write, not in a rescue shell). Booting without USB is
+# recoverable - Wi-Fi AP and the modem still come up, and the procd
+# usb-gadget service retries the build - while a wedged PID 1 is a dead phone.
+# The background builder was previously killed by switch_root; the completion
+# marker lets us distinguish "finished" from "gave up waiting" without needing
+# a kill applet (this BusyBox has none installed).
+if [ -r /usb-gadget.sh ]; then
+    echo "bootstrap: USB gadget setup starting (bounded)" > /dev/console
+    echo "bootstrap: USB gadget setup starting (bounded)" > /dev/kmsg 2>/dev/null || true
+    . /usb-gadget.sh
+    rm -f /tmp/gadget.done
+    ( usb_gadget_up; : > /tmp/gadget.done ) &
+    n=0
+    while [ ! -e /tmp/gadget.done ] && [ $n -lt 30 ]; do
+        sleep 1; n=$((n+1))
+    done
+    if [ -e /tmp/gadget.done ]; then
+        echo "bootstrap: USB gadget setup complete (${n}s)" > /dev/console
+    else
+        echo "bootstrap: WARNING gadget build exceeded ${n}s; booting root anyway" > /dev/console
+        echo "bootstrap: WARNING gadget build exceeded ${n}s; booting root anyway" > /dev/kmsg 2>/dev/null || true
+    fi
+else
+    echo "bootstrap: WARNING /usb-gadget.sh missing" > /dev/console
+fi
+
+# --- 2. Locate the system partition by PARTNAME (not fixed p#) -------------
+echo "bootstrap: locating system partition (PARTNAME=system)" > /dev/console
+TARGET=
+for p in /sys/class/block/mmcblk0p*; do
+    n=$(sed -n 's/^PARTNAME=//p' "$p/uevent" 2>/dev/null)
+    if [ "$n" = "system" ]; then
+        # /sys/class/block/mmcblk0p61 -> /dev/mmcblk0p61
+        TARGET=/dev/$(basename "$p")
+        break
+    fi
+done
+[ -n "$TARGET" ] || bootstrap_fatal "system partition not found (PARTNAME=system)"
+[ -b "$TARGET" ] || bootstrap_fatal "$TARGET is not a block device"
+
+echo "bootstrap: system partition is $TARGET" > /dev/console
+echo "bootstrap: system partition is $TARGET" > /dev/kmsg 2>/dev/null || true
+
+# --- 3. Mount system -------------------------------------------------------
+MNT=/mnt/system
+mkdir -p "$MNT"
+echo "bootstrap: mounting $TARGET" > /dev/kmsg 2>/dev/null || true
+mount -t ext4 "$TARGET" "$MNT" 2>/dev/null || \
+    bootstrap_fatal "mount $MNT failed (system not formatted ext4?)"
+
+# --- 3b. Staged OTA install (wayne-ota) ------------------------------------
+# Runs before the /sbin/init check because the live system staged this update.
+# The tarball is verified in RAM first, so a corrupt download can never leave
+# the device without a bootable rootfs. The previous tree and boot image are
+# kept in RAM for a real rollback if the new tree fails verification.
+OTA_FLAG="$MNT/wayne-ota/install.flag"
+if [ -f "$OTA_FLAG" ]; then
+    echo "bootstrap: OTA staged update detected" > /dev/console
+    # install.flag is data written from a downloaded manifest, never shell code.
+    version=$(sed -n 's/^version=//p' "$OTA_FLAG" | head -n 1)
+    rootfs_sha256=$(sed -n 's/^rootfs_sha256=//p' "$OTA_FLAG" | head -n 1)
+    [ -n "$rootfs_sha256" ] || bootstrap_fatal "OTA: flag has no rootfs_sha256"
+    cp "$MNT/wayne-ota/rootfs.tar.gz" /tmp/rootfs.tar.gz || \
+        bootstrap_fatal "OTA: cannot copy rootfs to RAM; old system left intact"
+    got=$(sha256sum /tmp/rootfs.tar.gz | cut -d' ' -f1)
+    [ "$got" = "$rootfs_sha256" ] || \
+        bootstrap_fatal "OTA: rootfs checksum mismatch; old system left intact"
+    tar -tzf /tmp/rootfs.tar.gz > /tmp/ota.list 2>/dev/null || \
+        bootstrap_fatal "OTA: archive unreadable; old system left intact"
+    for e in ./sbin/init ./etc/wayne-build.json ./lib/ld-musl-aarch64.so.1; do
+        grep -Fxq "$e" /tmp/ota.list || \
+            bootstrap_fatal "OTA: archive missing $e; old system left intact"
+    done
+
+    echo "bootstrap: OTA verified $version; saving rollback copies" > /dev/console
+    tar -czf /tmp/prev-rootfs.tar.gz -C "$MNT" . 2>/dev/null || \
+        bootstrap_fatal "OTA: rollback backup failed; old system left intact"
+    if [ -f "$MNT/wayne-ota/boot.prev" ]; then
+        cp "$MNT/wayne-ota/boot.prev" /tmp/boot.prev
+    fi
+    # Restore sysupgrade's full -c/keep.d archive, not only UCI files.
+    preserve_config=$(sed -n 's/^preserve_config=//p' "$OTA_FLAG" | head -n 1)
+    config_sha256=$(sed -n 's/^config_sha256=//p' "$OTA_FLAG" | head -n 1)
+    sysupgrade_config_saved=0
+    if [ -n "$config_sha256" ]; then
+        cp "$MNT/wayne-ota/config.tgz" /tmp/sysupgrade-config.tgz || \
+            bootstrap_fatal "OTA: cannot copy sysupgrade config; old system left intact"
+        got=$(sha256sum /tmp/sysupgrade-config.tgz | cut -d' ' -f1)
+        [ "$got" = "$config_sha256" ] || \
+            bootstrap_fatal "OTA: config checksum mismatch; old system left intact"
+        tar -tzf /tmp/sysupgrade-config.tgz >/dev/null 2>&1 || \
+            bootstrap_fatal "OTA: config archive unreadable; old system left intact"
+        sysupgrade_config_saved=1
+    fi
+    # SYSTEM is the writable root, not a userdata-backed overlay. Save config
+    # separately so user settings overwrite shipped defaults after extraction.
+    config_saved=0
+    if [ "$preserve_config" != 0 ] && [ -d "$MNT/etc/config" ]; then
+        tar -czf /tmp/config.prev.tar.gz -C "$MNT" etc/config 2>/dev/null || \
+            bootstrap_fatal "OTA: config backup failed; old system left intact"
+        config_saved=1
+    fi
+    # Preserve the crash-guard state and any retained pstore crash evidence so a
+    # fresh OTA does not reset the consecutive-failure counter mid-recovery.
+    crash_state_saved=0
+    if [ -d "$MNT/wayne-state" ] && [ -f "$MNT/wayne-state/modem-fail-count" ]; then
+        tar -czf /tmp/crashstate.prev.tar.gz -C "$MNT" wayne-state 2>/dev/null && \
+            crash_state_saved=1
+    fi
+    last_crash_saved=0
+    if [ -d "$MNT/wayne-last-crash" ] && [ -n "$(ls -A "$MNT/wayne-last-crash" 2>/dev/null)" ]; then
+        tar -czf /tmp/lastcrash.prev.tar.gz -C "$MNT" wayne-last-crash 2>/dev/null && \
+            last_crash_saved=1
+    fi
+
+    echo "bootstrap: OTA replacing system tree" > /dev/console
+    rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
+    if ! tar -xzf /tmp/rootfs.tar.gz -C "$MNT" ||
+       ! { [ "$config_saved" = 0 ] || tar -xzpf /tmp/config.prev.tar.gz -C "$MNT"; } ||
+       ! { [ "$sysupgrade_config_saved" = 0 ] || tar -xzpf /tmp/sysupgrade-config.tgz -C "$MNT"; } ||
+       ! { [ "$crash_state_saved" = 0 ] || tar -xzpf /tmp/crashstate.prev.tar.gz -C "$MNT"; } ||
+       ! { [ "$last_crash_saved" = 0 ] || tar -xzpf /tmp/lastcrash.prev.tar.gz -C "$MNT"; }; then
+        echo "bootstrap: OTA extraction or config restore failed, rolling back" > /dev/console
+        rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
+        tar -xzf /tmp/prev-rootfs.tar.gz -C "$MNT" 2>/dev/null
+        /bin/busybox-static sync
+        bootstrap_fatal "OTA extraction failed; previous system restored, reboot required"
+    fi
+    /bin/busybox-static sync
+
+    if [ ! -x "$MNT/sbin/init" ] || [ ! -e "$MNT/lib/ld-musl-aarch64.so.1" ]; then
+        echo "bootstrap: OTA verification failed, rolling back" > /dev/console
+        rm -rf "$MNT"/* "$MNT"/.[!.]* 2>/dev/null
+        tar -xzf /tmp/prev-rootfs.tar.gz -C "$MNT" 2>/dev/null
+        if [ -f /tmp/boot.prev ]; then
+            BOOTDEV=
+            for p in /sys/class/block/mmcblk0p*; do
+                if [ "$(sed -n 's/^PARTNAME=//p' "$p/uevent" 2>/dev/null)" = boot ]; then
+                    BOOTDEV=/dev/$(basename "$p"); break
+                fi
+            done
+            [ -n "$BOOTDEV" ] && dd if=/tmp/boot.prev of="$BOOTDEV" bs=1M conv=fsync 2>/dev/null
+        fi
+        /bin/busybox-static sync
+        bootstrap_fatal "OTA tree invalid; previous system and boot restored, reboot required"
+    fi
+
+    rm -rf "$MNT/wayne-ota" /tmp/rootfs.tar.gz /tmp/prev-rootfs.tar.gz /tmp/config.prev.tar.gz /tmp/sysupgrade-config.tgz /tmp/crashstate.prev.tar.gz /tmp/lastcrash.prev.tar.gz /tmp/ota.list /tmp/boot.prev
+    /bin/busybox-static sync
+    echo "bootstrap: OTA $version installed" > /dev/console
+fi
+
+[ -x "$MNT/sbin/init" ] || bootstrap_fatal "$MNT has no /sbin/init executable"
+
+# --- 3c. Persist pstore (console-ramoops*) onto SYSTEM before switch_root ----
+# The NEXT hang must be capturable. The kernel writes the PREVIOUS boot's
+# panic/console into /sys/fs/pstore; copy it to /wayne-last-crash on the
+# SYSTEM partition while we are still mounted here, then clear the source so a
+# stale dump is not re-copied on a later clean boot.
+if [ -d /sys/fs/pstore ]; then
+    # Ensure the pstore filesystem is mounted (the kernel registers ramoops,
+    # but userland must mount it before /sys/fs/pstore shows entries).
+    mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+    if ls /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* \
+        >/dev/null 2>&1; then
+        mkdir -p "$MNT/wayne-last-crash"
+        cp -f /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* \
+            "$MNT/wayne-last-crash/" 2>/dev/null
+        rm -f /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* \
+            2>/dev/null
+        umount /sys/fs/pstore 2>/dev/null
+        echo "bootstrap: pstore persisted to /wayne-last-crash" > /dev/console
+    else
+        umount /sys/fs/pstore 2>/dev/null
+    fi
+fi
+
+echo "bootstrap: system mounted; /sbin/init present" > /dev/console
+echo "bootstrap: system mounted; /sbin/init present" > /dev/kmsg 2>/dev/null || true
+
+# --- 4. Hand off (mount --move + switch_root, same as installer) -----------
+mkdir -p "$MNT/dev" "$MNT/proc" "$MNT/sys" "$MNT/tmp"
+mount --move /dev  "$MNT/dev"   2>/dev/null || bootstrap_fatal "move /dev failed"
+mount --move /proc "$MNT/proc"  2>/dev/null || bootstrap_fatal "move /proc failed"
+mount --move /sys  "$MNT/sys"   2>/dev/null || bootstrap_fatal "move /sys failed"
+mount --move /tmp  "$MNT/tmp"   2>/dev/null || bootstrap_fatal "move /tmp failed"
+
+echo "bootstrap: switch_root -> $MNT /sbin/init" > /dev/console
+echo "bootstrap: switch_root -> $MNT /sbin/init" > /dev/kmsg 2>/dev/null || true
+# BusyBox requires PID 1. Replace this shell rather than spawning a child.
+# Rescue is available for the checked failures above; once exec succeeds,
+# an error inside switch_root cannot return to this shell.
+exec switch_root "$MNT" /sbin/init

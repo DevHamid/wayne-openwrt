@@ -1,0 +1,58 @@
+# LTE port-pairing race — live diagnostic 2026-12-08 (post recovery-reboot)
+## boot context: recovery->system clean reboot; modem spawned objects 4..17 during wwan hotplug storm
+
+## netifd connect raced modem enable -> bearer CallFailed client-end; modem stuck disabled
+
+## recovery: mmcli --enable -> registered immediately (proves runtime-enable fixes the race)
+
+## residual: bearer connected+multiplexed but rmnet_data0 never got IP; disabling mux -> signal 67%, registered home, but data-plane IP still absent
+
+## log tail:
+Tue Dec  8 16:17:55 2026 daemon.notice [11599]: <msg> [modem17] state changed (registered -> disabling)
+Tue Dec  8 16:17:55 2026 daemon.notice [11599]: <msg> [modem17] 3GPP packet service state changed (attached -> unknown)
+Tue Dec  8 16:17:55 2026 daemon.notice [11599]: <msg> [modem17] 3GPP registration state changed (home -> unknown)
+Tue Dec  8 16:17:55 2026 daemon.notice [11599]: <msg> [modem17] 3GPP packet service state changed (unknown -> detached)
+Tue Dec  8 16:17:55 2026 daemon.notice [11599]: <msg> [modem17] state changed (disabling -> disabled)
+Tue Dec  8 16:19:00 2026 daemon.notice [11599]: <msg> [modem17] state changed (disabled -> enabling)
+Tue Dec  8 16:19:00 2026 daemon.notice [11599]: <msg> [modem17] 3GPP packet service state changed (detached -> attached)
+Tue Dec  8 16:19:00 2026 daemon.notice [11599]: <msg> [modem17] state changed (enabling -> enabled)
+Tue Dec  8 16:19:00 2026 daemon.notice [11599]: <msg> [modem17] 3GPP registration state changed (unknown -> registering)
+Tue Dec  8 16:19:00 2026 daemon.notice [11599]: <msg> [modem17] 3GPP registration state changed (registering -> home)
+Tue Dec  8 16:19:00 2026 daemon.notice [11599]: <msg> [modem17] state changed (enabled -> registered)
+Tue Dec  8 16:19:10 2026 daemon.notice netifd: wwan (13487): modem available at /org/freedesktop/ModemManager1/Modem/17
+Tue Dec  8 16:19:11 2026 daemon.warn [11599]: <wrn> [modem17] unhandled QMI radio interface '9'
+Tue Dec  8 16:19:11 2026 daemon.notice [11599]: <msg> [modem17] state changed (registered -> connecting)
+Tue Dec  8 16:19:11 2026 daemon.notice [11599]: <msg> [modem17] state changed (connecting -> connected)
+
+## netifd wwan proto cfg:
+network.wwan=interface
+network.wwan.proto='modemmanager'
+network.wwan.device='qcom-soc'
+network.wwan.apn='internet'
+network.wwan.iptype='ipv4'
+network.wwan.allowedauth='none'
+network.wwan.allow_roaming='0'
+network.wwan.auto='1'
+network.wwan.multiplex='0'
+
+=== create-destroy loop ===
+Tue Dec  8 16:25:50 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:25:52 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:25:54 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:25:56 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:25:58 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:00 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:02 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:04 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:06 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:08 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:10 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:12 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:14 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:16 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:18 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:20 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:22 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:24 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:26 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports
+Tue Dec  8 16:26:28 2026 daemon.notice [16529]: <msg> [device qcom-soc] creating modem with plugin 'qcom-soc' and '2' ports

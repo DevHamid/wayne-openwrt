@@ -1,0 +1,39 @@
+Wayne data-SIM switch — LIVE on-device qualification (2026-12-07)
+
+Device: sdm660 Mi6X, OpenWrt 24.10, ModemManager on qcom-soc, primary port qrtr0,
+firmware MPSS.AT.3.1-00777-SDM660_GEN_PACK-1.290939.2.294155.1.
+Both physical slots populated, each with a USIM application:
+
+  Primary GW: slot '2', application '1'   (active data subscription at test start)
+  Slot [1]: Card state 'present', usim AID A0000000871002F230FF018907020000
+  Slot [2]: Card state 'present', usim AID A0000000871002FF86110489FFFFFFFF
+
+Physical-slot mapping API (the one ModemManager uses) is still unsupported:
+
+  qmicli -d qrtr://0 --uim-get-slot-status
+  -> error: could not get slots status: QMI protocol error (94): 'NotSupported'
+
+But the separate UIM provisioning-session operation IS honored by this modem.
+qmicli 1.34.0 exposes it:
+
+  --uim-change-provisioning-session=["key=value,..."]
+      (allowed keys: session-type, activate, slot, aid)
+
+Round-trip 1 — via raw qmicli (data disconnected first):
+  qmicli -d qrtr://0 --uim-change-provisioning-session \
+      'session-type=primary-gw-provisioning,activate=yes,slot=1,aid=A0000000871002F230FF018907020000'
+  -> Successfully changed provisioning session
+  readback -> Primary GW: slot '1', application '1'
+  wayne-modem-ctl.sh connect -> registered home, state connected
+
+Round-trip 2 — via the real dashboard control path (rpcd wayne.dashboard "control"):
+  echo '{"action":"sim","confirmation":"confirm-sim-switch"}' | \
+    flock -n /var/lock/wayne-dashboard.lock ucode /usr/lib/wayne/dashboard.uc control
+  -> {"ok":true,"verified":true,"pending":true,"detail":"Data SIM switched to slot 1 (was slot 2). Provisioning read back. Mobile data is reconnecting on the new SIM."}
+  readback -> Primary GW: slot '1'; mmcli state connected, registration home
+  invoked again to revert -> Primary GW: slot '2'; state connected, registration home
+
+Conclusion: data-SIM switching works on this hardware/firmware by moving the UIM
+primary-GW provisioning session to the other populated USIM slot. It is reversible,
+needs no reboot, and is not the NotSupported(94) physical-slot operation. The only
+requirement is a present USIM with a readable AID in both slots.

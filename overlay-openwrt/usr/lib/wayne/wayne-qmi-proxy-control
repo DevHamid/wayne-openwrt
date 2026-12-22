@@ -1,0 +1,51 @@
+#!/bin/sh
+# Serialize runtime recovery through the procd-owned qmi-proxy service.
+SERVICE=${SERVICE:-/etc/init.d/wayne-qmi-proxy}
+LOCK=${LOCK:-/var/run/wayne-qmi-proxy.restart.lock}
+
+managed_proxy_ready() {
+    local pid ppid cmd
+    for pid in $(pidof qmi-proxy 2>/dev/null); do
+        [ -r "/proc/$pid/stat" ] || continue
+        ppid=$(awk '{print $4}' "/proc/$pid/stat" 2>/dev/null)
+        cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)
+        [ "$ppid" = 1 ] || continue
+        case "$cmd" in *--no-exit*)
+            grep -Fq '@qmi-proxy' /proc/net/unix 2>/dev/null && return 0
+            ;;
+        esac
+    done
+    return 1
+}
+
+wait_ready() {
+    local waited=0
+    while [ "$waited" -lt 30 ]; do
+        managed_proxy_ready && return 0
+        sleep 1
+        waited=$((waited + 1))
+    done
+    managed_proxy_ready
+}
+
+case "${1:-}" in
+    ready)
+        managed_proxy_ready
+        exit $?
+        ;;
+    restart)
+        waited=0
+        while ! mkdir "$LOCK" 2>/dev/null; do
+            sleep 1
+            waited=$((waited + 1))
+            [ "$waited" -lt 45 ] || exit 1
+        done
+        trap 'rmdir "$LOCK" 2>/dev/null' EXIT HUP INT TERM
+        "$SERVICE" restart || exit $?
+        wait_ready
+        ;;
+    *)
+        echo "usage: $0 {ready|restart}" >&2
+        exit 2
+        ;;
+esac

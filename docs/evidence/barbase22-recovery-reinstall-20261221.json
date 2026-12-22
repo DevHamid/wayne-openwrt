@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-21",
+  "image": {
+    "release_tag": "testbuild-25.12.1-barbase22",
+    "commit": "cc2d13978d08cf1f9f0507b20d6b7c2c650fc9c8",
+    "recovery_zip_bytes": 226397083,
+    "recovery_zip_sha256": "51e09fe02c1f3306e374d78e537cf07530f830c093490469882e61b42d97a7d3",
+    "boot_sha256": "2260da7a3009c0b045f23181eac9be08444e34bb6d2b8396c8b646fe84c4dd1a",
+    "rootfs_sha256": "2bdf7bd6b7624ef9fb5bc924d786c5dc4cdd3e47e5892f77d8350c305f2342ff"
+  },
+  "device": {
+    "adb_serial": "ed0cc268",
+    "product": "wayne",
+    "recovery": "OrangeFox 8a8b0ac6 (2024-12-01)",
+    "system_partition": "/dev/block/mmcblk0p61",
+    "boot_partition": "/dev/block/mmcblk0p58",
+    "untouched_partitions": ["vendor /dev/block/mmcblk0p62", "userdata /dev/block/mmcblk0p64"]
+  },
+  "recovery_install": {
+    "zip_hash_pc_equals_phone": true,
+    "zip_crc_test": "passed",
+    "installer_exit": 0,
+    "m9_markers": ["rootfs in place", "boot img size 15540224", "boot flashed"],
+    "verified_boot_partition_sha256": "2260da7a3009c0b045f23181eac9be08444e34bb6d2b8396c8b646fe84c4dd1a",
+    "verified_rootfs": "25.12.1, commit cc2d139"
+  },
+  "first_boot": {
+    "boot_return_uptime_seconds": 31,
+    "modem_connected_at_uptime_seconds": 57,
+    "default_route_present": true,
+    "wifi_ap_at_uptime_seconds": 57,
+    "wifi_ap": "wlan0 / ImmortalWrt / 2.4 GHz channel 1",
+    "procd_qmi_proxy_count": 1,
+    "qmi_proxy_bind_errors": 0,
+    "qmi_heal_messages": 0,
+    "observed_uptime_seconds": 113
+  },
+  "caveat": "The previous boot of barbase22 after OTA sysupgrade was recorded HUNG with bridge_failures=0. A successful recovery reinstall plus one successful first boot does not prove the intermittent reboot fault is fixed; repeat reboot validation is still required. Wi-Fi AP+STA and client-side association were not tested."
+}

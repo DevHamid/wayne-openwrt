@@ -1,0 +1,19 @@
+#!/bin/sh /etc/rc.common
+# Invoked synchronously by the S98 DPM gate BEFORE ModemManager probes.
+# Raw UIM 0x0038 activates the primary-GW provisioning session. Acceptance
+# alone is not proof of registration; netifd/MM establish that separately.
+START=99
+STOP=10
+UIM_ACTIVATE_BIN=/usr/lib/wayne/wayne-uim-activate
+log() { logger -t uim-activate "$*"; }
+start() {
+    [ -x "$UIM_ACTIVATE_BIN" ] || {
+        log "helper missing: $UIM_ACTIVATE_BIN"
+        return 1
+    }
+    local rc
+    "$UIM_ACTIVATE_BIN"; rc=$?
+    log "UIM activation returned rc=$rc"
+    return "$rc"
+}
+stop() { :; }

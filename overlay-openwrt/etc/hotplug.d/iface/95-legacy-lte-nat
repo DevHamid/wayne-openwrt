@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs after fw3's 20-firewall hook, including late modem address changes.
+case "$ACTION" in
+	ifup|ifupdate)
+		case "$INTERFACE" in
+			lan|usb0|wwan) /usr/sbin/legacy-lte-nat apply ;;
+		esac
+		;;
+esac

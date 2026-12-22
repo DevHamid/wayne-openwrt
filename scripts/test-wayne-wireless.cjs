@@ -1,0 +1,23 @@
+'use strict';
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert/strict');
+const source = fs.readFileSync('overlay-openwrt/www/luci-static/resources/tools/wayne-wireless.js', 'utf8');
+const values = { radio0: { path: 'platform/soc/18800000.qcom,icnss', txpower: '17' }, radio1: { path: 'pci0000:00/0000:00:00.0' } };
+const helper = new Function('uci', 'rpc', 'baseclass', source)({ get: (_, sid, key) => values[sid]?.[key] }, { declare: () => async sid => { throw new Error('unsafe query reached: ' + sid); } }, { extend: data => data });
+(async () => {
+  assert.equal(helper.isIcnss('radio0'), true);
+  assert.equal(helper.isIcnss('radio1'), false);
+  assert.deepEqual(await helper.txPowerList('radio0'), []);
+  await assert.rejects(helper.txPowerList('radio1'), /unsafe query reached: radio1/);
+  const choices = [];
+  const option = { value: (...args) => choices.push(args), description: '' };
+  helper.configureTxPower(option, 'radio0');
+  assert.equal(option.readonly, true);
+  assert.deepEqual(choices, [['17', '17 dBm (configured; enumeration unavailable)']]);
+  assert.match(option.description, /rpcd/);
+  const normal = { value: () => { throw Error('unexpected choice'); } };
+  helper.configureTxPower(normal, 'radio1');
+  assert.equal(normal.readonly, undefined);
+  console.log('PASS: ICNSS never calls crash-prone TX-power RPC; configured value preserved; other radios unchanged');
+})().catch(e => { console.error(e); process.exitCode = 1; });

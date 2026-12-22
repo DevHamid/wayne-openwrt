@@ -1,0 +1,196 @@
+#!/bin/sh
+# No restart/reset or bearer ownership here: netifd alone connects and applies IP.
+# prepare runs BEFORE the MM daemon; enable/preconnect use only MM after export.
+MMCLI=${MMCLI:-/usr/bin/mmcli}
+QMICLI=${QMICLI:-/usr/bin/qmicli}
+NET_SYSFS=${NET_SYSFS:-/sys/class/net/rmnet_ipa0}
+READY_RUN=${READY_RUN:-/var/run/wayne-modem}
+READY_POLLS=${READY_POLLS:-60}
+READY_STABLE=${READY_STABLE:-3}
+READY_SECONDS=${READY_SECONDS:-180}
+
+log() { logger -t wayne-modem "$*"; }
+# Bound each direct QMI child even on images without the timeout applet.
+qmi_read() {
+    "$QMICLI" -d qrtr://0 "$1" >/dev/null 2>&1 &
+    local child=$! watchdog rc
+    ( sleep 5; kill -TERM "$child" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+    watchdog=$!
+    wait "$child"; rc=$?
+    kill "$watchdog" 2>/dev/null
+    wait "$watchdog" 2>/dev/null
+    return "$rc"
+}
+# Bound a QMI setter the same way as a read; a setter that hangs must not hold
+# the boot gate.
+qmi_cmd() {
+    "$QMICLI" -d qrtr://0 "$1" >/dev/null 2>&1 &
+    local child=$! watchdog rc
+    ( sleep 8; kill -TERM "$child" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+    watchdog=$!
+    wait "$child"; rc=$?
+    kill "$watchdog" 2>/dev/null
+    wait "$watchdog" 2>/dev/null
+    return "$rc"
+}
+# #### Explanation: a Q6 that died (failed SIM switch, IPA/Q6 crash) leaves DMS in
+# 'shutting-down'. Every other service then answers error 48/49, the readiness
+# gate polls until it expires, ModemManager is never started, and the modem looks
+# gone until the phone is power-cycled. Setting the operating mode back to online
+# restores NAS/UIM/WDA, and it is a no-op when the modem is already online.
+# Observed on the device 2026-12-16: mode 'shutting-down' -> 'online' made the
+# gate pass and netifd report 'modem available' without a reboot.
+dms_revive() {
+    local mode
+    mode=$("$QMICLI" -d qrtr://0 --dms-get-operating-mode 2>/dev/null |
+        awk -F"'" '/Mode:/{print $2; exit}')
+    case "$mode" in
+        shutting-down|offline|low-power|persisting|'')
+            qmi_cmd --dms-set-operating-mode=online || :
+            log "DMS was '${mode:-unreadable}'; requested online"
+            ;;
+    esac
+}
+ipa_ready() {
+    local kernel flags
+    kernel=$(dmesg 2>/dev/null) || { log 'cannot read IPA health; refusing enable/connect'; return 2; }
+    # #### Explanation: an 'ipa2_deregister_intf failed' line used to latch
+    # $READY_RUN/ipa-failed and make ipa_ready() return 2 for the rest of the
+    # boot, so the wrapper failed, procd exhausted its retries and the modem
+    # stayed dead until a reboot even though the netdev was healthy (observed on
+    # device 2026-12-17: one line at boot -> modemmanager::service crash loop
+    # 6..11 -> 'couldn't find the ModemManager process in the bus'). The line is
+    # now ADVISORY: it is recorded once for the operator, but readiness is still
+    # decided by the real netdev state below, because refusing to start MM
+    # guarantees no modem while trying can still pair successfully.
+    if printf '%s\n' "$kernel" | grep -q 'ipa2_deregister_intf failed'; then
+        if [ ! -e "$READY_RUN/ipa-failed" ]; then
+            : > "$READY_RUN/ipa-failed"
+            log 'IPA deregistration failure seen this boot (advisory); attempting readiness anyway'
+        fi
+    fi
+    [ -d "$NET_SYSFS/device/driver" ] && [ -r "$NET_SYSFS/ifindex" ] || return 1
+    read flags < "$NET_SYSFS/flags" || return 1
+    case "$flags" in ''|*[!0-9a-fA-Fx]*) return 1;; esac
+    [ "$((flags & 1))" -eq 1 ] || return 1
+    read ifindex < "$NET_SYSFS/ifindex" || return 1
+    [ -n "$ifindex" ]
+}
+# #### Explanation: stopping ModemManager tears the wwan bearer down and leaves
+# rmnet_ipa0 with IFF_UP cleared (flags 0x0). ipa_ready() then fails every poll,
+# the gate expires, the daemon is never launched and procd's bounded respawn
+# gives up -- a manual 'service modemmanager restart' wedged the modem until a
+# reboot (observed 2026-12-17). Raising the bound netdev before polling is the
+# only side effect MM's own pairing needs, and it is a no-op at boot.
+ipa_up_hint() {
+    [ -d "$NET_SYSFS" ] || return 0
+    local flags
+    read flags < "$NET_SYSFS/flags" 2>/dev/null || return 0
+    case "$flags" in ''|*[!0-9a-fA-Fx]*) return 0;; esac
+    [ "$((flags & 1))" -eq 0 ] || return 0
+    ip link set rmnet_ipa0 up 2>/dev/null || :
+    log "rmnet_ipa0 was down (flags=$flags); raised it before the readiness poll"
+}
+field() {
+    printf '%s\n' "$status" | awk -F ' *: *' -v key="$1" '$1 ~ ("^" key "[[:space:]]*$") { print $2; exit }'
+}
+phase=${1:-}
+case "$phase" in prepare|enable|preconnect) ;; *) exit 1;; esac
+mkdir -p "$READY_RUN" || exit 1
+# Shared by the supervised boot worker and native netifd. flock is released on
+# exit/signals, unlike a mkdir lock that can strand the next attempt.
+exec 9>"$READY_RUN/ready.lock" || exit 1
+read begin rest < /proc/uptime; begin=${begin%.*}
+# Bring a shut-down Q6 back before anything polls for readiness.
+[ "$phase" = prepare ] && dms_revive
+# A torn-down bearer leaves rmnet_ipa0 down, which no poll can recover on its own.
+# Verified on hardware 2026-12-17: after an airplane-mode cycle the netdev sat at
+# flags 0x0, every poll here failed, netifd reported MM_WAYNE_NOT_READY and the
+# device had no data until reboot. Raising it made the gate pass in one poll and
+# the modem reach 'connected' in 12 s. Applies to prepare/enable/preconnect: the
+# hint is a no-op when the netdev is already up.
+ipa_up_hint
+i=0 stable=0 enables=0 previous=
+while [ "$i" -lt "$READY_POLLS" ]; do
+    read now rest < /proc/uptime; now=${now%.*}
+    [ "$((now - begin))" -lt "$READY_SECONDS" ] || break
+    i=$((i + 1))
+    if ! flock -n 9; then sleep 2; continue; fi
+    ipa_ready; rc=$?
+    [ "$rc" -ne 2 ] || exit 1
+    if [ "$rc" -ne 0 ]; then stable=0; sleep 2; continue; fi
+    if [ "$phase" = prepare ]; then
+        # DMS alone is not readiness. Require NAS, UIM and WDA too; no QMI
+        # setters and no MM modem object exist during this settling window.
+        # Vendor IPA-v2 WDA GET requires the same embedded/1 endpoint used by
+        # DPM and managed MM. Endpoint-less GET returns InvalidArgument forever,
+        # blocking daemon launch and therefore every NET replay on respawn.
+        if qmi_read --dms-get-operating-mode && qmi_read --nas-get-serving-system &&
+           qmi_read --uim-get-card-status &&
+           qmi_read --wda-get-data-format=ep-type=embedded,ep-iface-number=1; then
+            if [ "$previous" = "$ifindex" ]; then stable=$((stable + 1)); else stable=1; fi
+            previous=$ifindex
+            ipa_ready; rc=$?
+            [ "$rc" -ne 2 ] || exit 1
+            [ "$rc" -eq 0 ] || stable=0
+            if [ "$stable" -ge "$READY_STABLE" ]; then
+                log 'stable DMS/NAS/UIM/WDA and bound UP IPA; allowing first MM probe'
+                exit 0
+            fi
+        else stable=0; fi
+    else
+        status=$("$MMCLI" -m qcom-soc -K --timeout=5 2>/dev/null) || status=
+        if printf '%s\n' "$status" | grep -q 'qrtr0 (qmi)' &&
+           printf '%s\n' "$status" | grep -q 'rmnet_ipa0 (net)'; then
+            state=$(field 'modem.generic.state')
+            object=$(field 'modem.dbus-path')
+            case "$state" in
+                disabled)
+                    # A successful request is not enabled-state evidence. Read
+                    # it back on a later poll, with at most three enable writes.
+                    [ "$enables" -lt 3 ] || break
+                    enables=$((enables + 1)); stable=0
+                    "$MMCLI" -m qcom-soc --timeout=10 --enable >/dev/null 2>&1 || :
+                    ;;
+                enabled|searching|registered|connected)
+                    if [ "$previous" = "$object:$ifindex" ] && [ -n "$object" ]; then
+                        stable=$((stable + 1))
+                    else stable=1; fi
+                    previous="$object:$ifindex"
+                    if [ "$phase" = preconnect ]; then
+                        case "$state" in registered|connected) ;; *) stable=0;; esac
+                    fi
+                    if [ "$stable" -ge "$READY_STABLE" ]; then
+                        ipa_ready || exit 1
+                        log "$phase: stable paired modem $state and bound UP IPA"
+                        # #### Explanation: netifd probes the wwan interface from
+                        # boot, before ModemManager has discovered the modem, and
+                        # each failure ("couldn't find modem" / "Device not
+                        # managed by ModemManager") puts the interface on a
+                        # growing retry backoff -- measured on device
+                        # 2026-12-20: attempts at 37-39 s failed, the gate passed
+                        # at 95 s, and the bearer only came up at ~240 s. Asking
+                        # netifd for the interface here, at the exact moment the
+                        # paired modem is confirmed, cuts that wait to one
+                        # attempt. Idempotent: a no-op when netifd already owns a
+                        # live attempt, and if it fails the normal backoff still
+                        # applies, so this can only help.
+                        if [ "$phase" != prepare ]; then
+                            ubus call network.interface.wwan up >/dev/null 2>&1 || :
+                        fi
+                        # A usable modem is the success signal for the crash
+                        # guard: clear the consecutive-failure counter.
+                        [ -x /usr/lib/wayne/wayne-modem-guard ] && \
+                            /usr/lib/wayne/wayne-modem-guard online
+                        exit 0
+                    fi
+                    ;;
+                failed|locked) log "modem $state; refusing boot enable/connect"; exit 1;;
+                *) stable=0;;
+            esac
+        else stable=0; fi
+    fi
+    sleep 2
+ done
+log "$phase readiness expired; no connect or restart attempted"
+exit 1

@@ -1,0 +1,1238 @@
+name: Build OpenWrt Wayne
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      kernel_ref:
+        description: Kernel branch/tag to build (instrumented branches allowed)
+        required: false
+        # wayne/bar-base, NOT feat/le9uo-switch-zstd. The feature line carries
+        # 182 commits the lean base lacks and hangs the phone at the Xiaomi logo
+        # on warm reboot (first reboot after install, every time); bar-base went
+        # 28/28 connected boots clean on 2026-12-22. Override only to test a
+        # specific instrumented branch, and expect the hang back.
+        default: wayne/bar-base
+
+jobs:
+  build:
+    # Tags do NOT rebuild -- the release job reuses the main-branch build's
+    # artifacts for the same commit. One commit = one compile, no wasted runs.
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    # Pinned: the clang-16 toolchain's ld.lld needs libxml2.so.2, which the
+    # newest ubuntu-latest images stopped shipping (build died in vdso_prepare
+    # on 2026-11-15). 24.04 is the LTS env this toolchain is proven on.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          # The hosted ubuntu-24.04 image can carry an expired/blocked
+          # Microsoft feed. It is unrelated to this build and makes apt-get
+          # update fail before any required package is installed.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+            /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update -qq
+          # libxml2: runner-image drift (2026-11-15). ld.lld from the clang
+          # toolchain loads libxml2.so.2 during vdso_prepare; fresh runner
+          # images no longer ship it, killing the kernel build at ~6 min with
+          # "ld.lld: error while loading shared libraries: libxml2.so.2".
+          sudo apt-get install -y -qq \
+            cpio zip unzip wget python3 libncurses5-dev libssl-dev bc flex bison \
+            libelf-dev lz4 ccache libxml2
+
+      # ---- Toolchain: EXACT same combo as DevHamid/Kernel_Action (proven) ----
+      - name: Download ZyCromerZ custom clang 16.0.6 (safe for 4.19)
+        run: |
+          mkdir -p tc/clang-aosp
+          wget -q -O clang.tar.gz \
+            "https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260807-release/Clang-16.0.6-20260807.tar.gz"
+          tar -C tc/clang-aosp -xzf clang.tar.gz
+          ls tc/clang-aosp/bin/ | head -5
+          ls tc/clang-aosp/aarch64-linux-gnu/bin/ | head -3
+
+      - name: Download AOSP gcc (android-12.1.0_r27) — EXACT Ka_build.yml recipe
+        run: |
+          mkdir -p tc/gcc-64 tc/gcc-32
+          # Download from android.googlesource.com (same URLs as Ka_build.yml lines 139-147).
+          # curl, not wget: the runner's wget exits 8 ("server issued an error response")
+          # on this endpoint while curl succeeds. Retry, then verify the tarball really is
+          # gzip before extracting, so a failed download can never be silently unpacked.
+          fetch_gcc() {
+            url="$1"; out="$2"; dir="$3"
+            for i in 1 2 3; do
+              curl -fsSL --retry 2 --connect-timeout 20 -o "$out" "$url" && break
+              echo "gcc download attempt $i failed; retrying" >&2; sleep 5
+            done
+            test -s "$out" || { echo "ERROR: $url produced an empty file" >&2; return 1; }
+            gzip -t "$out" || { echo "ERROR: $out is not a gzip archive (first bytes: $(head -c 40 "$out" | tr -d '\n'))" >&2; return 1; }
+            tar -C "$dir" -zxf "$out"
+            ls "$dir"
+          }
+          fetch_gcc "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz" gcc-aarch64.tar.gz tc/gcc-64/
+          fetch_gcc "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz" gcc-arm.tar.gz tc/gcc-32/
+
+          # Set CROSS_COMPILE for 64-bit and 32-bit (Ka_build.yml pattern)
+          echo "GCC_64=CROSS_COMPILE=$GITHUB_WORKSPACE/tc/gcc-64/bin/aarch64-linux-android-" >> $GITHUB_ENV
+          echo "GCC_32=CROSS_COMPILE_ARM32=$GITHUB_WORKSPACE/tc/gcc-32/bin/arm-linux-androideabi-" >> $GITHUB_ENV
+          # Verify binaries exist
+          ls -l tc/gcc-64/bin/ | grep gcc || echo "ERROR: gcc binary NOT in bin/"
+          ls -l tc/gcc-32/bin/ | grep gcc || echo "ERROR: gcc binary NOT in bin/"
+
+      # Debug base only. It is NOT the product rootfs: the shippable image is
+      # 24.10.4 / 25.12.1, assembled by the split-ROM workflows. No ROM zip is
+      # produced from this tree any more (see the note near "Upload artifacts").
+      - name: Download ImmortalWrt rootfs (21.02.7 armvirt/64 debug base)
+        run: |
+          mkdir -p rootfs
+          wget -q \
+            https://downloads.immortalwrt.org/releases/21.02.7/targets/armvirt/64/immortalwrt-21.02.7-armvirt-64-default-rootfs.tar.gz \
+            -O rootfs/openwrt-rootfs.tar.gz
+          ls -lh rootfs/openwrt-rootfs.tar.gz
+
+      - name: Download busybox-static (aarch64, Alpine prebuilt)
+        run: |
+          # Alpine prunes superseded revisions, so the URL is resolved from the
+          # package index instead of pinned (a stale pin 404'd every run).
+          sh scripts/fetch-busybox-static.sh tc/busybox
+
+      - name: Assemble debug initramfs (tiny shell)
+        run: |
+          mkdir -p build/debug/bin build/debug/dev build/debug/proc build/debug/sys build/debug/tmp build/debug/etc
+          cp tc/busybox build/debug/bin/busybox
+          for applet in sh ash mount umount mknod ls cat dmesg head tail sleep echo mkdir ln rm grep setsid cttyhack reboot poweroff; do
+            ln -sf busybox build/debug/bin/$applet
+          done
+          cp overlay-debug/init build/debug/init
+          chmod +x build/debug/init
+          # Composite USB gadget builder (acm + ecm); g_serial is gone (M5).
+          cp overlay-common/usb-gadget.sh build/debug/usb-gadget.sh
+          chmod +x build/debug/usb-gadget.sh
+          (cd build/debug && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 > ../debug-initramfs.cpio.gz)
+          ls -lh build/debug-initramfs.cpio.gz
+
+      - name: Build rmtfs userspace (static aarch64, for modem boot)
+        run: |
+          # The modem (sdm660) needs rmtfs before it boots, or it watchdogs.
+          # CI is a rootfs-overlay (no buildroot), so build the userspace
+          # directly via a musl cross toolchain. Fully static -> drops onto
+          # any aarch64 OpenWrt rootfs regardless of libc.
+          chmod +x scripts/build-rmtfs.sh
+          ./scripts/build-rmtfs.sh "$GITHUB_WORKSPACE/build/rmtfs-out"
+          ls -l "$GITHUB_WORKSPACE/build/rmtfs-out/rmtfs"
+
+      - name: Build wayne-diagd userspace (static aarch64, /dev/diag drain)
+        run: |
+          # The modem DIAG drain must HOLD /dev/diag open (else the modem's
+          # diag task starves -> ERR_FATAL ~90s). A bare `cat` worked on the
+          # adios kernel but the v2 kernel's diagchar driver rejects a raw
+          # read until the msg-mask handshake is done (diag_copy_to_user_msg_mask
+          # err -22). wayne-diagd does the handshake then drains, and is static
+          # so it drops onto the aarch64 rootfs with no libc deps.
+          chmod +x scripts/build-diagd.sh
+          ./scripts/build-diagd.sh "$GITHUB_WORKSPACE/build/diagd-out"
+          test -x "$GITHUB_WORKSPACE/build/diagd-out/wayne-diagd"
+
+      - name: Build wayne-uim-activate userspace (static aarch64, UIM 0x0038)
+        run: |
+          # Sends the raw QMI UIM ChangeProvisioningSession (0x0038) over QRTR
+          # to initialize the UIM provisioning state machine (qmicli cannot send
+          # it). Static musl aarch64, no runtime deps. Staged into
+          # build/uim-activate-out/ so assemble-2410.py installs it to
+          # usr/lib/wayne/wayne-uim-activate (the init script is a no-op without
+          # this binary). Carries the USIM AID fix (TLV 0x10).
+          chmod +x scripts/build-uim-activate.sh
+          ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
+          test -s "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
+
+      - name: Assemble OpenWrt initramfs (full rootfs)
+        run: |
+          mkdir -p build/openwrt
+          cd build/openwrt
+          tar xzf ../../rootfs/openwrt-rootfs.tar.gz
+          # Ensure /bin/sh exists for our /init shebang (busybox provides it)
+          ln -sf busybox bin/sh
+          # Serial login on the configfs acm.usb0 console (g_serial removed, M5)
+          # (format: id:runlevels:action:process -- matches existing ttyS0 line)
+          echo 'ttyGS0::askfirst:/usr/libexec/login.sh' >> etc/inittab
+          # Inject our /init wrapper (kernel -> procd handoff)
+          cp ../../overlay-openwrt/init init
+          chmod +x init
+          # Composite USB gadget builder (acm + ecm); g_serial is gone (M5).
+          cp ../../overlay-common/usb-gadget.sh usb-gadget.sh
+          chmod +x usb-gadget.sh
+          # Same gadget as a procd service (runs after /init already did it;
+          # usb_gadget_up is idempotent). Installer inherits this via cp -a.
+          cp ../../overlay-openwrt/usb-gadget.init etc/init.d/usb-gadget
+          chmod +x etc/init.d/usb-gadget
+          ln -sf ../init.d/usb-gadget etc/rc.d/S95usb-gadget
+          # Safety net: a known-good static shell next to OpenWrt's busybox
+          cp ../../tc/busybox bin/busybox-static
+          chmod +x bin/busybox-static
+          # Burn-in guard (screen off automation). These files lived in the
+          # repo but were NEVER installed, so the panel stayed lit on the logo
+          # for hours and the user had to run screen.sh by hand. Install them:
+          #   /root/screen.sh            panel blank + backlight control helper
+          #   /etc/init.d/burnin-guard   START=99: screen.sh guard 90 at boot
+          # The installer (cp -a of this tree) inherits both automatically.
+          mkdir -p root
+          cp ../../scripts/screen.sh root/screen.sh
+          chmod +x root/screen.sh
+          # M6 host-mode tools: PROVEN standalone path, so ship the harness
+          # instead of re-typing it over a serial console.
+          #   /root/m6.sh            role switch w/ auto-rollback (60s)
+          #   /root/vbus-host-test.sh  detached VBUS + enumeration probe
+          cp ../../scripts/m6-roleswitch.sh root/m6.sh
+          cp ../../scripts/vbus-host-test.sh root/vbus-host-test.sh
+          chmod +x root/m6.sh root/vbus-host-test.sh
+          # M7 probe: answers "can 4.19 run Docker?" with /proc + real mounts
+          # instead of a defconfig read. Read-only except temp probe objects.
+          cp ../../scripts/m7-docker-probe.sh root/m7.sh
+          chmod +x root/m7.sh
+          cp ../../overlay-openwrt/etc/init.d/burnin-guard etc/init.d/burnin-guard
+          chmod +x etc/init.d/burnin-guard
+          ln -sf ../init.d/burnin-guard etc/rc.d/S99burnin-guard
+          # M8a: WebUI over USB ECM — standalone usb0 at 192.168.1.1
+          mkdir -p etc/uci-defaults
+          cp ../../overlay-openwrt/etc/uci-defaults/90-usb0-lan etc/uci-defaults/90-usb0-lan
+          chmod +x etc/uci-defaults/90-usb0-lan
+          echo "burnin guard installed: $(ls -l etc/rc.d/S99burnin-guard)"
+          # Modem userspace (built in the step above). Inject rmtfs +
+          # its init service + the boot trigger into the rootfs. The
+          # installer (cp -a of this tree) inherits all of them.
+          RW_RMTFS="$GITHUB_WORKSPACE/build/rmtfs-out"
+          cp "$RW_RMTFS/rmtfs" usr/bin/rmtfs
+          chmod +x usr/bin/rmtfs
+          mkdir -p var/lib/rmtfs
+          cp ../../modem/rmtfs etc/init.d/rmtfs
+          chmod +x etc/init.d/rmtfs
+          ln -sf ../init.d/rmtfs etc/rc.d/S95rmtfs
+          cp ../../scripts/modem-boot-trigger.init etc/init.d/modem-boot-trigger
+          chmod +x etc/init.d/modem-boot-trigger
+          ln -sf ../init.d/modem-boot-trigger etc/rc.d/S97modem-boot-trigger
+          # Radio services (verified fix for the ~42 s modem ERR_FATAL
+          # loop): pd-mapper/qrtr-ns (servreg registry + NS), tqftpserv
+          # (TFTP server_check.txt) and the qrefresh watcher.  The 4.19
+          # qrtr has no in-kernel nameserver and drops local lookups, so a
+          # fresh modem incarnation only learns AP services from
+          # announcements arriving after its boot; qrefresh re-announces on
+          # every modem ONLINE transition.
+          mkdir -p usr/lib/wayne/radio usr/share/wayne/pd-maps
+          cp ../../modem/radio-bin/pd-mapper usr/lib/wayne/radio/pd-mapper
+          cp ../../modem/radio-bin/qrtr-ns usr/lib/wayne/radio/qrtr-ns
+          cp ../../modem/radio-bin/locator-query usr/lib/wayne/radio/locator-query
+          cp ../../modem/radio-bin/qrtr-lookup usr/lib/wayne/radio/qrtr-lookup
+          cp ../../modem/radio-bin/tqftpserv usr/bin/tqftpserv
+          cp ../../modem/pd-maps/MODEMR.JSN usr/share/wayne/pd-maps/MODEMR.JSN
+          cp ../../modem/pd-maps/MODEMUW.JSN usr/share/wayne/pd-maps/MODEMUW.JSN
+          chmod +x usr/lib/wayne/radio/* usr/bin/tqftpserv
+          cp ../../overlay-openwrt/etc/init.d/pd-mapper etc/init.d/pd-mapper
+          cp ../../overlay-openwrt/etc/init.d/tqftpserv etc/init.d/tqftpserv
+          cp ../../overlay-openwrt/etc/init.d/qrtr-ns etc/init.d/qrtr-ns
+          cp ../../overlay-openwrt/etc/init.d/wayne-wlan-fw etc/init.d/wayne-wlan-fw
+          # WLAN module loader. qcacld is built as a module (CONFIG_QCA_CLD_WLAN=m
+          # on debug/wayne-wlan-sfr-v2), so wlan.ko must be modprobe'd AFTER the
+          # modem/WPSS is online: icnss (built-in) only reaches FW-ready once the
+          # WLFW service (id 69) arrives on the QRTR bus, which is a modem
+          # subdomain. Nothing else in the rootfs loads it.
+          cp ../../overlay-openwrt/etc/init.d/wayne-wlan etc/init.d/wayne-wlan
+          install -D -m 0755 ../../overlay-openwrt/usr/lib/wayne/wlan-load.sh usr/lib/wayne/wlan-load.sh
+          mkdir -p etc/config root
+          cp ../../overlay-openwrt/etc/config/wayne-modem etc/config/wayne-modem
+          cp ../../scripts/wifi-diag.sh root/wifi-diag.sh
+          chmod +x etc/init.d/pd-mapper etc/init.d/tqftpserv etc/init.d/qrtr-ns \
+                   etc/init.d/wayne-wlan-fw etc/init.d/wayne-wlan root/wifi-diag.sh
+          ln -sf ../init.d/qrtr-ns etc/rc.d/S11qrtr-ns
+          ln -sf ../init.d/wayne-wlan-fw etc/rc.d/S95wayne-wlan-fw
+          ln -sf ../init.d/pd-mapper etc/rc.d/S96pd-mapper
+          ln -sf ../init.d/tqftpserv etc/rc.d/S96tqftpserv
+          ln -sf ../init.d/wayne-wlan etc/rc.d/S99wayne-wlan
+          (find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 > ../openwrt-initramfs.cpio.gz)
+          ls -lh ../openwrt-initramfs.cpio.gz
+
+      - name: Clone kernel source (with KernelSU submodule)
+        env:
+          KERNEL_REF: ${{ inputs.kernel_ref || 'wayne/bar-base' }}
+        run: |
+          # Record the resolved branch tip so each artifact remains traceable
+          # even when the ref advances. KERNEL_REF lets an instrumented debug
+          # branch be built without touching adios-wayne.
+          git clone --branch "$KERNEL_REF" --single-branch --recurse-submodules \
+            https://github.com/DevHamid/LKGeek_sdm660.git kernel
+          mkdir -p build
+          printf 'ref=%s\n' "$KERNEL_REF" > build/kernel-source.txt
+          git -C kernel log -1 --format='%H %s' >> build/kernel-source.txt
+          git -C kernel submodule status --recursive >> build/kernel-source.txt
+          cat build/kernel-source.txt
+          # drivers/kernelsu is a SYMLINK into the KernelSU submodule; a broken
+          # symlink makes drivers/Kconfig:242 fail with "can't open file".
+          test -f kernel/drivers/kernelsu/Kconfig \
+            || { echo "FATAL: drivers/kernelsu/Kconfig missing (submodule fetch failed)"; \
+                 ls -la kernel/drivers/kernelsu; exit 1; }
+          echo "KernelSU Kconfig present:"; head -5 kernel/drivers/kernelsu/Kconfig
+
+      # The Wayne build resolves CONFIG_IPA=y with CONFIG_IPA3 unset. The
+      # cloned source still has the parent fix only in the dead IPA3 copy, so
+      # apply and source-check the IPA-v2 fix before any kernel build step.
+      - name: Apply and verify IPA-v2 rmnet netdev parent fix
+        run: |
+          python3 scripts/patch-kernel-ipa-v2-parent.py kernel
+          python3 scripts/test-kernel-ipa-v2-parent.py kernel
+          echo 'ipa_v2_rmnet_parent=ci-applied' | tee -a build/kernel-source.txt
+
+      - name: Verify branch-native modem_boot driver
+        run: |
+          cd kernel
+          test -f drivers/soc/qcom/modem-boot.c
+          grep -q '^config QCOM_MODEM_BOOT$' drivers/soc/qcom/Kconfig
+          grep -Fq 'obj-$(CONFIG_QCOM_MODEM_BOOT) += modem-boot.o' drivers/soc/qcom/Makefile
+          grep -q '^CONFIG_QCOM_MODEM_BOOT=m$' arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+          test -f arch/arm64/boot/dts/vendor/qcom/sdm660-mtp-wayne.dts
+          # adios-wayne already carries module_assert_mutex and the WLED
+          # module guard fix. The old a1e6b3a compat patches do not apply.
+          echo 'PASS: branch-native modem driver, build wiring, and wayne DTS present'
+
+      # Modem service-registry capability gate. The ~42 s modem ERR_FATAL
+      # loop fix has two mutually exclusive mechanisms: wayne-qrefresh
+      # (dropped in e7a1324) or the in-kernel QRTR service registry
+      # (net/qrtr/qrtr.c, commit 3086e402 on debug/wayne-wlan-sfr-v2).
+      # Record which one this kernel tree provides so the artifact is
+      # self-describing and the release job can refuse to publish a ROM
+      # that would silently regress the device-verified fix.
+      - name: Record QRTR service-registry capability
+        run: |
+          set -euo pipefail
+          if grep -q 'qrtr_svc_record' kernel/net/qrtr/qrtr.c; then
+            echo 'qrtr_registry=present' | tee -a build/kernel-source.txt
+          else
+            echo 'qrtr_registry=absent' | tee -a build/kernel-source.txt
+            echo "::warning::kernel lacks the in-kernel QRTR service registry and wayne-qrefresh is no longer installed; this image would regress the ~42 s modem ERR_FATAL fix. Do NOT tag a release from it."
+          fi
+
+      - name: Apply OpenWrt config fragment
+        run: |
+          cd kernel
+          cat ../kernel-config-fragment.txt >> arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+          echo "--- last 12 lines of defconfig now: ---"
+          tail -n 12 arch/arm64/configs/vendor/wayne-oss-perf_defconfig
+
+      # M6 VBUS root-cause fix. dwc3_otg_start_host() raises the OTG 5V boost
+      # ONLY through devm_regulator_get_optional(dev, "vbus_dwc3"); the stock
+      # ssusb@a800000 DT node never declares that supply, so smb2-vbus stays
+      # disabled in host mode and no downstream device enumerates. Android
+      # hides this because its userspace USB HAL enables smb2-vbus itself;
+      # OpenWrt has no such HAL. Wire the regulator into the node.
+      - name: Apply M6 VBUS DT fix (vbus_dwc3-supply)
+        run: |
+          cd kernel
+          sh ../patches/usb3-vbus-dwc3-supply.sh
+          echo "--- verify in tree ---"
+          grep -n "vbus_dwc3-supply" arch/arm64/boot/dts/vendor/qcom/sdm660-common.dtsi
+
+      # v0.9.7 shipped the DT fix but host mode REGRESSED on-device: the supply
+      # is now valid, so regulator_enable() actually runs, and when the charger
+      # refuses it dwc3_otg_start_host() returns BEFORE dwc3_host_init() -> no
+      # xHCI at all (usb_devs empty). Make a VBUS failure non-fatal so host mode
+      # always comes up, and log the rc the charger hid (its smblib_err() is
+      # compiled out). Both patches are idempotent.
+      - name: Apply M6 VBUS non-fatal + charger diagnostics
+        run: |
+          cd kernel
+          sh ../patches/dwc3-vbus-nonfatal.sh
+          sh ../patches/charger-vbus-diag.sh
+          echo "--- verify in tree ---"
+          grep -n "M6: vbus failure is non-fatal" drivers/usb/dwc3/dwc3-msm.c
+          grep -n "M6 diag" drivers/power/supply/qcom/smb-lib.c
+
+      - name: Download mkbootimg tools
+        run: |
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkboot -b master-kernel-build-2022
+
+      # ---- v0.7 DONOR CONTROL -------------------------------------------------
+      # Repack the donor's KNOWN-GOOD payload (donor kernel + donor Android
+      # ramdisk) through OUR packer. No kernel build involved.
+      # Device test of THIS image answers one question:
+      #   boots    -> our packer produces bootloader-acceptable images;
+      #               the failures must come from kernel/initramfs payloads.
+      #   bootloops-> our packer/header output is rejected on-device despite
+      #               being byte-faithful to the donor on the host.
+      # Donor URL is PINNED to commit c947c2c (the exact boot.img proven to
+      # boot on this phone) so the control cannot drift with the branch.
+      - name: Donor control (repack known-good donor payload, no kernel build)
+        run: |
+          wget -q https://github.com/DevHamid/Kernel_Action/raw/c947c2c04f1445437f507f2b138c34e918d3d54f/boot/boot.img -O donor-boot.img
+          python3 mkboot/unpack_bootimg.py --boot_img donor-boot.img --out donor-unpacked
+          # PACK_KEEP_CMDLINE=1: this gate asserts the repack is byte-identical to
+          # the donor, so it must bypass the verbose-console cmdline transform.
+          PACK_KEEP_CMDLINE=1 python3 scripts/pack-boot.py mkboot donor-boot.img \
+            donor-unpacked/kernel donor-unpacked/ramdisk build/donor-control.img
+          # Host-level faithfulness gate (real prefix + zero tail), per round-trip rule
+          python3 - <<'PYEOF'
+          import pathlib
+          donor = pathlib.Path('donor-boot.img').read_bytes()
+          rep   = pathlib.Path('build/donor-control.img').read_bytes()
+          assert donor[:len(rep)] == rep, "repacked image diverges from donor real bytes"
+          assert set(donor[len(rep):]) <= {0}, "donor tail is not zero padding"
+          print(f"donor-control.img {len(rep)} bytes: byte-faithful to donor prefix")
+          PYEOF
+          ls -lh build/donor-control.img
+
+      - name: Build kernel (Image.gz-dtb, clang — same recipe as Kernel_Action)
+        run: |
+          cd kernel
+          export PATH="$GITHUB_WORKSPACE/tc/clang-aosp/bin:$PATH"
+          export KBUILD_BUILD_HOST=Github-Action
+          # CC/LD/CLANG_TRIPLE must be COMMAND-LINE make args, not exports:
+          # kernel Makefile uses plain '=' (recursive), which exports do NOT override.
+          # Kernel_Action line 262 passes CC=clang on BOTH defconfig and build commands.
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld \
+            ${{ env.GCC_64 }} ${{ env.GCC_32 }} \
+            vendor/wayne-oss-perf_defconfig
+          # CONFIG_VT IS 'bool "Virtual terminal" if EXPERT', and kconfig
+          # evaluates a defconfig line against the symbol values already applied,
+          # so the defconfig's CONFIG_VT=y is SILENTLY DROPPED (no warning, no
+          # '# CONFIG_VT is not set' echo of the line) even with CONFIG_EXPERT=y
+          # written a line above it. Three builds shipped with VT off that way.
+          # Force the symbols in the GENERATED .config, then let olddefconfig
+          # resolve dependencies, then FAIL LOUDLY if it still did not take.
+          ./scripts/config --file out/.config \
+            -e EXPERT -e VT -e VT_CONSOLE -e FRAMEBUFFER_CONSOLE \
+            -e FRAMEBUFFER_CONSOLE_DETECT_PRIMARY
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld \
+            ${{ env.GCC_64 }} ${{ env.GCC_32 }} \
+            olddefconfig > /tmp/olddefconfig.log 2>&1 || true
+          if ! grep -q '^CONFIG_VT=y$' out/.config; then
+            echo "::error::CONFIG_VT still not set after scripts/config + olddefconfig"
+            grep -E 'VT|EXPERT|^CONFIG_TTY' out/.config | head -n 12 || true
+            tail -n 20 /tmp/olddefconfig.log || true
+            exit 1
+          fi
+          echo "kernel console config: $(grep -E '^CONFIG_(VT|VT_CONSOLE|FRAMEBUFFER_CONSOLE|EXPERT)=' out/.config | tr '\n' ' ')"
+          # Job logs are admin-only (403 for this account), so a failed build
+          # told us nothing but "exit code 2". Emit the actual compiler errors
+          # as check-run annotations -- that API IS readable -- so the break is
+          # diagnosable without repo admin.
+          set +e
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld \
+            ${{ env.GCC_64 }} ${{ env.GCC_32 }} \
+            Image.gz-dtb dtbs modules > /tmp/kbuild.log 2>&1
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            grep -E "error:|Error [0-9]|undefined symbol|No rule to make" /tmp/kbuild.log \
+              | head -n 12 | while IFS= read -r line; do echo "::error::$line"; done
+            # 'redefinition' errors hide the cause in the "note: previous
+            # definition" line that the grep above drops, and job logs are
+            # 403 for this account. Surface it explicitly.
+            echo "--- previous-definition notes ---"
+            grep -n -B3 -A3 "previous definition" /tmp/kbuild.log | head -n 40 || true
+            echo "--- qcom-spmi-wled context ---"
+            grep -n -B2 -A6 "qcom-spmi-wled" /tmp/kbuild.log | head -n 60 || true
+            echo "--- tail ---"
+            tail -n 30 /tmp/kbuild.log
+            exit "$rc"
+          fi
+          ls -lh out/arch/arm64/boot/Image.gz-dtb
+          # POST-BUILD GATE: the build runs syncconfig, which recomputes the
+          # whole config. A symbol whose prompt is gated (CONFIG_VT is
+          # `bool "Virtual terminal" if EXPERT` upstream) can be set correctly
+          # at defconfig time and STILL come out `# ... is not set` here -- that
+          # is how four builds shipped without a console. Re-check AFTER the
+          # build, and also assert the driver code is really in the image.
+          if ! grep -q '^CONFIG_VT=y$' out/.config; then
+            echo "::error::CONFIG_VT dropped during the build (syncconfig recompute)"
+            grep -E 'VT|EXPERT|^CONFIG_TTY' out/.config | head -n 12 || true
+            exit 1
+          fi
+          if ! grep -q '^CONFIG_FRAMEBUFFER_CONSOLE=y$' out/.config; then
+            echo "::error::CONFIG_FRAMEBUFFER_CONSOLE dropped during the build"
+            exit 1
+          fi
+          echo "PASS: post-build console config $(grep -E '^CONFIG_(VT|VT_CONSOLE|FRAMEBUFFER_CONSOLE)=' out/.config | tr '\n' ' ')"
+          # The console has shipped OFF four times while out/.config said ON, so
+          # print the three places the answer can live: the source Kconfig, the
+          # .config, and the config_data.gz that is LINKED INTO the Image.
+          echo "--- source Kconfig ---"; grep -n -A6 '^config VT$' drivers/tty/Kconfig
+          echo "--- out/.config ---"; grep -nE '^#? ?CONFIG_VT|^CONFIG_VT' out/.config
+          echo "--- out/kernel/config_data.gz (embedded in the Image) ---"
+          if [ -f out/kernel/config_data.gz ]; then
+            zcat out/kernel/config_data.gz | grep -nE '^#? ?CONFIG_VT' || echo "no CONFIG_VT line in embedded config"
+            echo "embedded config lines: $(zcat out/kernel/config_data.gz | wc -l)"
+          else
+            echo "no out/kernel/config_data.gz"
+          fi
+          echo "Image.gz-dtb sha256: $(sha256sum out/arch/arm64/boot/Image.gz-dtb)"
+          # .config says VT=y and the linked Image does not contain VT, so print
+          # the COMPILE-TIME artifacts: the object file, auto.conf and the
+          # Makefile that decides whether drivers/tty/vt is even entered.
+          echo "--- compile-time truth ---"
+          ls -l out/drivers/tty/vt/vt.o 2>/dev/null || echo "vt.o ABSENT"
+          grep -n 'CONFIG_VT' out/include/config/auto.conf || echo "no CONFIG_VT in auto.conf"
+          grep -n 'CONFIG_VT\|CONFIG_VT_CONSOLE' out/include/generated/autoconf.h || echo "no CONFIG_VT in autoconf.h"
+          grep -n 'vt' drivers/tty/Makefile | head -3
+          echo "kbuild log vt lines: $(grep -c 'tty/vt' /tmp/kbuild.log 2>/dev/null || echo 0)"
+          ls out/arch/arm64/boot/dts/vendor/qcom/ | grep -i wayne || echo "WARN: wayne dtb missing"
+          # HARD GATE: modem_boot.ko is the whole point of the injection step.
+          # Kconfig can silently drop a tristate whose deps are unmet, and an
+          # empty /sys/class/modem-boot/ cost us a full device-test cycle once.
+          if [ -f out/drivers/soc/qcom/modem-boot.ko ]; then
+            echo "PASS: modem_boot.ko built ($(stat -c%s out/drivers/soc/qcom/modem-boot.ko) bytes)"
+          else
+            echo "::error::modem_boot.ko NOT built -- check QCOM_MODEM_BOOT in out/.config"
+            grep -E "QCOM_MODEM_BOOT|MSM_PIL|MSM_SUBSYSTEM_RESTART" out/.config || true
+            exit 1
+          fi
+
+      - name: Install kernel modules to OpenWrt rootfs
+        run: |
+          cd kernel
+          export PATH="$GITHUB_WORKSPACE/tc/clang-aosp/bin:$PATH"
+          # Install modules to staging
+          make -j$(nproc) O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld ${{ env.GCC_64 }} ${{ env.GCC_32 }} modules_install INSTALL_MOD_PATH=$GITHUB_WORKSPACE/kernel_modules
+          # Copy modules to OpenWrt rootfs.
+          # NOTE: this step runs after `cd kernel`, so every path below must be
+          # rooted at $GITHUB_WORKSPACE. Writing to bare `build/openwrt` created
+          # kernel/build/openwrt and the initramfs re-pack then failed with
+          # "cannot access ../openwrt-initramfs.cpio.gz".
+          ROOTFS="$GITHUB_WORKSPACE/build/openwrt"
+          mkdir -p "$ROOTFS/lib/modules"
+          cp -r "$GITHUB_WORKSPACE"/kernel_modules/lib/modules/* "$ROOTFS/lib/modules/" 2>/dev/null || true
+          # Generate module dependencies. `depmod -a <path>` treats <path> as a
+          # kernel VERSION, hence "ERROR: Bad version passed". Use -b <basedir>
+          # so depmod reads lib/modules/<ver> underneath it.
+          for kv in $(ls "$ROOTFS/lib/modules" 2>/dev/null); do
+            depmod -b "$ROOTFS" -a "$kv" || true
+          done
+          # Re-pack OpenWrt initramfs (was packed earlier, before modules existed)
+          (cd "$ROOTFS" && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 > "$GITHUB_WORKSPACE/build/openwrt-initramfs.cpio.gz")
+          ls -lh "$GITHUB_WORKSPACE/build/openwrt-initramfs.cpio.gz"
+
+
+      - name: Dump resolved kernel config (OTG/F2FS/SQUASHFS ground truth)
+        run: |
+          # The fragment is APPENDED to the vendor defconfig, but kconfig may
+          # still drop an option whose dependencies are unmet (e.g. a symbol
+          # that needs a parent we did not enable). This step prints what the
+          # build ACTUALLY resolved, so we stop guessing about OTG support.
+          cd kernel
+          echo "===== USB / OTG / EXTCON / TYPEC ====="
+          grep -E "^(CONFIG_(EXTCON|TYPEC|USB_DWC3|USB_XHCI_HCD|USB_STORAGE|USB_UAS|USB_ACM|USB_OTG|USB_GADGET|USB_CONFIGFS|USB_G_SERIAL|USB_LIBCOMPOSITE)[A-Z0-9_]*)" out/.config | sort | tee ../config-usb.txt
+          echo "===== FILESYSTEMS ====="
+          grep -E "^(CONFIG_(F2FS_FS|EXT4_FS|SQUASHFS|OVERLAY_FS|BLK_DEV_SD|SCSI|VFAT_FS|MSDOS_FS)[A-Z0-9_]*)" out/.config | sort | tee -a ../config-usb.txt
+          echo "===== HARD GATE: DWC3 dual-role + EXTCON must be y ====="
+          for sym in CONFIG_EXTCON CONFIG_USB_DWC3_DUAL_ROLE CONFIG_USB_XHCI_HCD CONFIG_USB_STORAGE CONFIG_BLK_DEV_SD; do
+            if grep -q "^${sym}=y" out/.config; then
+              echo "PASS: ${sym}=y"
+            else
+              echo "FAIL: ${sym} is NOT =y -- OTG host mode will not work"
+              grep -E "^# ${sym} is not set|^${sym}=" out/.config || true
+            fi
+          done
+
+      # M5 gate: the WHOLE point of this build is that g_serial is gone and the
+      # configfs composite gadget (acm + ecm) can claim the single UDC. If
+      # USB_G_SERIAL still resolves =y, the flash is wasted -- fail here instead.
+      # ECM (not RNDIS) since 2026-11-07: RNDIS stalled on a Linux host.
+      - name: M5 gate (g_serial gone, configfs acm+ecm present)
+        run: |
+          cd kernel
+          fail=0
+          if grep -q '^CONFIG_USB_G_SERIAL=y' out/.config; then
+            echo "FAIL: CONFIG_USB_G_SERIAL=y -- legacy g_serial will grab the UDC again"
+            fail=1
+          else
+            echo "PASS: USB_G_SERIAL not =y (g_serial removed)"
+          fi
+          for sym in CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_ACM CONFIG_USB_CONFIGFS_ECM CONFIG_USB_LIBCOMPOSITE CONFIG_USB_GADGET; do
+            if grep -q "^${sym}=y" out/.config; then
+              echo "PASS: ${sym}=y"
+            else
+              echo "FAIL: ${sym} is NOT =y -- composite gadget cannot be built"
+              grep -E "^# ${sym} is not set|^${sym}=" out/.config || true
+              fail=1
+            fi
+          done
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::M5 gate failed: composite USB gadget would not work on device. Not flashing this."
+            exit 1
+          fi
+          echo "M5 gate PASSED: g_serial gone, configfs acm+ecm ready"
+
+      - name: Pack boot images (kernel + our initramfs)
+        run: |
+          # Reuse the SAME pinned donor image as the control step
+          # pack-boot.py takes exactly 5 args:
+          #   MKBOOT_DIR DONOR_IMG KERNEL RAMDISK OUTPUT
+          # A stray "kernel_modules/" line here made it 6 and the packer
+          # exited with its usage message. Modules ship via modules_install
+          # into the rootfs, not into the boot image.
+          python3 scripts/pack-boot.py mkboot donor-boot.img \
+            kernel/out/arch/arm64/boot/Image.gz-dtb \
+            build/debug-initramfs.cpio.gz build/debug-boot.img
+          python3 scripts/pack-boot.py mkboot donor-boot.img \
+            kernel/out/arch/arm64/boot/Image.gz-dtb \
+            build/openwrt-initramfs.cpio.gz build/openwrt-boot.img
+          # --- BISECT 1: OUR kernel + DONOR's known-good Android ramdisk ---
+          python3 scripts/pack-boot.py mkboot donor-boot.img \
+            kernel/out/arch/arm64/boot/Image.gz-dtb \
+            donor-unpacked/ramdisk build/bisect-kernel.img
+          # --- BISECT 2: DONOR's known-good kernel + OUR debug initramfs ---
+          python3 scripts/pack-boot.py mkboot donor-boot.img \
+            donor-unpacked/kernel \
+            build/debug-initramfs.cpio.gz build/bisect-initramfs.img
+          ls -lh build/*.img
+
+      - name: Assemble installer initramfs (v0.9 eMMC persistent rootfs)
+        run: |
+          # Reuse the SAME OpenWrt rootfs we already assemble, but replace /init
+          # with the self-installer. Everything else is byte-identical, so the
+          # installer runs with mkfs.ext4/tar already present in the live system.
+          rm -rf build/installer
+          cp -a build/openwrt build/installer
+          cp overlay-installer/init build/installer/init
+          chmod +x build/installer/init
+          # init.d service copied into the persistent rootfs by the installer
+          # (usb-gadget.sh is already here, inherited from build/openwrt).
+          cp overlay-openwrt/usb-gadget.init build/installer/usb-gadget.init
+          chmod +x build/installer/usb-gadget.init
+          echo "[v0.9.4] installer /init sha256: $(sha256sum overlay-installer/init | cut -d' ' -f1)"
+          grep -c 'exec >/dev/console' overlay-installer/init || echo 'no exec >/dev/console (good)'
+          (cd build/installer && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 > ../installer-initramfs.cpio.gz)
+          ls -lh build/installer-initramfs.cpio.gz
+
+      - name: Pack installer boot image (rootfs on eMMC userdata)
+        run: |
+          # The installer mounts /dev/mmcblk0p64 BY NAME inside its own /init, so
+          # it needs NO kernel root= argument.
+          #
+          # v0.9 shipped this with scripts/pack-boot-root.py, which APPENDED
+          # "root=/dev/mmcblk0p64 rootwait rootfstype=ext4" to the cmdline. The
+          # kernel obeyed that root=, tried to mount the not-yet-formatted
+          # userdata as its root, and panicked BEFORE the initramfs /init ran --
+          # so the phone rebooted straight back to Android and ttyACM0 never
+          # came up. Empirically confirmed: two images from the same donor differ
+          # in exactly ONE place (46 bytes, all inside the cmdline); kernel and
+          # ramdisk are byte-identical.
+          #
+          # Use the plain packer: it preserves the donor cmdline VERBATIM.
+          python3 scripts/pack-boot.py mkboot donor-boot.img \
+            kernel/out/arch/arm64/boot/Image.gz-dtb \
+            build/installer-initramfs.cpio.gz \
+            build/installer-boot.img
+          # CI GATE: rebuild + unpack, prove kernel+ramdisk byte-identical and
+          # that the cmdline equals the donor's (no root=/dm= the kernel obeys).
+          python3 scripts/check-pack.py mkboot donor-boot.img \
+            kernel/out/arch/arm64/boot/Image.gz-dtb \
+            build/installer-initramfs.cpio.gz
+          ls -lh build/installer-boot.img
+
+      - name: Assemble system-bootstrap initramfs (ROM bootstrap)
+        run: |
+          # v1.0 ROM shape (user decision 2026-11-14): the boot partition (32 MiB)
+          # carries ONLY the kernel + this tiny static bootstrap; the OpenWrt
+          # rootfs is installed to the SYSTEM partition by the recovery zip.
+          # The bootstrap mounts PARTNAME=system ext4 and switch_roots into it.
+          # Applet set and layout mirror the on-device-proven M9 bootstrap.
+          mkdir -p build/bootstrap/bin build/bootstrap/dev build/bootstrap/proc build/bootstrap/sys build/bootstrap/tmp build/bootstrap/etc build/bootstrap/mnt
+          cp tc/busybox build/bootstrap/bin/busybox-static
+          chmod +x build/bootstrap/bin/busybox-static
+          for applet in sh basename cat cp cut date dd echo grep gzip head ln ls mkdir mknod mount mv rm sed sha256sum sleep switch_root tar umount; do
+            ln -sf busybox-static build/bootstrap/bin/$applet
+          done
+          cp overlay-system/init build/bootstrap/init
+          chmod +x build/bootstrap/init
+          cp overlay-common/usb-gadget.sh build/bootstrap/usb-gadget.sh
+          chmod +x build/bootstrap/usb-gadget.sh
+          # Keep gadget setup compatible with the bootstrap BusyBox applet set.
+          python3 - <<'PYEOF'
+          import re
+          from pathlib import Path
+          lines = Path('overlay-common/usb-gadget.sh').read_text().splitlines()
+          commands = re.compile(r'(?<![A-Za-z0-9_])(head|mountpoint|modprobe|lsmod|tr)(?![A-Za-z0-9_])')
+          offenders = [f'{n}: {line.strip()}' for n, line in enumerate(lines, 1)
+                       if not line.lstrip().startswith('#') and commands.search(line)]
+          if offenders:
+              raise SystemExit('::error::USB gadget script uses unavailable bootstrap applets: ' + '; '.join(offenders))
+          assert any('for u in /sys/class/udc/*' in line for line in lines), 'UDC enumeration must not depend on unavailable pipeline applets'
+          print('PASS: USB gadget script uses no unavailable bootstrap applets')
+          PYEOF
+          (cd build/bootstrap && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 > ../bootstrap-initramfs.cpio.gz)
+          ls -lh build/bootstrap-initramfs.cpio.gz
+
+      - name: Pack ROM boot image (kernel + system bootstrap)
+        run: |
+          # Plain packer: donor header + cmdline VERBATIM. No root= argument --
+          # an appended root= made the kernel mount the target before /init ran
+          # and panic (v0.9.4 finding; see installer step notes).
+          python3 scripts/pack-boot.py mkboot donor-boot.img \
+            kernel/out/arch/arm64/boot/Image.gz-dtb \
+            build/bootstrap-initramfs.cpio.gz build/rom-boot.img
+          python3 scripts/check-pack.py mkboot donor-boot.img \
+            kernel/out/arch/arm64/boot/Image.gz-dtb \
+            build/bootstrap-initramfs.cpio.gz
+          ls -lh build/rom-boot.img
+
+      - name: Stage modem+wifi firmware & wifi userspace into ROM rootfs
+        run: |
+          set -euo pipefail
+          # ROM-only extras. Runs AFTER the initramfs re-pack, so the RAM-only
+          # boot images stay small; only system/rootfs.tar.gz carries these.
+          ROOTFS="$GITHUB_WORKSPACE/build/openwrt"
+          # The post-switch_root procd service expects the gadget helper under
+          # this persistent-rootfs path. The bootstrap copy alone disappears
+          # at switch_root, so stage a separate copy into the system rootfs.
+          install -D -m 0755 overlay-common/usb-gadget.sh "$ROOTFS/usr/lib/wayne/usb-gadget.sh"
+          # --- Modem: full firmware dump -> /lib/firmware. PIL probes mba.mbn,
+          #     modem.mdt + .bNN there; the dump also carries WLANMDSP, ADSP...
+          mkdir -p "$ROOTFS/lib/firmware"
+          cp -a modem-firmware/. "$ROOTFS/lib/firmware/"
+          # PIL probes lowercase names on a case-sensitive rootfs; the dump is
+          # uppercase -- add lowercase copies of the modem boot chain.
+          for f in "$ROOTFS"/lib/firmware/MBA.MBN "$ROOTFS"/lib/firmware/MODEM.MDT \
+                   "$ROOTFS"/lib/firmware/MODEM.B??; do
+              [ -e "$f" ] && cp "$f" "$ROOTFS/lib/firmware/$(basename "$f" | tr 'A-Z' 'a-z')"
+          done
+          # --- WiFi: WCN3990 WLANMDSP.MBN + BDWLAN BDFs at qcacld probe paths.
+          ./scripts/stage-wifi-fw.sh modem-firmware "$ROOTFS" \
+            || echo "WARN: wifi fw staging failed"
+          # --- WiFi userspace from the 21.02.7 aarch64_generic feed.
+          # wpad-basic-wolfssl pulls hostapd-common + libwolfssl; iw for checks.
+          # libubus/libubox already ship in the 21.02 rootfs -- not re-staged.
+          BASE=https://downloads.immortalwrt.org/releases/21.02.7/packages/aarch64_generic/base
+          mkdir -p wlan-pkgs wlan-x
+          for p in \
+            wpad-basic-wolfssl_2022-07-29-b704dc72-12_aarch64_generic.ipk \
+            hostapd-common_2022-07-29-b704dc72-12_aarch64_generic.ipk \
+            libnl-tiny2022-05-17_2022-05-17-b5b2ba09-1_aarch64_generic.ipk \
+            libwolfssl5.6.3.e624513f_5.6.3-stable-1_aarch64_generic.ipk \
+            iw_5.19-1_aarch64_generic.ipk \
+            ; do
+            wget -q "$BASE/$p" -O "wlan-pkgs/$p"
+            tar -xzf "wlan-pkgs/$p" -C wlan-x ./data.tar.gz 2>/dev/null || true
+            tar -xzf wlan-x/data.tar.gz -C "$ROOTFS" 2>/dev/null || true
+          done
+          # --- WiFi: AP uci-defaults (idempotent/forgiving -- see the file).
+          mkdir -p "$ROOTFS/etc/uci-defaults"
+          cp overlay-openwrt/etc/uci-defaults/91-wifi-ap "$ROOTFS/etc/uci-defaults/91-wifi-ap"
+          chmod +x "$ROOTFS/etc/uci-defaults/91-wifi-ap"
+          # --- hard gate: the ROM rootfs must carry the radio pieces ---
+          { [ -f "$ROOTFS/usr/sbin/hostapd" ] || [ -f "$ROOTFS/usr/bin/hostapd" ]; } \
+            || { echo "::error::hostapd missing from ROM rootfs"; exit 1; }
+          [ -f "$ROOTFS/lib/firmware/wlan/qca_cld/wlanmdsp.mbn" ] \
+            || { echo "::error::wlan firmware missing from ROM rootfs"; exit 1; }
+          [ -f "$ROOTFS/lib/firmware/modem.mdt" ] \
+            || { echo "::error::modem firmware missing from ROM rootfs"; exit 1; }
+          # Hard-gate post-switch_root runtime helpers and the matched modular
+          # WLED stack used by the burn-in guard.
+          test -x "$ROOTFS/usr/lib/wayne/usb-gadget.sh" \
+            || { echo "::error::persistent USB gadget helper missing"; exit 1; }
+          grep -Fq '/usr/lib/wayne/usb-gadget.sh' "$ROOTFS/etc/init.d/usb-gadget" \
+            || { echo "::error::USB gadget service does not load persistent helper"; exit 1; }
+          test -x "$ROOTFS/root/screen.sh" \
+            || { echo "::error::screen helper missing from ROM rootfs"; exit 1; }
+          test -x "$ROOTFS/etc/init.d/burnin-guard" \
+            || { echo "::error::burn-in guard missing from ROM rootfs"; exit 1; }
+          test -L "$ROOTFS/etc/rc.d/S99burnin-guard" \
+            || { echo "::error::burn-in guard rc link missing"; exit 1; }
+          test -x "$ROOTFS/usr/lib/wayne/wlan-load.sh" \
+            || { echo "::error::WLAN module loader missing from ROM rootfs"; exit 1; }
+          test -L "$ROOTFS/etc/rc.d/S99wayne-wlan" \
+            || { echo "::error::WLAN loader rc link missing (no PHY on boot)"; exit 1; }
+          test -x "$ROOTFS/root/wifi-diag.sh" \
+            || { echo "::error::wifi-diag.sh missing from ROM rootfs"; exit 1; }
+          BL_KV=
+          for module_dir in "$ROOTFS"/lib/modules/4.19*; do
+            [ -d "$module_dir" ] || continue
+            BL_KV=${module_dir##*/}
+            break
+          done
+          [ -n "$BL_KV" ] \
+            || { echo "::error::matching kernel module directory missing"; exit 1; }
+          BL_DIR="$ROOTFS/lib/modules/$BL_KV/kernel/drivers/video/backlight"
+          test -f "$BL_DIR/backlight.ko" \
+            || { echo "::error::backlight core module missing"; exit 1; }
+          test -f "$BL_DIR/qcom-spmi-wled.ko" \
+            || { echo "::error::Qualcomm WLED module missing"; exit 1; }
+          grep -Fq 'kernel/drivers/video/backlight/qcom-spmi-wled.ko: kernel/drivers/video/backlight/backlight.ko' \
+            "$ROOTFS/lib/modules/$BL_KV/modules.dep" \
+            || { echo "::error::WLED module dependency metadata missing"; exit 1; }
+          echo "ROM rootfs: gadget helper, screen guard, matched backlight modules, modem+wifi fw and wpad/iw staged"
+
+      # The flashable ROM zip is NOT built here any more. This job's rootfs is
+      # ImmortalWrt 21.02.7 armvirt/64 (a debug base), and publishing it as
+      # `wayne-openwrt-rom.zip` made it indistinguishable from the real product
+      # image: installing it gives a phone that boots but has no modem, no Wi-Fi
+      # AP and no wayne tools. The product ROM is built only by
+      # build-2410-split-rom.yml / build-2512-split-rom.yml.
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayne-openwrt
+          path: |
+            build/debug-boot.img
+            build/openwrt-boot.img
+            build/bisect-kernel.img
+            build/bisect-initramfs.img
+            build/donor-control.img
+            build/debug-initramfs.cpio.gz
+            build/openwrt-initramfs.cpio.gz
+            config-usb.txt
+            build/installer-boot.img
+            build/installer-initramfs.cpio.gz
+            kernel/out/arch/arm64/boot/Image.gz-dtb
+            build/rom-boot.img
+            build/bootstrap-initramfs.cpio.gz
+            build/kernel-source.txt
+            kernel/out/.config
+          include-hidden-files: true
+
+      # ---- v0.9.3 OTG HARD GATE (deliberately runs AFTER the upload) --------
+      # The config-dump step above only PRINTS "FAIL:" -- it never exits, so a
+      # build where kconfig silently dropped CONFIG_EXTCON (e.g. a `choice`
+      # conflict on USB_DWC3 mode) would still go GREEN and upload a non-OTG
+      # kernel. That is a false safety net; this step makes it a RED build.
+      #
+      # Runs LAST on purpose: images are already built and uploaded, so a red X
+      # here still leaves usable Course B (eMMC installer) artifacts. It only
+      # tells you NOT to attempt Course A (OTG host) until the fragment is fixed.
+      - name: OTG hard gate (fail build if EXTCON/DWC3 did not resolve)
+        run: |
+          cd kernel
+          fail=0
+          for sym in CONFIG_EXTCON CONFIG_USB_DWC3_DUAL_ROLE CONFIG_USB_XHCI_HCD CONFIG_USB_STORAGE CONFIG_BLK_DEV_SD CONFIG_EXT4_FS; do
+            if grep -q "^${sym}=y" out/.config; then
+              echo "PASS: ${sym}=y"
+            else
+              echo "FAIL: ${sym} is NOT =y"
+              grep -E "^# ${sym} is not set|^${sym}=" out/.config || true
+              fail=1
+            fi
+          done
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::OTG hard gate failed: the OTG fragment did not resolve. Course A (OTG host) will not work; artifacts were still uploaded for Course B."
+            exit 1
+          fi
+          echo "OTG hard gate PASSED: all OTG symbols resolved =y"
+
+  # ---- Test: can the 23.05 armsr/armv8 rootfs run on our 4.19 kernel? ----
+  # The main build pins 21.02.7 (kernel 5.4) because it is contemporary with
+  # our 4.19 vendor kernel. 23.05 (armsr/armv8, kernel 5.15) and 24.10
+  # (kernel 6.6) are NOT. This job reuses the main build's SAME compiled
+  # Image.gz-dtb (the artifact now ships it) and assembles a 23.05 initramfs
+  # with the IDENTICAL overlay + packer the main build uses, so the ONLY
+  # variable is the rootfs. It verifies assembly end-to-end; the actual on
+  # -device boot gate cannot happen in GitHub Actions (no sdm660 QEMU), so
+  # this produces the flashable test image + a hard assembly gate.
+  test-rootfs-2305:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the main build's compiled kernel (Image.gz-dtb)
+        uses: actions/download-artifact@v4
+        with:
+          name: wayne-openwrt
+          path: main-artifact
+
+      - name: Locate kernel + donor boot image
+        run: |
+          set -euo pipefail
+          KERNEL=$(find main-artifact -name 'Image.gz-dtb' | head -1)
+          [ -n "$KERNEL" ] || { echo "::error::Image.gz-dtb missing from main artifact"; exit 1; }
+          echo "KERNEL=$KERNEL" >> $GITHUB_ENV
+          echo "kernel: $KERNEL ($(wc -c < "$KERNEL") bytes)"
+          wget -q https://github.com/DevHamid/Kernel_Action/raw/c947c2c04f1445437f507f2b138c34e918d3d54f/boot/boot.img -O donor-boot.img
+          ls -lh donor-boot.img
+
+      - name: Download ImmortalWrt 23.05 armsr/armv8 rootfs
+        run: |
+          set -euo pipefail
+          mkdir -p rootfs
+          wget -q \
+            https://downloads.immortalwrt.org/releases/23.05.4/targets/armsr/armv8/immortalwrt-23.05.4-armsr-armv8-rootfs.tar.gz \
+            -O rootfs/openwrt-rootfs.tar.gz
+          ls -lh rootfs/openwrt-rootfs.tar.gz
+          # A 23.05 rootfs is NOT 21.02: the preinit/procd layout differs.
+          tar tzf rootfs/openwrt-rootfs.tar.gz | grep -E '^(\./)?(init|sbin/procd|etc/preinit)$' | sort
+
+      - name: Download busybox-static (aarch64) for 23.05 /init shebang
+        run: |
+          set -euo pipefail
+          sh scripts/fetch-busybox-static.sh tc/busybox
+
+      - name: Download wifi userspace packages (aarch64_generic feed)
+        run: |
+          set -euo pipefail
+          BASE=https://downloads.immortalwrt.org/releases/23.05.4/packages/aarch64_generic/base
+          mkdir -p pkgs
+          cd pkgs
+          for p in \
+            wpad-basic-mbedtls_2023-09-08-e5ccbfc6-8 \
+            hostapd-common_2023-09-08-e5ccbfc6-8 \
+            iw_5.19-1 \
+            libnl-tiny1_2023-07-27-bc92a280-1 \
+            libubus20230605_2023-06-05-f787c97b-2 \
+            libubox20230523_2023-05-23-75a3b870-1 \
+            libblobmsg-json20230523_2023-05-23-75a3b870-1 \
+            libjson-c5_0.16-3 \
+            libmbedtls12_2.28.10-1 \
+            libucode20230711_2024-07-11-1a8a0bcf-4 \
+            ucode_2024-07-11-1a8a0bcf-4 \
+            ucode-mod-fs_2024-07-11-1a8a0bcf-4 \
+            ucode-mod-nl80211_2024-07-11-1a8a0bcf-4 \
+            ucode-mod-rtnl_2024-07-11-1a8a0bcf-4 \
+            ucode-mod-ubus_2024-07-11-1a8a0bcf-4 \
+            ucode-mod-uloop_2024-07-11-1a8a0bcf-4 \
+            ; do
+            pkg="${p}_aarch64_generic.ipk"
+            wget -q "$BASE/$pkg" -O "$pkg" || { echo "WARN: $pkg fetch failed"; }
+          done
+          ls -lh
+
+      - name: Assemble 23.05 initramfs (identical overlay + packer path)
+        run: |
+          set -euo pipefail
+          mkdir -p build/openwrt
+          cd build/openwrt
+          tar xzf ../../rootfs/openwrt-rootfs.tar.gz
+          ln -sf busybox bin/sh
+          # Serial login on the configfs acm.usb0 console (g_serial removed, M5);
+          # must match the main 21.02 build exactly. 23.05's stock inittab has
+          # no ttyGS0 line, so without this the acm serial console never spawns
+          # a login (picocom opens the port but gets no prompt).
+          echo 'ttyGS0::askfirst:/usr/libexec/login.sh' >> etc/inittab
+          # --- WiFi: extract userspace packages (hostapd+wpad+iw). ---
+          mkdir -p ../../pkg-out
+          for ipk in ../../pkgs/*.ipk; do
+            [ -e "$ipk" ] || continue
+            tar -xzf "$ipk" -C ../../pkg-out ./data.tar.gz 2>/dev/null || true
+            tar -xzf ../../pkg-out/data.tar.gz -C . 2>/dev/null || true
+          done
+          # --- WiFi: stage WCN3990 firmware (MBN + BDF) at driver paths. ---
+          cp ../../scripts/stage-wifi-fw.sh ./stage-wifi-fw.sh
+          chmod +x ./stage-wifi-fw.sh
+          ./stage-wifi-fw.sh ../../modem-firmware . || echo "WARN: wifi fw staging failed"
+          # --- WiFi: up-check diagnostic. ---
+          mkdir -p root
+          cp ../../scripts/wifi-diag.sh root/wifi-diag.sh
+          chmod +x root/wifi-diag.sh
+          # --- WiFi: UCI default (AP config on first boot). ---
+          cp ../../overlay-openwrt/etc/uci-defaults/91-wifi-ap etc/uci-defaults/91-wifi-ap
+          chmod +x etc/uci-defaults/91-wifi-ap
+          # 23.05 dropbear config ships 'option Interface lan'. On 23.05 this
+          # interface filter binds nowhere (bridge state/name differs) -> port
+          # 22 refused even though usb0 is up and DHCP works. Drop the filter
+          # so dropbear listens on all interfaces.
+          sed -i "/option Interface/d" etc/config/dropbear
+          cp ../../overlay-openwrt/init init
+          chmod +x init
+          cp ../../overlay-common/usb-gadget.sh usb-gadget.sh
+          chmod +x usb-gadget.sh
+          cp ../../overlay-openwrt/usb-gadget.init etc/init.d/usb-gadget
+          chmod +x etc/init.d/usb-gadget
+          ln -sf ../init.d/usb-gadget etc/rc.d/S95usb-gadget
+          mkdir -p etc/uci-defaults
+          cp ../../overlay-openwrt/etc/uci-defaults/90-usb0-lan etc/uci-defaults/90-usb0-lan
+          chmod +x etc/uci-defaults/90-usb0-lan
+          # Preserve the 21.02 burn-in + M-inv packaging so the 23.05 image is
+          # an honest apples-to-apples swap of the rootfs only.
+          mkdir -p root
+          cp ../../scripts/screen.sh root/screen.sh
+          chmod +x root/screen.sh
+          cp ../../scripts/m6-roleswitch.sh root/m6.sh
+          cp ../../scripts/vbus-host-test.sh root/vbus-host-test.sh
+          chmod +x root/m6.sh root/vbus-host-test.sh
+          cp ../../scripts/m7-docker-probe.sh root/m7.sh
+          chmod +x root/m7.sh
+          cp ../../overlay-openwrt/etc/init.d/burnin-guard etc/init.d/burnin-guard
+          chmod +x etc/init.d/burnin-guard
+          ln -sf ../init.d/burnin-guard etc/rc.d/S99burnin-guard
+          cp ../../tc/busybox bin/busybox-static 2>/dev/null || echo "WARN: no busybox-static copied (23.05 ships its own)"
+          # Install kernel modules (modem_boot.ko etc.) from the main build
+          if [ -d ../../main-artifact ] && ls ../../main-artifact/kernel_modules/lib/modules >/dev/null 2>&1; then
+            for kv in $(ls ../../main-artifact/kernel_modules/lib/modules); do
+              mkdir -p lib/modules/$kv
+              cp -r ../../main-artifact/kernel_modules/lib/modules/$kv/* lib/modules/$kv/ 2>/dev/null || true
+              echo "modules staged for $kv:"
+              ls lib/modules/$kv/*.ko 2>/dev/null || echo "WARN: no .ko for $kv"
+            done
+          else
+            echo "WARN: kernel_modules not in main artifact -- modem_boot.ko will be missing"
+          fi
+          (find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 > ../openwrt-initramfs.cpio.gz)
+          ls -lh ../openwrt-initramfs.cpio.gz
+
+      - name: Download mkbootimg + pack 23.05 test boot image
+        run: |
+          set -euo pipefail
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkboot -b master-kernel-build-2022
+          python3 scripts/pack-boot.py mkboot donor-boot.img \
+            "$KERNEL" \
+            build/openwrt-initramfs.cpio.gz build/openwrt-2305-boot.img
+          ls -lh build/openwrt-2305-boot.img
+          # Path contains spaces; find it via env instead of quoting in the runner
+          python3 scripts/check-pack.py mkboot donor-boot.img \
+            "$KERNEL" \
+            build/openwrt-initramfs.cpio.gz
+
+      - name: Upload 23.05 test image
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayne-openwrt-2305
+          path: |
+            build/openwrt-2305-boot.img
+            build/openwrt-initramfs.cpio.gz
+
+  # ---- Test: ImmortalWrt 24.10.4 armsr/armv8 rootfs -------------------------
+  # Experimental only: reuse the adios-wayne 4.19 kernel and test the newer
+  # userspace in RAM. 24.10 is built for a 6.6 kernel, so this job must not
+  # replace the proven 21.02 production rootfs or the flashable ROM.
+  test-rootfs-2410:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the main build's compiled kernel (Image.gz-dtb)
+        uses: actions/download-artifact@v4
+        with:
+          name: wayne-openwrt
+          path: main-artifact
+
+      - name: Locate kernel and donor boot image
+        run: |
+          set -euo pipefail
+          KERNEL=$(find main-artifact -name 'Image.gz-dtb' | head -1)
+          [ -n "$KERNEL" ] || { echo "::error::Image.gz-dtb missing"; exit 1; }
+          echo "KERNEL=$KERNEL" >> "$GITHUB_ENV"
+          wget -q https://github.com/DevHamid/Kernel_Action/raw/c947c2c04f1445437f507f2b138c34e918d3d54f/boot/boot.img -O donor-boot.img
+          ls -lh "$KERNEL" donor-boot.img
+
+      - name: Download ImmortalWrt 24.10.4 armsr/armv8 rootfs
+        run: |
+          set -euo pipefail
+          mkdir -p rootfs
+          wget -q \
+            https://downloads.immortalwrt.org/releases/24.10.4/targets/armsr/armv8/immortalwrt-24.10.4-armsr-armv8-rootfs.tar.gz \
+            -O rootfs/openwrt-rootfs.tar.gz
+          ls -lh rootfs/openwrt-rootfs.tar.gz
+          tar tzf rootfs/openwrt-rootfs.tar.gz \
+            | grep -E '(^|/)(sbin/init|sbin/procd|etc/preinit|bin/busybox)$' | sort
+
+      - name: Download static BusyBox for the bootstrap wrapper
+        run: |
+          set -euo pipefail
+          sh scripts/fetch-busybox-static.sh tc/busybox
+
+      - name: Build wayne-uim-activate userspace (staged for assemble)
+        run: |
+          # assemble-2410.py installs usr/lib/wayne/wayne-uim-activate only if
+          # build/uim-activate-out/wayne-uim-activate exists relative to the
+          # repo. This standalone job does not inherit the build job's build/
+          # dir, so build it here (static musl aarch64) to ship the raw UIM
+          # 0x0038 activator with its USIM AID fix.
+          chmod +x scripts/build-uim-activate.sh
+          ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
+          test -s "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
+
+      - name: Assemble ImmortalWrt 24.10.4 initramfs
+        run: |
+          set -euo pipefail
+          bash scripts/build-wlfw.sh "$GITHUB_WORKSPACE/build/wlfw-out"
+          test -x "$GITHUB_WORKSPACE/build/wlfw-out/wayne-wlfw"
+          python3 scripts/assemble-2410.py --source main-artifact --out build/openwrt --source-run "$GITHUB_RUN_ID"
+          test -x build/openwrt/usr/lib/wayne/wayne-wlfw
+          cp build/openwrt/etc/wayne-build.json build/BUILD-INFO.json
+          (cd build/openwrt && find . -print0 | cpio --null -o --format=newc 2>/dev/null \
+            | gzip -9 > ../openwrt-2410-initramfs.cpio.gz)
+          ls -lh build/openwrt-2410-initramfs.cpio.gz
+
+      - name: Pack and verify ImmortalWrt 24.10.4 boot image
+        run: |
+          set -euo pipefail
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkboot -b master-kernel-build-2022
+          python3 scripts/pack-boot.py mkboot donor-boot.img \
+            "$KERNEL" build/openwrt-2410-initramfs.cpio.gz \
+            build/openwrt-2410-boot.img
+          python3 scripts/check-pack.py mkboot donor-boot.img \
+            "$KERNEL" build/openwrt-2410-initramfs.cpio.gz 256
+          ls -lh build/openwrt-2410-boot.img
+          python3 scripts/check-2410.py build/openwrt-2410-boot.img "$KERNEL" --max-mib 256 | tee build/VERIFICATION.json
+
+      - name: Assemble flashable 24.10 ROM zip (rootfs -> system partition)
+        run: |
+          set -euo pipefail
+          # Production 24.10 ROM: same split-ROM shape as the 21.02 ROM --
+          # boot = kernel + tiny system bootstrap, system = the 24.10 rootfs.
+          # rom-boot.img is reused from the main artifact so the bootstrap
+          # stays the on-device-proven one.
+          test -f main-artifact/build/rom-boot.img \
+            || { echo "::error::rom-boot.img missing from main artifact"; exit 1; }
+          mkdir -p build/rom/boot build/rom/system build/rom/META-INF/com/google/android
+          cp main-artifact/build/rom-boot.img build/rom/boot/boot.img
+          tar -czf build/rom/system/rootfs.tar.gz \
+            --exclude=./proc --exclude=./sys --exclude=./dev --exclude=./tmp \
+            --exclude=./mnt --exclude=./init --exclude=./rom --exclude=./usb-gadget.sh \
+            -C build/openwrt .
+          # Capture the listing once.  `grep -q` inside a pipefail pipeline
+          # exits early, which makes tar die on SIGPIPE and the gate report a
+          # false "missing file".
+          ROM_LIST=$(tar -tzf build/rom/system/rootfs.tar.gz)
+          for want in ./sbin/init ./usr/lib/wayne/usb-gadget.sh ./usr/lib/wayne/wlan-load.sh \
+                      ./etc/rc.d/S99wayne-wlan ./usr/lib/wayne/radio/pd-mapper ./lib/firmware/modem.mdt; do
+            grep -Fxq "$want" <<< "$ROM_LIST" \
+              || { echo "::error::24.10 ROM tar missing $want"; exit 1; }
+          done
+          cp recovery/update-binary  build/rom/META-INF/com/google/android/update-binary
+          cp recovery/updater-script build/rom/META-INF/com/google/android/updater-script
+          (cd build/rom && zip -qr ../wayne-openwrt-2410-rom.zip .)
+          ls -lh build/wayne-openwrt-2410-rom.zip
+          # Generate wayne-sysupgrade.bin: a single-file update image that
+          # wayne-sysupgrade on the device can flash via wayne-ota. Format:
+          # WAYNEUP1 header + boot.img + rootfs.tar.gz concatenated.
+          python3 scripts/make-sysupgrade-bin.py \
+            main-artifact/build/rom-boot.img \
+            build/rom/system/rootfs.tar.gz \
+            build/wayne-sysupgrade.bin
+          ls -lh build/wayne-sysupgrade.bin
+
+      - name: Upload ImmortalWrt 24.10.4 test image
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayne-openwrt-2410
+          path: |
+            build/openwrt-2410-boot.img
+            build/openwrt-2410-initramfs.cpio.gz
+            build/wayne-openwrt-2410-rom.zip
+            build/wayne-sysupgrade.bin
+
+  # ---- Tag-triggered Release (NO rebuild) ----------------------------------
+  # Push a tag like `git tag v0.9.5 && git push origin v0.9.5`. This job does
+  # NOT compile anything: it waits for the main-branch build of the SAME commit
+  # to go green, downloads that run's `wayne-openwrt` artifact, and publishes a
+  # Release with the boot images attached and the matching CHANGELOG section as
+  # release notes. Uses the built-in GITHUB_TOKEN (no PAT, no extra secret).
+  #
+  # Why: previously a tag triggered a second full ~15 min kernel build of a
+  # commit that main had already built -- same SHA, two compiles, wasted runner
+  # minutes. Now one commit = at most one build.
+  # DISABLED (2026-11-28, tag-trigger wiring). This job fired on every `v*` tag
+  # and (a) failed -- it reuses the 21.02 `wayne-openwrt` artifact and greps for
+  # `wayne-openwrt-rom*.zip`, which the 24.10 flow no longer produces (run
+  # 46119770148: "no valid artifacts found to download"), and (b) raced docs.yml
+  # to write the release BODY from CHANGELOG.md, violating the one-owner rule
+  # (docs.yml `changelog` owns the body). The 24.10 flashable ROM now ships via
+  # build-2410-split-rom.yml, which triggers on the same `v*` tags, produces the
+  # `wayne-openwrt-2410-rom` artifact, and ATTACHES it to the docs.yml release.
+  # Kept (not deleted) so the 21.02 packaging + QRTR gate can be revived; flip
+  # this `if:` back to `startsWith(github.ref, 'refs/tags/v')` to re-enable --
+  # but first drop its release-body step so it never again races docs.yml.
+  release:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for the main-branch build of this commit (reuse, don't rebuild)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SHA="$GITHUB_SHA"
+          echo "Waiting for a successful main build of $SHA (this job never rebuilds)."
+          RUN_ID=""
+          for i in $(seq 1 70); do
+            RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --limit 30 \
+              --json databaseId,event,status,conclusion,workflowName \
+              --jq '[.[] | select(.event=="push" and .conclusion=="success"
+                                  and .databaseId != (env.GITHUB_RUN_ID|tonumber))][0].databaseId' 2>/dev/null || true)
+            if [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; then
+              echo "Reusing build run $RUN_ID"; break
+            fi
+            echo "[$((i*30))s] still waiting for a green build of $SHA…"
+            sleep 30
+          done
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::No successful build found for $SHA after ~35 min. Build/push main first, then tag."
+            exit 1
+          fi
+          echo "$RUN_ID" > /tmp/runid
+
+      - name: Download that run's artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh run download "$(cat /tmp/runid)" --repo "$GITHUB_REPOSITORY" -n wayne-openwrt -D dist
+          echo "--- downloaded ---"
+          find dist -type f -printf '%p  %s bytes\n'
+          # The artifact keeps its internal build/ dir, so flatten the images
+          # into out/ — a single flat glob is what the release step uploads.
+          mkdir -p out
+          find dist -type f -name '*.img' -exec cp -v {} out/ \;
+          find dist -type f -name 'wayne-openwrt-rom*.zip' -exec cp -v {} out/ \;
+          echo "--- release assets ---"
+          ls -l out/
+
+      # Fail closed. A tag reuses the main-branch build, and that build may
+      # have used a kernel tree without the in-kernel QRTR service registry
+      # while wayne-qrefresh is no longer installed (dropped in e7a1324).
+      # Publishing such a ROM would silently regress the modem ERR_FATAL fix
+      # that was device-verified on 2026-11-22.
+      - name: Gate — refuse to publish a ROM without the modem registry fix
+        run: |
+          set -euo pipefail
+          KS="$(find dist -name kernel-source.txt | head -1)"
+          if [ -z "$KS" ]; then
+            echo "::error::kernel-source.txt missing from the reused build; cannot prove the modem registry fix is present."
+            exit 1
+          fi
+          echo "--- $KS ---"
+          cat "$KS"
+          if ! grep -qx 'qrtr_registry=present' "$KS"; then
+            echo "::error::Refusing to publish: the reused kernel build has no in-kernel QRTR service registry and wayne-qrefresh is not installed, so the ~42 s modem ERR_FATAL fix would regress. Rebuild main with a registry-bearing kernel_ref before tagging."
+            exit 1
+          fi
+          echo 'PASS: in-kernel QRTR service registry present — modem fix intact'
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          python3 - <<'PYEOF'
+          import os, re, pathlib
+          tag = os.environ['GITHUB_REF_NAME']
+          text = pathlib.Path('CHANGELOG.md').read_text()
+          # Accept both heading forms the changelog has used: the current generator
+          # writes '## v0.11.0' (unbracketed) while older hand-cut tags used
+          # '## [v0.11.0] — …'. If neither matches, fall back to publishing the whole
+          # file rather than an empty body.
+          m = (re.compile(r'^## \[' + re.escape(tag) + r'\]', re.M).search(text)
+               or re.compile(r'^## ' + re.escape(tag) + r'\s*$', re.M).search(text))
+          if m:
+              nxt = re.compile(r'^## ', re.M).search(text, m.end())
+              body = text[m.start(): nxt.start() if nxt else len(text)].strip()
+          else:
+              body = text.strip()
+          body += "\n\n---\n**No ROM zip is attached to this release on purpose.** This workflow produces the kernel and its debug boot images from an ImmortalWrt 21.02.7 debug base; the flashable ROM (boot + 24.10/25.12.1 rootfs) is built and published by the split-ROM workflows.\n"
+          pathlib.Path('release-notes.md').write_text(body)
+          print(body[:400])
+          PYEOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: |
+            out/*.img
+          # No out/*.zip any more: this workflow no longer builds a ROM zip.
+          fail_on_unmatched_files: true

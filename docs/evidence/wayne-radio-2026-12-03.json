@@ -1,0 +1,41 @@
+{
+  "observed_at_utc": "2026-12-03T18:49:50.288162+00:00",
+  "source": "read back installed /usr/lib/wayne/wayne-radio-status via PC USB SSH",
+  "boot_id": "a0798301-4797-446a-b67b-643024360a70",
+  "modem_crash_count": 0,
+  "modem_boot_state": "offline",
+  "allow_changes": "0",
+  "status": {
+    "present": false,
+    "ts": 1796300793,
+    "errors": [
+      "Wayne qcom-soc modem not available"
+    ],
+    "write_enabled": false,
+    "age_seconds": null,
+    "cache_stale": true
+  },
+  "qmi_slot_probe": {
+    "command": "qmicli -d qrtr://0 --uim-get-slot-status",
+    "exit_code": 1,
+    "error": "QMI protocol error (94): NotSupported"
+  },
+  "uim_supported_messages_probe": {
+    "exit_code": 1,
+    "error": "QMI protocol error (71): InvalidQmiCommand"
+  },
+  "mm_slot_probe": {
+    "sim-slots": [],
+    "primary-sim-slot": "--"
+  },
+  "radio_writes_executed": false,
+  "flash_reboot_or_modem_restart_executed": false,
+  "rpc_read_acl_checks": {
+    "cache_read_exit_code": 0,
+    "control_exec_exit_code": 250,
+    "unlisted_executable_exit_code": 250,
+    "transient_session_destroyed": true
+  },
+  "authenticated_luci_navigation": "not tested: login required and no saved credentials; login not bypassed",
+  "browser_render": "isolated view harness using installed JS and real cache; no write RPC connected"
+}

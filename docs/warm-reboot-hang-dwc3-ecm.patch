@@ -1,0 +1,42 @@
+diff --git a/drivers/usb/gadget/function/f_ecm.c b/drivers/usb/gadget/function/f_ecm.c
+--- a/drivers/usb/gadget/function/f_ecm.c
++++ b/drivers/usb/gadget/function/f_ecm.c
+@@ -534,6 +534,9 @@
+ {
+ 	struct f_ecm		*ecm = func_to_ecm(f);
+ 	struct usb_composite_dev *cdev = f->config->cdev;
++	int status;
++
++	INFO(cdev, "ecm set_alt intf=%u alt=%u\n", intf, alt);
+ 
+ 	/* Control interface has only altsetting 0 */
+ 	if (intf == ecm->ctrl_id) {
+@@ -547,7 +550,11 @@
+ 			if (config_ep_by_speed(cdev->gadget, f, ecm->notify))
+ 				goto fail;
+ 		}
+-		usb_ep_enable(ecm->notify);
++		status = usb_ep_enable(ecm->notify);
++		if (status < 0) {
++			ERROR(cdev, "ecm notify enable failed: %d\n", status);
++			return status;
++		}
+ 
+ 	/* Data interface has two altsettings, 0 and 1 */
+ 	} else if (intf == ecm->data_id) {
+@@ -586,8 +593,14 @@
+ 			ecm->port.cdc_filter = DEFAULT_FILTER;
+ 			DBG(cdev, "activate ecm\n");
+ 			net = gether_connect(&ecm->port);
+-			if (IS_ERR(net))
++			if (IS_ERR(net)) {
++				ERROR(cdev, "ecm data connect failed: %ld\n",
++				      PTR_ERR(net));
+ 				return PTR_ERR(net);
++			}
++			INFO(cdev, "ecm data active: %s running=%d carrier=%d\n",
++			     net->name, netif_running(net),
++			     netif_carrier_ok(net));
+ 		}
+ 
+ 		/* NOTE this can be a minor disagreement with the ECM spec,

@@ -1,0 +1,70 @@
+HISTORICAL CAPTURES ONLY. No device command was executed by the SIM-switch investigation.
+Selected verbatim excerpts; omitted ranges are NOT contiguous output.
+Phone timestamps are preserved, not asserted as trustworthy acquisition time.
+
+SOURCE: /opt/data/profiles/shifu/cache/scratch/wayne-lte-evidence/proxy-boot-1-1.log
+SHA256: 076e7c0dbc6d796e1ab9634a2323b580b71b361e059b20573e7e6724196b9da6
+
+EXCERPT: /opt/data/profiles/shifu/cache/scratch/wayne-lte-evidence/proxy-boot-1-1.log:1-3 (boot identity)
+===BOOT===
+36203f49-8556-4325-8f3a-0706ea0d5cf5
+161.74 1082.53
+
+EXCERPT: /opt/data/profiles/shifu/cache/scratch/wayne-lte-evidence/proxy-boot-1-1.log:20-24 (MM ports)
+  System   |                 device: qcom-soc
+           |                drivers: qrtr, rmnet_ipa
+           |                 plugin: qcom-soc
+           |           primary port: qrtr0
+           |                  ports: qrtr0 (qmi), rmnet_ipa0 (net)
+
+EXCERPT: /opt/data/profiles/shifu/cache/scratch/wayne-lte-evidence/proxy-boot-1-1.log:192-194 (MM SIM properties)
+modem.generic.sim                               : /org/freedesktop/ModemManager1/SIM/0
+modem.generic.primary-sim-slot                  : --
+modem.generic.sim-slots                         : --
+
+EXCERPT: /opt/data/profiles/shifu/cache/scratch/wayne-lte-evidence/proxy-boot-1-1.log:348-350 (accepted primary-GW activation, slot 1 only)
+Tue Dec  8 01:41:09 2026 daemon.notice procd: /etc/rc.d/S98wayne-dpm-open: [uim-activate] found UIM service at node 0 port 68
+Tue Dec  8 01:41:09 2026 daemon.notice procd: /etc/rc.d/S98wayne-dpm-open: [uim-activate] sending ChangeProvisioningSession (0x0038) primary-gw activate=1 slot=1, txn=1
+Tue Dec  8 01:41:09 2026 daemon.notice procd: /etc/rc.d/S98wayne-dpm-open: [uim-activate] SUCCESS: modem accepted provisioning session activation
+
+EXCERPT: /opt/data/profiles/shifu/cache/scratch/wayne-lte-evidence/proxy-boot-1-1.log:5588-5599 (UIM Get Slot Status result)
+<<<<<< QMI:
+<<<<<<   flags       = "response"
+<<<<<<   transaction = 2
+<<<<<<   tlv_length  = 7
+<<<<<<   message     = "Get Slot Status" (0x0047)
+<<<<<< TLV:
+<<<<<<   type       = "Result" (0x02)
+<<<<<<   length     = 4
+<<<<<<   value      = 01:00:5E:00
+<<<<<<   translated = FAILURE: NotSupported
+
+<dbg> [1796665279.065419] [modem0] slot status retrieval failed: QMI protocol error (94): 'NotSupported'
+
+EXCERPT: /opt/data/profiles/shifu/workspace/wayne-dl-20261203-raw/wayne-dl-post-reboot-sim.log:3-9 (Get Card Status and primary-GW mapping)
+[qrtr://0] Successfully got card status
+Provisioning applications:
+	Primary GW:   slot '1', application '1'
+	Primary 1X:   session doesn't exist
+	Secondary GW: session doesn't exist
+	Secondary 1X: session doesn't exist
+Slot [1]:
+
+EXCERPT: /opt/data/profiles/shifu/workspace/wayne-dl-20261203-raw/wayne-dl-post-reboot-sim.log:14-16 (slot 1 application)
+	Application [1]:
+		Application type:  'usim (2)'
+		Application state: 'ready'
+
+EXCERPT: /opt/data/profiles/shifu/workspace/wayne-dl-20261203-raw/wayne-dl-post-reboot-sim.log:40-47 (slot 2 application)
+Slot [2]:
+	Card state: 'present'
+	UPIN state: 'not-initialized'
+		UPIN retries: '0'
+		UPUK retries: '0'
+	Application [1]:
+		Application type:  'usim (2)'
+		Application state: 'detected'
+
+CARD CAPTURE SHA256: d9135884f7b8ad088543c0d100af51e7920a46b0c6820567bb39add69120764e
+
+Interpretation: Get Slot Status is rejected; ChangeProvisioningSession on slot 1 is accepted. Slot 2 re-provisioning and data service were not tested here.

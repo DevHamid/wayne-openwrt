@@ -1,0 +1,47 @@
+{
+  "admin/services/istore": {
+    "title": "iStore",
+    "order": 15,
+    "action": { "type": "alias", "path": "admin/store/pages" },
+    "depends": {
+      "acl": [ "luci-app-store" ],
+      "fs": { "/usr/lib/lua/luci/controller/store.lua": "file" }
+    }
+  },
+  "admin/services/adguardhome": {
+    "title": "AdGuard Home",
+    "order": 25,
+    "action": { "type": "view", "path": "wayne-modem/adguardhome" },
+    "depends": {
+      "acl": [ "luci-app-wayne-adguardhome" ],
+      "fs": { "/usr/bin/AdGuardHome": "executable" }
+    }
+  },
+  "admin/system/advanced": {
+    "title": "Advanced Settings",
+    "order": 60,
+    "action": { "type": "cbi", "path": "advanced" },
+    "depends": {
+      "acl": [ "luci-app-advanced" ],
+      "fs": { "/usr/lib/lua/luci/model/cbi/advanced.lua": "file" }
+    }
+  },
+  "admin/system/fileassistant": {
+    "title": "File Manager",
+    "order": 84,
+    "action": { "type": "template", "path": "fileassistant" },
+    "depends": {
+      "acl": [ "luci-app-advanced" ],
+      "fs": { "/usr/lib/lua/luci/view/fileassistant.htm": "file" }
+    }
+  },
+  "admin/vpn/tailscale": {
+    "title": "Tailscale",
+    "order": 90,
+    "action": { "type": "view", "path": "tailscale" },
+    "depends": {
+      "acl": [ "luci-app-tailscale-community" ],
+      "fs": { "/www/luci-static/resources/view/tailscale.js": "file" }
+    }
+  }
+}

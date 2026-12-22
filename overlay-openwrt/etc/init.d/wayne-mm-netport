@@ -1,0 +1,6 @@
+#!/bin/sh /etc/rc.common
+# Optional S99 check; the MM wrapper also invokes replay on every respawn.
+START=99
+STOP=10
+start() { /usr/lib/wayne/mm-netport-replay; }
+stop() { :; }

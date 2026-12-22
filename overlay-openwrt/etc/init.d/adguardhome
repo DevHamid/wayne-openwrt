@@ -1,0 +1,43 @@
+#!/bin/sh /etc/rc.common
+# Wayne 4.19 rejects the package's newer capability IDs in ujail. Run only
+# this service without that bundle. First-run setup requires root in AGH;
+# after setup, restart the service to use its dedicated unprivileged user.
+# dnsmasq retains :53; use loopback :5353 in the AdGuard setup wizard.
+START=95
+STOP=89
+USE_PROCD=1
+
+start_service() {
+	config_load adguardhome
+	local enabled config_file work_dir user group
+	config_get_bool enabled config enabled 0
+	[ "$enabled" = 1 ] || return 0
+	config_get config_file config config_file /etc/adguardhome/adguardhome.yaml
+	config_get work_dir config work_dir /var/lib/adguardhome
+	config_get user config user adguardhome
+	config_get group config group adguardhome
+	[ "${config_file%/*}" != /etc ] || return 1
+	mkdir -p "${config_file%/*}" "$work_dir"
+	chown -R "$user:$group" "${config_file%/*}" "$work_dir"
+	# AGH checks privileged-port permission before showing the initial wizard,
+	# even when the intended DNS port is 5353. Do not grant caps globally.
+	if [ ! -s "$config_file" ]; then
+		user=root
+		group=root
+	fi
+	procd_open_instance adguardhome
+	procd_set_param command /usr/bin/AdGuardHome
+	procd_append_param command --config "$config_file" --work-dir "$work_dir"
+	procd_append_param command --no-check-update --logfile syslog
+	procd_set_param user "$user"
+	procd_set_param group "$group"
+	procd_set_param no_new_privs 1
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger adguardhome
+}

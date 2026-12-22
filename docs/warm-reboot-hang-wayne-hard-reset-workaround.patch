@@ -1,0 +1,14 @@
+diff --git a/arch/arm64/boot/dts/vendor/qcom/sdm660-mtp-wayne.dts b/arch/arm64/boot/dts/vendor/qcom/sdm660-mtp-wayne.dts
+--- a/arch/arm64/boot/dts/vendor/qcom/sdm660-mtp-wayne.dts
++++ b/arch/arm64/boot/dts/vendor/qcom/sdm660-mtp-wayne.dts
+@@ -31,3 +31,10 @@
+ };
+ 
+ #include "xiaomi/wayne.dtsi"
++
++/* Keep ordinary Wayne reboots on the hard-reset path while USB is debugged. */
++&soc {
++	restart@10ac000 {
++		/delete-property/ qcom,force-warm-reboot;
++	};
++};

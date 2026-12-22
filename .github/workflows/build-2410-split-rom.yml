@@ -1,0 +1,647 @@
+name: Build Wayne 24.10 split ROM
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Successful kernel run to reuse (no recompilation)
+        required: true
+        default: '44445539855'
+      source_sha:
+        description: Optional required headSha for the source run (pin a build)
+        required: false
+        default: ''
+      release_tag:
+        description: Release tag the ROM assets will live under; needed for an online OTA manifest (empty = offline manifest only)
+        required: false
+        default: ''
+      community_run:
+        description: 'Successful community SDK run to inject (empty = resolve latest successful run; fail if none)'
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      source_run:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        default: ''
+      release_tag:
+        type: string
+        default: ''
+      community_run:
+        type: string
+        default: ''
+      userland_release:
+        type: string
+        default: '24.10.4'
+      managed_mm_run:
+        type: string
+        default: ''
+  push:
+    # Single push block: `tags` is the only key, so a `v*` tag push triggers this
+    # workflow directly (GitHub ANDs branches+paths+tags WITHIN one block, but a
+    # lone key just matches that ref kind). Kept as ONE `push:` key -- a duplicate
+    # `push:` key would silently drop one of them in YAML.
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  qmi-proxy:
+    # The 25.12 caller builds the same three packages in its managed-mm job;
+    # this lane owns the 24.10 SDK build. Never install a stock qmi-proxy after
+    # the retry patch has been compiled.
+    if: inputs.userland_release != '25.12.1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SDK_FILE: immortalwrt-sdk-24.10.4-armsr-armv8_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDK prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential ccache zstd file gawk wget libncurses-dev libzstd-dev coreutils patch libssl-dev
+      - name: Prepare 24.10 SDK and stage QRTR retry
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o sdk.tar.zst "https://downloads.immortalwrt.org/releases/24.10.4/targets/armsr/armv8/$SDK_FILE"
+          tar --zstd -xf sdk.tar.zst
+          SDK="$PWD/${SDK_FILE%.tar.zst}"
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+          cd "$SDK"
+          ./scripts/feeds update base packages
+          ./scripts/feeds install libqmi libqrtr-glib
+          "$GITHUB_WORKSPACE/scripts/patch-qmi-proxy-sdk.sh" "$SDK" 24.10
+          printf '%s\n' CONFIG_TARGET_armsr=y CONFIG_TARGET_armsr_armv8=y \
+            CONFIG_PACKAGE_libqrtr-glib=y CONFIG_PACKAGE_libqmi=y \
+            CONFIG_PACKAGE_qmi-utils=y CONFIG_LIBQMI_WITH_QRTR_GLIB=y \
+            '# CONFIG_LIBQMI_WITH_MBIM_QMUX is not set' CONFIG_LIBQMI_COLLECTION_FULL=y > .config
+      - name: Build patched QRTR library and qmi-proxy
+        run: |
+          set -euo pipefail
+          cd "$SDK"
+          make defconfig
+          make package/feeds/packages/libqrtr-glib/compile package/feeds/packages/libqmi/compile -j"$(nproc)" || make package/feeds/packages/libqrtr-glib/compile package/feeds/packages/libqmi/compile -j1 V=s
+      - name: Collect 24.10 qmi-proxy packages
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find "$SDK/bin/packages" -type f \( -name 'libqrtr-glib_*.ipk' -o -name 'libqmi_*.ipk' -o -name 'qmi-utils_*.ipk' \) -exec cp {} out/ \;
+          test "$(find out -type f -name '*.ipk' | wc -l)" -eq 3
+          sha256sum out/*.ipk > out/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wayne-qmi-proxy-2410
+          if-no-files-found: error
+          path: out/
+
+  rom:
+    needs: qmi-proxy
+    if: always() && (needs.qmi-proxy.result == 'success' || needs.qmi-proxy.result == 'skipped')
+    runs-on: ubuntu-24.04
+    # 25 min was enough for dispatch (source_run pre-resolved). A `v*` tag push
+    # has to WAIT for the kernel build of the tagged commit to go green first
+    # (same reuse-don't-rebuild contract as build.yml's release job), so allow
+    # up to ~35 min of polling on top of the ~15 min assembly.
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # dispatch: caller-supplied. tag push: empty inputs, so fall back to the
+      # pushed tag name (refs/tags/vX -> vX) for the OTA manifest + release.
+      SOURCE_RUN: ${{ inputs.source_run }}
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name) || '' }}
+      # Run id of the community-packages build whose artifact to inject.
+      # An empty 24.10 input is resolved to a successful artifact before assembly.
+      COMMUNITY_RUN: ${{ inputs.community_run }}
+      USERLAND_RELEASE: ${{ inputs.userland_release || '24.10.4' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate release isolation
+        run: |
+          set -euo pipefail
+          case "$USERLAND_RELEASE" in 24.10.4|25.12.1) ;; *) exit 1 ;; esac
+          if [ "${USERLAND_RELEASE:-24.10.4}" = 25.12.1 ]; then
+            test -z "$COMMUNITY_RUN"
+            case "$RELEASE_TAG" in ''|testbuild-25.12.1-*) ;; *) echo '25 must use a testbuild-25.12.1-* tag'; exit 1 ;; esac
+          fi
+
+      - name: Download managed ModemManager APK (25 SDK only)
+        if: env.USERLAND_RELEASE == '25.12.1'
+        uses: actions/download-artifact@v4
+        with:
+          name: wayne-managed-modemmanager-2512
+          run-id: ${{ inputs.managed_mm_run }}
+          github-token: ${{ github.token }}
+          path: build/managed-mm-2512
+
+      - name: Download rebuilt qmi-proxy IPKs (24 SDK lane)
+        if: env.USERLAND_RELEASE == '24.10.4'
+        uses: actions/download-artifact@v4
+        with:
+          name: wayne-qmi-proxy-2410
+          path: build/qmi-feed
+
+      - name: Install pinned APK v3 host tooling (25 only)
+        if: env.USERLAND_RELEASE == '25.12.1'
+        run: |
+          set -euo pipefail
+          # Alpine prunes old revisions from the CDN and single edges sometimes
+          # 404 a file that still exists. Try the pinned build first, then the
+          # current one; the sha256 decides which file we accept.
+          get_apk() {
+            curl -fL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/apk-static.apk" "$1"
+            echo "$2  $RUNNER_TEMP/apk-static.apk" | sha256sum -c -
+          }
+          get_apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.12-r0.apk \
+                  fcae260cc4d023fa49bb1f525e9acfd784fdce79d1f32aaf2d794835ada02932 \
+            || get_apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.13-r0.apk \
+                      69bed81c8fb0912e5fd0e069804d148dfcca6f00cc004b50c87cf68246a7461f
+          tar -xzf "$RUNNER_TEMP/apk-static.apk" -C "$RUNNER_TEMP" sbin/apk.static
+          "$RUNNER_TEMP/sbin/apk.static" --version
+
+      - name: Install archive tools
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+            /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cpio zip unzip qemu-user-static proot
+
+      # A tag push carries no `source_run` input, so resolve it from the tag's
+      # own commit: reuse the successful kernel (`wayne-openwrt`) artifact built
+      # for this exact SHA. Mirrors build.yml's release job -- one commit = one
+      # kernel compile, the ROM job never recompiles. Filter headBranch=="main"
+      # because pushing the tag ALSO fires build.yml (it lists tags: ['v*']),
+      # but both its jobs skip there -- that run concludes "success" yet builds
+      # nothing, and being newer it would otherwise be picked first (gh run list
+      # is newest-first), yielding "no valid artifacts found to download".
+      - name: Resolve source kernel run (tag push)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHA="$GITHUB_SHA"
+          echo "Tag $GITHUB_REF_NAME -> commit $SHA; waiting for its kernel build."
+          RUN_ID=""
+          for i in $(seq 1 70); do
+            RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" \
+              --workflow build.yml --limit 30 \
+              --json databaseId,event,status,conclusion,headBranch \
+              --jq '[.[] | select(.event=="push" and .headBranch=="main"
+                                  and .conclusion=="success"
+                                  and .databaseId != (env.GITHUB_RUN_ID|tonumber))][0].databaseId' \
+              2>/dev/null || true)
+            if [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ]; then
+              echo "Reusing kernel build run $RUN_ID"; break
+            fi
+            echo "[$((i*30))s] still waiting for a green kernel build of $SHA…"
+            sleep 30
+          done
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::No successful build.yml run found for $SHA after ~35 min. Push main (green kernel build) first, then tag that commit."
+            exit 1
+          fi
+          echo "SOURCE_RUN=$RUN_ID" >> "$GITHUB_ENV"
+
+      - name: Verify source run and kernel provenance
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh run view "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion > source-run.json
+          python3 - <<'PY'
+          import json, os
+          run = json.load(open('source-run.json'))
+          assert run['conclusion'] == 'success', 'Source run did not pass'
+          want = os.environ.get('SOURCE_SHA', '').strip()
+          if want:
+              assert run['headSha'] == want, f"source headSha {run['headSha']} != {want}"
+          print('Reusing kernel from', run['headSha'])
+          PY
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" -n wayne-openwrt -D source
+          KERNEL=$(find source -name Image.gz-dtb -print -quit)
+          test -n "$KERNEL"
+          echo "KERNEL=$KERNEL" >> "$GITHUB_ENV"
+
+      - name: Check kernel gates (QRTR registry)
+        run: |
+          set -euo pipefail
+          # build/kernel-source.txt rides inside the reused artifact and carries
+          # the value the build job's own capability step recorded -- the same
+          # file the release job refuses on. Surface it here so a registry-less
+          # kernel fails before assembly instead of after a full ROM build.
+          # NB: find -print -quit, never `find | head`: under pipefail head's
+          # early exit SIGPIPEs find and the pipeline reports a false failure.
+          KS="$(find source -name kernel-source.txt -print -quit)"
+          [ -n "$KS" ] || { echo "::error::kernel-source.txt missing from the source artifact"; exit 1; }
+          cat "$KS"
+          if ! grep -qx 'qrtr_registry=present' "$KS"; then
+            echo "::warning::source kernel has no in-kernel QRTR service registry."
+            echo "Modem stability no longer depends on it: the diag-starvation root cause was 'nobody reads /dev/diag on OpenWrt', fixed by the persistent /dev/diag reader (repo commit 014b0572), and the clean adios-wayne kernel with that reader is verified stable on device (35+ min, F=0 S=0, across a reboot) with QRTR service discovery served by the userspace qrtr-ns."
+            # adios-wayne (the shipping baseline) is registry-absent BY DESIGN --
+            # discovery is served by userspace qrtr-ns. Failing closed here would
+            # block EVERY v* release built from the verified baseline, so this is
+            # a warning, not a gate: proceed on BOTH dispatch and tag push. The
+            # real modem-stability gate is the on-device soak, re-verified after
+            # every flash.
+            echo "Proceeding with the assembly (registry-absent baseline is the shipping default); the modem-stability gate is the on-device soak, re-verified after every flash."
+          else
+            echo 'PASS: QRTR service registry present in the reused kernel'
+          fi
+
+      - name: Test assembly helpers
+        run: |
+          python3 scripts/test-community-services.py -v
+          node scripts/test-adguard-ui.cjs
+          python3 scripts/test-dbus.py -v
+          python3 scripts/test-2512.py -v
+          python3 scripts/test-2410.py -v
+          python3 scripts/test-radio-bootstrap.py -v
+          python3 scripts/test-modem-startup.py -v
+          python3 scripts/test-qmi-proxy-fix.py -v
+          python3 scripts/test-wayne-modem-guard.py -v
+          python3 scripts/test-lte-readiness.py -v
+          python3 scripts/test-router.py -v
+          python3 scripts/test-router-runtime.py -v
+          python3 scripts/test-wifi-dhcp.py -v
+          python3 scripts/test-wifi.py -v
+          python3 scripts/test-wireless-uci.py -v
+          python3 scripts/test-wlfw-package.py -v
+          python3 scripts/test-wlfw-protocol.py -v
+          node scripts/test-wayne-radio.cjs
+          node scripts/test-wayne-wireless.cjs
+          python3 scripts/test-luci-wireless.py -v
+          python3 scripts/test-dashboard.py -v
+          python3 scripts/test-landing.py -v
+          python3 scripts/test-power-storage.py -v
+          python3 scripts/test-storage-rw.py -v
+          node scripts/test-cellular-menu.js
+          python3 scripts/test-upgrade.py -v
+          python3 scripts/test-diagd-lifecycle-patch.py
+          sh scripts/test-ota.sh
+          sh scripts/test-usb-gadget-bringup.sh
+          sh scripts/test-boot-gadget-bound.sh
+          python3 scripts/test-rom-provenance.py
+
+      - name: Build wayne-diagd userspace (static aarch64, /dev/diag drain)
+        run: |
+          set -euo pipefail
+          # The modem's diag task starves ("dog_hb: Task starvation: diag" ->
+          # ERR_FATAL ~90s crash loop) when nothing drains /dev/diag. The v2
+          # (LKGeek) diagchar driver rejects a raw read until the DIAG ioctl
+          # msg-mask handshake is done, so a bare `cat /dev/diag` can never
+          # satisfy it (diag_copy_to_user_msg_mask err -22). wayne-diagd does
+          # the handshake (REMOTE_DEV/SWITCH_LOGGING/COMMAND_REG) then drains.
+          # assemble-2410.py stages build/diagd-out/wayne-diagd into the rootfs
+          # ONLY if the binary exists -- so this step must run BEFORE assemble,
+          # otherwise the diag-reader init silently falls back to `cat`.
+          chmod +x scripts/build-diagd.sh
+          ./scripts/build-diagd.sh "$GITHUB_WORKSPACE/build/diagd-out"
+          test -x "$GITHUB_WORKSPACE/build/diagd-out/wayne-diagd"
+
+      - name: Build wayne-uim-activate (static aarch64, UIM 0x0038 activation)
+        run: |
+          set -euo pipefail
+          # Root-caused fix for 'not-registered-searching': the UIM provisioning
+          # state machine never initializes, so the modem cannot register. The
+          # only thing that initializes it is the raw QMI UIM
+          # ChangeProvisioningSession (0x0038), which qmicli cannot send (its
+          # change-provisioning-session fails on a bundled SIM power-off).
+          # wayne-uim-activate sends 0x0038 over raw libqrtr (static musl).
+          # assemble-2410.py stages build/uim-activate-out/wayne-uim-activate
+          # into the rootfs ONLY if the binary exists, so this must run BEFORE
+          # assemble. See tools/wayne-uim-activate.c for the full root cause.
+          chmod +x scripts/build-uim-activate.sh
+          ./scripts/build-uim-activate.sh "$GITHUB_WORKSPACE/build/uim-activate-out"
+          test -s "$GITHUB_WORKSPACE/build/uim-activate-out/wayne-uim-activate"
+
+      - name: Resolve required community LuCI packages (24.10)
+        if: env.USERLAND_RELEASE == '24.10.4' && env.COMMUNITY_RUN == ''
+        run: |
+          set -euo pipefail
+          RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-community-packages.yml --status success --limit 20 --json databaseId --jq '.[0].databaseId // empty')
+          test -n "$RUN" || { echo '::error::Build community-packages-2410 first; refusing to silently omit the requested apps'; exit 1; }
+          echo "COMMUNITY_RUN=$RUN" >> "$GITHUB_ENV"
+
+      # Pull the community LuCI packages (.ipk + Packages index) built
+      # by build-community-packages.yml and point assemble-2410.py at them as a
+      # LOCAL feed (WAYNE_COMMUNITY_FEED). The 24.10 resolver refuses omission;
+      # the isolated 25 line continues without these opkg packages.
+      - name: Download community LuCI packages (optional)
+        if: env.COMMUNITY_RUN != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: community-packages-2410
+          run-id: ${{ env.COMMUNITY_RUN }}
+          github-token: ${{ github.token }}
+          path: build/community-feed
+
+      - name: Assemble ImmortalWrt 24.10.4 system rootfs
+        env:
+          # Empty when COMMUNITY_RUN is unset => no community apps injected.
+          WAYNE_COMMUNITY_FEED: ${{ env.COMMUNITY_RUN != '' && format('{0}/build/community-feed', github.workspace) || '' }}
+          WAYNE_QMI_FEED: ${{ env.USERLAND_RELEASE == '25.12.1' && format('{0}/build/managed-mm-2512', github.workspace) || format('{0}/build/qmi-feed', github.workspace) }}
+        run: |
+          set -euo pipefail
+          if [ "${USERLAND_RELEASE:-24.10.4}" = 25.12.1 ]; then
+            bash scripts/build-wlfw.sh "$GITHUB_WORKSPACE/build/wlfw-out"
+            test -x "$GITHUB_WORKSPACE/build/wlfw-out/wayne-wlfw"
+            MM=$(find build/managed-mm-2512 -name 'modemmanager-*.apk' -print -quit)
+            test -n "$MM"
+            # The pinned app must be the one the feed actually serves: a stale
+            # pin would install an older app.js while both indexes advertise the
+            # new one. Runs before assembly so the failure names the drift.
+            python3 scripts/check-wayne-app-pin.py --apk "$RUNNER_TEMP/sbin/apk.static"
+            python3 scripts/assemble-2512.py --source source --out build/openwrt --source-run "$SOURCE_RUN" \
+              --apk "$RUNNER_TEMP/sbin/apk.static" --managed-mm "$MM" \
+              --qmi-packages "$WAYNE_QMI_FEED"
+          else
+            bash scripts/build-wlfw.sh "$GITHUB_WORKSPACE/build/wlfw-out"
+            test -x "$GITHUB_WORKSPACE/build/wlfw-out/wayne-wlfw"
+            python3 scripts/assemble-2410.py --source source --out build/openwrt --source-run "$SOURCE_RUN"
+            test -x build/openwrt/usr/lib/wayne/wayne-wlfw
+          fi
+          test -x build/openwrt/usr/lib/wayne/wayne-wlfw
+          if [ "$USERLAND_RELEASE" = '24.10.4' ]; then python3 scripts/check-luci-apps.py build/openwrt; fi
+          R=build/openwrt
+          WAYNE_SYSUPGRADE_SOURCE="$R/sbin/sysupgrade" python3 scripts/test-wayne-sysupgrade.py -v
+          python3 scripts/test-upgrade-native.py "$R" "$(command -v qemu-aarch64-static)"
+          python3 scripts/check-router-rootfs.py "$R" --qemu "$(command -v qemu-aarch64-static)"
+          python3 scripts/test-power-storage.py --emit-ucode | \
+            qemu-aarch64-static -L "$R" "$R/usr/bin/ucode" -
+          install -D -m 0755 overlay-common/usb-gadget.sh "$R/usr/lib/wayne/usb-gadget.sh"
+          test -x "$R/usr/lib/wayne/usb-gadget.sh"
+          grep -Fq '/usr/lib/wayne/usb-gadget.sh' "$R/etc/init.d/usb-gadget"
+          test -x "$R/sbin/init" || test -L "$R/sbin/init"
+          test -x "$R/root/screen.sh"
+          test -x "$R/usr/sbin/wayne-ota"
+          # UIM provisioning helper: the S98 gate is a silent no-op without it,
+          # the modem then never leaves 'not-registered-searching'. beta18
+          # shipped a 0-byte file because a missing compile was only warned
+          # about; a present-but-empty helper must fail the build, not boot.
+          test -s "$R/usr/lib/wayne/wayne-uim-activate" || {
+            echo '::error::wayne-uim-activate missing or 0 bytes in the assembled rootfs'
+            exit 1
+          }
+          test -L "$R/etc/rc.d/S99burnin-guard"
+          KV=
+          for d in "$R"/lib/modules/4.19*; do
+            [ -d "$d" ] && { KV=${d##*/}; break; }
+          done
+          test -n "$KV"
+          test -f "$R/lib/modules/$KV/kernel/drivers/video/backlight/qcom-spmi-wled.ko"
+          test -f "$R/lib/modules/$KV/kernel/drivers/soc/qcom/modem-boot.ko"
+          python3 -c "import json,os;d=json.load(open('$R/etc/wayne-build.json'));assert d['rootfs']==os.environ['USERLAND_RELEASE'],d['rootfs']"
+          echo "KV=$KV" >> "$GITHUB_ENV"
+
+      - name: Stage modem firmware into the system rootfs
+        run: |
+          set -euo pipefail
+          R=build/openwrt
+          mkdir -p "$R/lib/firmware"
+          cp -a modem-firmware/. "$R/lib/firmware/"
+          for f in "$R"/lib/firmware/MBA.MBN "$R"/lib/firmware/MODEM.MDT "$R"/lib/firmware/MODEM.B??; do
+            [ -e "$f" ] && cp "$f" "$R/lib/firmware/$(basename "$f" | tr 'A-Z' 'a-z')"
+          done
+          test -f "$R/lib/firmware/modem.mdt"
+          test -f "$R/lib/firmware/mba.mbn"
+          test -f "$R/lib/firmware/wlan/qca_cld/wlanmdsp.mbn"
+          echo "modem + wlan firmware staged"
+
+      - name: Assemble tiny system bootstrap
+        run: |
+          set -euo pipefail
+          B=build/bootstrap
+          mkdir -p "$B/bin" "$B/dev" "$B/proc" "$B/sys" "$B/tmp" "$B/etc" "$B/mnt"
+          cp build/openwrt/bin/busybox-static "$B/bin/busybox-static"
+          chmod +x "$B/bin/busybox-static"
+          for applet in sh basename cat cp cut date dd echo grep gzip head ln ls mkdir mknod mount mv rm sed sha256sum sleep switch_root tar umount; do
+            ln -sf busybox-static "$B/bin/$applet"
+          done
+          cp overlay-system/init "$B/init"
+          chmod +x "$B/init"
+          cp overlay-common/usb-gadget.sh "$B/usb-gadget.sh"
+          chmod +x "$B/usb-gadget.sh"
+          grep -q 'exec switch_root' "$B/init"
+          (cd "$B" && find . -print0 | cpio --null -o --format=newc --owner=0:0 2>/dev/null | gzip -9 > ../bootstrap-initramfs.cpio.gz)
+          ls -lh build/bootstrap-initramfs.cpio.gz
+
+      - name: Pack and verify boot image
+        run: |
+          set -euo pipefail
+          git clone --depth=1 --branch master-kernel-build-2022 \
+            https://android.googlesource.com/platform/system/tools/mkbootimg mkboot
+          curl -fL --retry 3 -o donor-boot.img \
+            https://github.com/DevHamid/Kernel_Action/raw/c947c2c04f1445437f507f2b138c34e918d3d54f/boot/boot.img
+          python3 scripts/pack-boot.py mkboot donor-boot.img "$KERNEL" \
+            build/bootstrap-initramfs.cpio.gz build/rom-boot.img
+          python3 scripts/check-pack.py mkboot donor-boot.img "$KERNEL" \
+            build/bootstrap-initramfs.cpio.gz
+          BOOT_SZ=$(stat -c%s build/rom-boot.img)
+          echo "boot-size gate: rom-boot.img=$BOOT_SZ bytes (ceiling 33554432)"
+          test "$BOOT_SZ" -lt 33554432
+
+      - name: Assemble flashable ROM zip
+        run: |
+          set -euo pipefail
+          mkdir -p build/rom/boot build/rom/system build/rom/META-INF/com/google/android
+          cp build/rom-boot.img build/rom/boot/boot.img
+          tar -czf build/rom/system/rootfs.tar.gz \
+            --owner=0 --group=0 --numeric-owner \
+            --exclude=./proc --exclude=./sys --exclude=./dev --exclude=./tmp \
+            --exclude=./mnt --exclude=./init --exclude=./rom --exclude=./usb-gadget.sh \
+            -C build/openwrt .
+          # ModemManager refuses connection.d helpers that are not root-owned, and
+          # the managed ipk carries the CI build user's ids, so force root:root at
+          # pack time and prove the archive really carries it.
+          python3 scripts/check-archive-ownership.py build/rom/system/rootfs.tar.gz
+          T=build/rom/system/rootfs.tar.gz
+          # Verify the actual archive, not only its source overlay/staging tree.
+          G=build/packed-upgrade-gate
+          mkdir -p "$G"
+          tar -xzf "$T" -C "$G" ./sbin/sysupgrade ./lib/upgrade/platform.sh \
+            ./usr/lib/wayne/wayne-sysupgrade ./usr/sbin/wayne-ota
+          python3 scripts/wayne-upgrade.py "$G"
+          tar -tzf "$T" > build/rom-rootfs.list
+          for entry in ./sbin/init ./usr/lib/wayne/usb-gadget.sh ./root/screen.sh ./usr/sbin/wayne-ota \
+                       ./usr/lib/wayne/wayne-wlfw ./etc/init.d/wayne-wlfw ./etc/rc.d/S98wayne-wlfw \
+                       ./etc/rc.d/S99burnin-guard ./etc/rc.d/S25diag-reader ./etc/rc.d/S60dbus ./etc/rc.d/S98wayne-dpm-open ./etc/init.d/diag-reader ./lib/firmware/wlan/qca_cld/wlanmdsp.mbn ./usr/sbin/ModemManager ./www/luci-static/resources/view/modemmanager/status.js \
+                       ./usr/lib/wayne/wayne-modem-ready ./etc/init.d/wayne-modem-boot ./etc/rc.d/S99wayne-modem-boot \
+                       ./usr/lib/wayne/wayne-modem-status.sh ./usr/lib/wayne/wayne-modem-ctl.sh ./usr/share/luci/menu.d/luci-app-wayne-modemmanager.json ./usr/share/rpcd/acl.d/luci-app-wayne-modemmanager.json ./www/luci-static/resources/view/wayne/dashboard.js ./www/luci-static/resources/view/wayne/modem.js ./www/luci-static/resources/view/wayne/radio.js ./usr/libexec/rpcd/wayne.telemetry \
+                       ./usr/lib/wayne/wayne-menu-title.uc ./etc/init.d/wayne-menu-title ./etc/rc.d/S95wayne-menu-title ./etc/uci-defaults/99-wayne-menu-title ./etc/hotplug.d/uci/11-wayne-menu-title \
+                       ./usr/libexec/rpcd/wayne.dashboard ./usr/lib/wayne/dashboard.uc ./usr/share/rpcd/acl.d/luci-app-wayne-dashboard.json ./www/luci-static/resources/view/status/include/10_system.js ./etc/uci-defaults/99-wayne-dashboard \
+                       ./usr/libexec/rpcd/wayne.charge ./usr/lib/wayne/charge.uc ./usr/lib/wayne/charge-loop ./usr/lib/wayne/sdcard-mount \
+                       ./etc/config/wayne-charge ./etc/init.d/wayne-charge ./etc/rc.d/S90wayne-charge ./etc/init.d/wayne-sdcard ./etc/rc.d/S12wayne-sdcard \
+                       ./usr/share/rpcd/acl.d/luci-app-wayne-charge.json \
+                       ./lib/firmware/modem.mdt ./lib/firmware/mba.mbn; do
+            grep -Fxq "$entry" build/rom-rootfs.list || { echo "::error::rootfs missing $entry"; exit 1; }
+          done
+          tar -xzf "$T" -O ./etc/wayne-build.json > build/wayne-build.json
+          grep -q "\"rootfs\": \"$USERLAND_RELEASE\"" build/wayne-build.json
+          cp recovery/update-binary build/rom/META-INF/com/google/android/update-binary
+          cp recovery/updater-script build/rom/META-INF/com/google/android/updater-script
+          (cd build/rom && zip -qr ../wayne-openwrt-rom.zip .)
+          # Single-file sysupgrade image for wayne-sysupgrade / wayne-ota:
+          # WAYNEUP1 header (152 bytes) + boot.img + rootfs.tar.gz. The on-device
+          # parser (overlay-openwrt/usr/lib/wayne/wayne-sysupgrade) reads data at
+          # offset 152, matching HEADER_SIZE here (the 148->152 fix, 8bf75fe).
+          python3 scripts/make-sysupgrade-bin.py \
+            build/rom-boot.img \
+            build/rom/system/rootfs.tar.gz \
+            build/wayne-sysupgrade.bin
+          ls -lh build/wayne-sysupgrade.bin
+          python3 - <<'PY'
+          import hashlib, zipfile
+          z = zipfile.ZipFile('build/wayne-openwrt-rom.zip')
+          assert z.testzip() is None
+          boot = z.read('boot/boot.img')
+          assert boot == open('build/rom-boot.img', 'rb').read()
+          print('ZIP entries:', len(z.namelist()))
+          print('sha256:', hashlib.sha256(open('build/wayne-openwrt-rom.zip','rb').read()).hexdigest())
+          PY
+          ls -lh build/wayne-openwrt-rom.zip
+
+      - name: Emit OTA manifest
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG:-$(git rev-parse --short HEAD)}"
+          echo "version=$VERSION" > build/MANIFEST
+          cat build/MANIFEST
+          # wayne-ota expects boot_url/rootfs_url to be empty when released offline
+          # (file:// or bare path). Scripts/make-manifest.sh handles both cases.
+          scripts/make-manifest.sh "$VERSION" "${RELEASE_TAG:-}" build/rom-boot.img build/rom/system/rootfs.tar.gz \
+            > build/MANIFEST.tmp && mv build/MANIFEST.tmp build/MANIFEST
+          cat build/MANIFEST
+          # Validate the manifest matches the actual files (same checks as wayne-ota).
+          for key in version boot_sha256 rootfs_sha256 boot_url rootfs_url; do
+            grep "^${key}=" build/MANIFEST || { echo "::error::manifest missing $key"; exit 1; }
+          done
+          mval() { awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/,""); print; exit}' build/MANIFEST; }
+          [ "$(mval boot_sha256)" = "$(sha256sum build/rom-boot.img | cut -d' ' -f1)" ] \
+            || { echo "::error::boot_sha256 mismatch"; exit 1; }
+          [ "$(mval rootfs_sha256)" = "$(sha256sum build/rom/system/rootfs.tar.gz | cut -d' ' -f1)" ] \
+            || { echo "::error::rootfs_sha256 mismatch"; exit 1; }
+          tar -tzf build/rom/system/rootfs.tar.gz > build/ota-rootfs.list \
+            || { echo "::error::ota rootfs unreadable"; exit 1; }
+          grep -Fxq ./sbin/init build/ota-rootfs.list || { echo "::error::ota rootfs missing sbin/init"; exit 1; }
+          [ -n "$RELEASE_TAG" ] || echo "::warning::no release_tag: MANIFEST URLs empty, OTA is offline only"
+          echo "MANIFEST written: $VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.USERLAND_RELEASE == '25.12.1' && 'wayne-openwrt-25.12.1-testbuild-rom' || 'wayne-openwrt-2410-rom' }}
+          if-no-files-found: error
+          path: |
+            build/wayne-openwrt-rom.zip
+            build/rom-boot.img
+            build/MANIFEST
+            build/rom/system/rootfs.tar.gz
+            build/wayne-sysupgrade.bin
+            build/bootstrap-initramfs.cpio.gz
+
+      # v* TAG push: docs.yml's `changelog` job is the SOLE owner of the release
+      # body (generated release notes). This workflow only ATTACHES the flashable
+      # ROM assets to the release docs.yml created -- it never creates the release
+      # nor writes the body, so the two never both own it. Assets may be uploaded
+      # before docs.yml has created the release, so poll for it, then attach.
+      # vendorUP.zip is the optional vendor/RF firmware package (modem, BT, DSP,
+      # xbl/abl, tz/keymaster, splash, vendor partition, ~286MB). It is kept
+      # SEPARATE from the flashable ROM so the ROM zip stays small -- this build
+      # never bundles it. Here we fetch the canonical copy from the pinned
+      # `vendor-firmware` baseline release and re-attach it to the new release so
+      # every v* ships the vendor option alongside (but independent of) the ROM.
+      - name: Fetch vendor firmware package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VTAG="vendor-firmware"
+          gh release download "$VTAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'vendorUP.zip' --output build/vendorUP.zip --clobber
+          test -f build/vendorUP.zip
+          echo "vendorUP.zip $(stat -c%s build/vendorUP.zip) bytes"
+          sha256sum build/vendorUP.zip
+
+      - name: Attach ROM to the release (tag push)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"
+          for i in $(seq 1 40); do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "release $TAG exists; uploading ROM assets"
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+                build/wayne-openwrt-rom.zip \
+                build/rom-boot.img \
+                build/MANIFEST \
+                build/rom/system/rootfs.tar.gz \
+                build/wayne-sysupgrade.bin \
+                build/vendorUP.zip
+              exit 0
+            fi
+            echo "[$((i*15))s] release $TAG not created yet (docs.yml owns the body)…"
+            sleep 15
+          done
+          echo "::error::release $TAG not found after ~10 min; ROM assets were not published (run artifact remains available)."
+          exit 1
+      # GITHUB_TOKEN tag pushes do not trigger other workflows. Dispatch owns
+      # its notes and asset upload directly; external tag pushes still use docs.yml.
+      - name: Tag release (dispatch with release_tag only)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        run: |
+          set -euo pipefail
+          TAG="$RELEASE_TAG"
+          git check-ref-format "refs/tags/$TAG"
+          # Never attach this build to a pre-existing tag for a different SHA.
+          # Prefer the peeled SHA for annotated tags.
+          REMOTE_SHA=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" |
+            awk '/\^\{\}$/ {peeled=$1} {direct=$1} END {print peeled ? peeled : direct}')
+          if [ -n "$REMOTE_SHA" ]; then
+            [ "$REMOTE_SHA" = "$GITHUB_SHA" ] || { echo "::error::tag $TAG points to another commit"; exit 1; }
+          else
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+
+      - name: Publish release (dispatch)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEGACY_MAP: "2410=build,CI=ci,README=docs,ota=ota,check-pack=build,wlan=wifi,modem=modem,radio=radio,wifi=wifi,usb-gadget=usb,screen=screen,assembler=build,diag=build,scripts=build,tools=feat,assemble=build,netport=modem,init=modem,uim-activate=modem,dpm-open=modem,sysupgrade=ota,build=build"
+        run: |
+          set -euo pipefail
+          TAG="$RELEASE_TAG"
+          PRERELEASE=true
+          case "$TAG" in v[0-9]*) PRERELEASE=false ;; esac
+          BASE=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
+          DATE=$(git log -1 --format=%ad --date=short)
+          python3 .github/scripts/changelog_local.py \
+            --git . --from "$BASE" --to HEAD --version "$TAG" --date "$DATE" \
+            --repo "$GITHUB_REPOSITORY" --exclude chore,ci,test --legacy-map "$LEGACY_MAP" \
+            --out "$RUNNER_TEMP/notes.md"
+          if [ "${USERLAND_RELEASE:-24.10.4}" = 25.12.1 ]; then
+            cat >> "$RUNNER_TEMP/notes.md" <<'EOF'
+
+          ## ImmortalWrt 25.12.1 TESTBUILD
+          APK userspace + reused vendor 4.19 kernel and matching modules. Managed IPA ModemManager was rebuilt with the 25.12.1 SDK, not copied from 24.10. Optional 24 SDK community apps, third-party themes and SMS LuCI app are omitted; bootstrap theme remains. This build has not been flashed or hardware-qualified. Back up first; do not use native sysupgrade/LuCI upload for WAYNEUP1. vendorUP.zip remains separate and optional.
+          EOF
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease="$PRERELEASE" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease="$PRERELEASE" \
+              --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            build/wayne-openwrt-rom.zip build/rom-boot.img build/MANIFEST build/rom/system/rootfs.tar.gz \
+            build/wayne-sysupgrade.bin build/vendorUP.zip

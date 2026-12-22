@@ -1,0 +1,44 @@
+[
+  {
+    "repo": "4IceG/luci-app-modemband",
+    "commit": "9d2477269726be7b40f4b9f526f1ca25c6b748ff",
+    "path": "/home/devhamid/wayne-radio-prior-art/4IceG_luci-app-modemband",
+    "archive_sha256": "e86b861d2f2fff805ededa974b66f21c8598cbfd84be4b5a6a4453683174fc13"
+  },
+  {
+    "repo": "4IceG/luci-app-modemdata",
+    "commit": "502bc313bbb3fd878368fcb8d5c2db28f66dc3d4",
+    "path": "/home/devhamid/wayne-radio-prior-art/4IceG_luci-app-modemdata",
+    "archive_sha256": "3d42d008e1a0dc7429e6f4cda625496e32b3548cdc147ac99ae13fa8ea6a55d7"
+  },
+  {
+    "repo": "4IceG/luci-app-3ginfo-lite",
+    "commit": "060026c1c7f25876e930638ab82f4e8fa85112f4",
+    "path": "/home/devhamid/wayne-radio-prior-art/4IceG_luci-app-3ginfo-lite",
+    "archive_sha256": "6e24df1d8f15dcac8326ba7f17ea76ed67c420b47561760d47bd93275848440d"
+  },
+  {
+    "repo": "OpenStick/OpenStick",
+    "commit": "4be50dbf89834b9bff49b4f364aa25ec9f1a36c1",
+    "path": "/home/devhamid/wayne-radio-prior-art/OpenStick_OpenStick",
+    "archive_sha256": "3b152a29543ccffe43d8cfc16d4e433c5b5e37e006f320fce07837278f172cb3"
+  },
+  {
+    "repo": "Fronsipswu/qcom-band-menu",
+    "commit": "2d8b91d72a6a7397a4c11d70fb1111eaaca8edab",
+    "path": "/home/devhamid/wayne-radio-prior-art/Fronsipswu_qcom-band-menu",
+    "archive_sha256": "b4159cd75abec9d9c000968e6a662c1236028c7530e75fa9a3dc0f289924338e"
+  },
+  {
+    "repo": "fildunsky/luci-app-5gmodem",
+    "commit": "a6ff8ab1f13e8d33a5c7d9b5adb8e90a6ea8c6b1",
+    "path": "/home/devhamid/wayne-radio-prior-art/fildunsky_luci-app-5gmodem",
+    "archive_sha256": "8f5f2d9bb836b6ded28abdb632e1b1be30b1602ec8b37754c06e74173abf58d9"
+  },
+  {
+    "repo": "obsy/modemband",
+    "commit": "0a70ccfd06cd5915574b8b709ec841558f738b8a",
+    "path": "/home/devhamid/wayne-radio-prior-art/obsy_modemband",
+    "archive_sha256": "0096ab239add395b72a8b6db5fa085bf8157dfb7b597b0cadf9aa626a80c4dff"
+  }
+]

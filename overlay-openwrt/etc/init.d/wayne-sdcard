@@ -1,0 +1,5 @@
+#!/bin/sh /etc/rc.common
+START=12
+STOP=89
+start() { /usr/lib/wayne/sdcard-mount start; }
+stop() { /usr/lib/wayne/sdcard-mount stop; }

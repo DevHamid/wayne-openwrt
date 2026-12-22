@@ -1,0 +1,313 @@
+{
+  "task": "t_901db358",
+  "verdict": "SAFETY_STOP_BOOT_ACCESS_FAILURE",
+  "controlled_reboots_issued": 1,
+  "post_reboot_lte_snapshots_completed": 0,
+  "race_reproduced": false,
+  "race_excluded": false,
+  "coordination": "Radio worker saved persisted_after_reboot=true/default_restored=true evidence. Observed increasing uptime 194.69 -> 275.28 -> 418.79 -> 572.26 -> 614.85 seconds; UCI allow_changes=0/reapply_boot=0 and empty policy before reboot.",
+  "baseline": "MM connected/home LTE; qrtr0 (qmi), rmnet_ipa0 (net); drivers qrtr/rmnet_ipa; rmnet_data0 10.108.205.243/29; AP ENABLED 5180 MHz channel 36; qmi-proxy present. Baseline ping 0/3 replies on each of three probes; HTTP connection failed. Connected state is not end-to-end data proof.",
+  "sequence": "IPA QMI init response ~51.19s; ICNSS FW ready ~66.63s; rmnet_data0 IPA registration ~93.31s. logread: DPM open -> stability assertion -> UIM activation -> radio online -> procd MM -> modem available -> rmnet_data0. No configuration changed.",
+  "stop": "Reboot issued once at 2026-12-08T08:58:01.562788Z. At 08:59:56Z device route used PC Wi-Fi gateway, not USB. At 09:00:21Z gadget 1d6b:0104 enumerated; at 09:00:25Z enx16f6e40fc0b7 NO-CARRIER/DOWN. adb devices empty at 09:00:00Z and 09:00:30Z. At 09:00:34Z route remained via 192.168.8.1 dev wlp3s0. Phone SSH unavailable through approved USB route; no probe misdirected to Wi-Fi router. OpenWrt boot completion unconfirmed. Recovery not observed.",
+  "safety": "No further reboot, daemon restart, RF setter, flash, raw partition or recovery write. Card not closed; multi-boot criterion unmet.",
+  "recurrence_capture": "After operator restores stable phone and releases shared slot: boot ID/uptime; filtered mmcli state/ports/drivers; rmnet_data0 address/route; hostapd status; logread MM/mm-netport/DPM; dmesg IPA/QRTR/ICNSS; procd wrapper/proxy process state; bounded interface-scoped ping/HTTP. Preserve before restarting MM or replaying events.",
+  "reboot_ledger": [
+    {
+      "number": 1,
+      "old_boot_id": "b04459ea-53d1-4f9b-8a15-f3200ee1fc45",
+      "reserved_utc": "2026-12-08T08:57:53.297435+00:00"
+    }
+  ],
+  "observations": [
+    {
+      "utc": "2026-12-08T08:54:35.935675+00:00",
+      "stage": "stability",
+      "command": "cat /proc/sys/kernel/random/boot_id",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "b04459ea-53d1-4f9b-8a15-f3200ee1fc45\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:54:41.407564+00:00",
+      "stage": "stability",
+      "command": "cat /proc/uptime",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "418.79 3134.07\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:54:45.509002+00:00",
+      "stage": "stability",
+      "command": "mmcli -m any -K --timeout=8 | grep -E '^modem.generic.(state|ports|primary-port|drivers|access-technologies)|^modem.3gpp.registration-state'",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "modem.generic.drivers.length                    : 2\nmodem.generic.drivers.value[1]                  : qrtr\nmodem.generic.drivers.value[2]                  : rmnet_ipa\nmodem.generic.primary-port                      : qrtr0\nmodem.generic.ports.length                      : 2\nmodem.generic.ports.value[1]                    : qrtr0 (qmi)\nmodem.generic.ports.value[2]                    : rmnet_ipa0 (net)\nmodem.generic.state                             : connected\nmodem.generic.state-failed-reason               : --\nmodem.generic.access-technologies.length        : 1\nmodem.generic.access-technologies.value[1]      : lte\nmodem.3gpp.registration-state                   : home\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:54:49.654584+00:00",
+      "stage": "stability",
+      "command": "ip -4 addr show dev rmnet_data0",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "18: rmnet_data0@rmnet_ipa0: <UP,LOWER_UP> mtu 1500 qdisc fq_codel state UNKNOWN qlen 1000\n    inet 10.108.205.243/29 brd 10.108.205.247 scope global rmnet_data0\n       valid_lft forever preferred_lft forever\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:54:53.764975+00:00",
+      "stage": "stability",
+      "command": "ubus call hostapd.wlan0 get_status | jsonfilter -e '@.status' -e '@.freq' -e '@.channel'",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "ENABLED\n5180\n36\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:54:57.895889+00:00",
+      "stage": "stability",
+      "command": "ip route get 1.1.1.1",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "1.1.1.1 via 10.108.205.244 dev rmnet_data0  src 10.108.205.243 \n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:55:01.995793+00:00",
+      "stage": "stability",
+      "command": "logread | grep -Ei 'ModemManager|mm-netport|dpm-open|modemmanager|qmi-proxy' | grep -Eiv 'imei|imsi|iccid|equipment|own.number|device.identifier'",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "Tue Dec  8 16:01:20 2026 daemon.notice netifd: wwan (4609): error: couldn't find the ModemManager process in the bus\nTue Dec  8 16:01:20 2026 daemon.notice netifd: wwan (4609): Device not managed by ModemManager\nTue Dec  8 16:01:20 2026 daemon.notice netifd: wwan (4694): error: couldn't find the ModemManager process in the bus\nTue Dec  8 16:02:00 2026 daemon.info ModemManager[8342]: hotplug: add network interface br-lan: event processed\nTue Dec  8 16:02:00 2026 daemon.info ModemManager[8366]: hotplug: remove network interface br-lan: event processed\nTue Dec  8 16:02:00 2026 daemon.info ModemManager[8377]: hotplug: add network interface br-lan: event processed\nTue Dec  8 16:02:00 2026 daemon.info ModemManager[8401]: hotplug: remove network interface br-lan: event processed\nTue Dec  8 16:02:00 2026 daemon.info ModemManager[8412]: hotplug: add network interface br-lan: event processed\nTue Dec  8 16:02:00 2026 daemon.info ModemManager[8436]: hotplug: remove network interface br-lan: event processed\nTue Dec  8 16:02:03 2026 user.notice dpm-open: qrtr control port reachable (waited 1s); opening IPA data endpoint...\nTue Dec  8 16:02:03 2026 user.notice dpm-open: DPM-open attempt 1: rc=0 Successfully opened the port\nTue Dec  8 16:02:05 2026 user.notice dpm-open: DPM-open stability assertion 1: rc=0 Successfully opened the port\nTue Dec  8 16:02:05 2026 daemon.notice procd: /etc/rc.d/S98wayne-dpm-open: [uim-activate] found UIM service at node 0 port 69\nTue Dec  8 16:02:05 2026 daemon.notice procd: /etc/rc.d/S98wayne-dpm-open: [uim-activate] sending ChangeProvisioningSession (0x0038) primary-gw activate=1 slot=1, txn=1\nTue Dec  8 16:02:05 2026 daemon.notice procd: /etc/rc.d/S98wayne-dpm-open: [uim-activate] SUCCESS: modem accepted provisioning session activation\nTue Dec  8 16:02:05 2026 daemon.notice procd: /etc/rc.d/S98wayne-dpm-open: [qrtr://0] Operating mode set successfully\nTue Dec  8 16:02:05 2026 user.notice dpm-open: DPM, UIM and radio ready; starting persistent procd ModemManager\nTue Dec  8 16:02:05 2026 user.notice dpm-open: ModemManager start returned rc=0\nTue Dec  8 16:02:05 2026 daemon.notice [8629]: <msg> ModemManager (version 1.22.0) starting in system bus...\nTue Dec  8 16:02:06 2026 daemon.info ModemManager[8605]: hotplug: checking if ModemManager is available...\nTue Dec  8 16:02:06 2026 daemon.info ModemManager[8606]: hotplug: Checking if ModemManager is available...\nTue Dec  8 16:02:07 2026 daemon.info ModemManager[9012]: hotplug: add network interface docker0: event processed\nTue Dec  8 16:02:23 2026 daemon.info ModemManager[9496]: hotplug: add network interface wlan0: event processed\nTue Dec  8 16:02:23 2026 daemon.info ModemManager[9816]: hotplug: add network interface p2p0: event processed\nTue Dec  8 16:02:23 2026 daemon.info ModemManager[9845]: hotplug: add network interface br-lan: event processed\nTue Dec  8 16:02:28 2026 daemon.info ModemManager[8606]: hotplug: interface 'wwan' set 'qcom-soc' state available\nTue Dec  8 16:02:28 2026 daemon.notice netifd: wwan (10010): modem available at /org/freedesktop/ModemManager1/Modem/6\nTue Dec  8 16:02:29 2026 daemon.info ModemManager[10290]: hotplug: remove network interface p2p0: event processed\nTue Dec  8 16:02:29 2026 daemon.info ModemManager[10306]: hotplug: remove network interface wlan0: event processed\nTue Dec  8 16:02:30 2026 daemon.info ModemManager[10369]: hotplug: add network interface wlan0: event processed\nTue Dec  8 16:02:44 2026 daemon.info ModemManager[11052]: hotplug: add network interface rmnet_data0: event processed\nTue Dec  8 16:02:44 2026 daemon.warn [8629]: <wrn> [connection status report dispatcher] Cannot run connection status report operation from /usr/lib/ModemManager/connection.d/10-report-down: Cannot run connection status report operation from /usr/lib/ModemManager/connection.d/10-report-down: File '/usr/lib/ModemManager/connection.d/10-report-down' not owned by root\nTue Dec  8 16:04:35 2026 daemon.warn [8629]: <wrn> [connection status report dispatcher] Cannot run connection status report operation from /usr/lib/ModemManager/connection.d/10-report-down: Cannot run connection status report operation from /usr/lib/ModemManager/connection.d/10-report-down: File '/usr/lib/ModemManager/connection.d/10-report-down' not owned by root\nTue Dec  8 16:05:02 2026 daemon.notice netifd: wwan (11690): modem available at /org/freedesktop/ModemManager1/Modem/6\nTue Dec  8 16:05:02 2026 daemon.info [8629]: <inf> [modem6] processing user request to delete bearer '/org/freedesktop/ModemManager1/Bearer/1'...\nTue Dec  8 16:05:02 2026 daemon.info [8629]: <inf> [modem6] deleted bearer '/org/freedesktop/ModemManager1/Bearer/1'\nTue Dec  8 16:05:03 2026 daemon.warn [8629]: <wrn> [connection status report dispatcher] Cannot run connection status report operation from /usr/lib/ModemManager/connection.d/10-report-down: Cannot run connection status report operation from /usr/lib/ModemManager/connection.d/10-report-down: File '/usr/lib/ModemManager/connection.d/10-report-down' not owned by root\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:55:06.258690+00:00",
+      "stage": "stability",
+      "command": "dmesg | grep -Ei 'icnss|ipa|rmnet|qrtr|Fatal error|Kernel panic' | grep -Eiv 'command line|imei|imsi|iccid|serial|cpu.*id'",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "[    0.184466] ipa ipa_plat_drv_probe:4896 fail to register with bus mgr!\n[    0.217213] ipa ipa_plat_drv_probe:4896 fail to register with bus mgr!\n[    0.301782] ipa ipa_plat_drv_probe:4896 fail to register with bus mgr!\n[    0.309339] ipa ipa_plat_drv_probe:4896 fail to register with bus mgr!\n[    0.318824] IPA smmu_info.s1_bypass=1 smmu_info.fast_map=0\n[    0.319144] iommu: Adding device 14780000.qcom,ipa:ipa_smmu_ap to group 0\n[    0.319198] ipa ipa2_uc_state_check:288 uC interface not initialized\n[    0.319208] ipa ipa_sps_irq_control_all:959 EP (2) not allocated.\n[    0.319211] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[    0.335900] IPA driver initialization was successful.\n[    0.336599] iommu: Adding device 14780000.qcom,ipa:ipa_smmu_wlan to group 1\n[    0.337060] iommu: Adding device 14780000.qcom,ipa:ipa_smmu_uc to group 2\n[    0.401174] iommu: Adding device 18800000.qcom,icnss to group 5\n[    0.401216] icnss: Recursive recovery allowed for WLAN\n[    0.401654] icnss 18800000.qcom,icnss: for wcss_msa0 segments only will be dumped.\n[    0.401921] icnss: Platform driver probed successfully\n[    0.503462] ipa ipa2_uc_reg_rdyCB:1730 bad parm. inout=          (null) \n[    0.683515] rmnet_ipa started initialization\n[    0.683521] IPA SSR support = True\n[    0.683523] IPA is_platform_type_msm = True\n[    0.683526] IPA SG support = True\n[    0.683528] IPA Napi Enable = True\n[    0.688250] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[    0.688270] ipa ipa2_uc_state_check:293 uC is not loaded\n[    0.689109] rmnet_ipa completed initialization\n[    0.691394] RNDIS_IPA module is loaded.\n[   15.639173] IPA received MPSS BEFORE_POWERUP\n[   15.639384] ipa ipa2_uc_state_check:293 uC is not loaded\n[   15.639413] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   15.640294] IPA BEFORE_POWERUP handling is complete\n[   50.808369] IPA received MPSS AFTER_POWERUP\n[   50.808372] IPA AFTER_POWERUP handling is complete\n[   50.808932] qcom_smd_qrtr_probe:Entered\n[   50.810834] qcom_smd_qrtr_probe:SMD QRTR driver probed\n[   51.180105] Sending QMI_IPA_INIT_MODEM_DRIVER_REQ_V01\n[   51.187944] ipa-wan handle_indication_req:103 not send indication\n[   51.191999] ipa ipa_uc_response_hdlr:453 IPA uC loaded\n[   51.192034] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   51.192452] QMI_IPA_INIT_MODEM_DRIVER_REQ_V01 response received\n[   51.195403] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   51.196219] ipa ipa_uc_wdi_event_log_info_handler:313 WDI stats ofst=0x45138\n[   51.196225] ipa ipa_uc_ntn_event_log_info_handler:29 NTN feature missing 0x9\n[   51.196257] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   51.648693] icnss_qmi: QMI Server Connected: state: 0x980\n[   66.629768] icnss: WLAN FW is ready: 0xd87\n[   66.632720] qcacld: cfg: \"gIPAConfig\" = \"0x7d\"\n[   66.633474] ipa ipa2_uc_reg_rdyCB:1730 bad parm. inout=          (null) \n[   66.907943] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   66.909401] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   66.910875] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   66.911640] ipa ipa2_connect_wdi_pipe:813 rdy_ring_rp_va is empty, wdi2.0(1)\n[   66.911657] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   66.913772] icnss 18800000.qcom,icnss: Falling back to syfs fallback for: wlan/qca_cld/wlan_mac.bin\n[   93.288364] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   93.289395] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   93.291181] ipa ipa_sps_irq_control_all:959 EP (5) not allocated.\n[   93.305569] ipa-wan ipa_wwan_ioctl:1552 dev(rmnet_data0) register to IPA\n[   93.810140] ipa-wan __ipa_wwan_close:1016 [rmnet_ipa0]: ipa2_deregister_intf failed -22\n[  203.043724] ipa-wan __ipa_wwan_close:1016 [rmnet_ipa0]: ipa2_deregister_intf failed -22\n[  232.406973] ipa-wan __ipa_wwan_close:1016 [rmnet_ipa0]: ipa2_deregister_intf failed -22\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:55:10.496179+00:00",
+      "stage": "stability",
+      "command": "ps w | grep '[q]mi-proxy'",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": " 9870 root     11496 S    /usr/libexec/qmi-proxy\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:55:14.687272+00:00",
+      "stage": "stability",
+      "command": "ip -d link show dev rmnet_data0",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 1,
+      "stdout": "",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\nBusyBox v1.36.1 (2025-10-27 14:10:17 UTC) multi-call binary.\n\nUsage: ip [OPTIONS] address|route|link|neigh|rule [ARGS]\n\nOPTIONS := -f[amily] inet|inet6|link | -o[neline]\n\nip addr add|del IFADDR dev IFACE | show|flush [dev IFACE] [to PREFIX]\nip route list|flush|add|del|change|append|replace|test ROUTE\nip link set IFACE [up|down] [arp on|off] [multicast on|off]\n\t[promisc on|off] [mtu NUM] [name NAME] [qlen NUM] [address MAC]\n\t[master IFACE | nomaster] [netns PID]\nip neigh show|flush [to PREFIX] [dev DEV] [nud STATE]\nip rule [list] | add|del SELECTOR ACTION\n"
+    },
+    {
+      "utc": "2026-12-08T08:55:23.816852+00:00",
+      "stage": "stability",
+      "command": "ip -d link show dev rmnet_data0",
+      "bridge": false,
+      "attempt": 2,
+      "rc": 1,
+      "stdout": "",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\nBusyBox v1.36.1 (2025-10-27 14:10:17 UTC) multi-call binary.\n\nUsage: ip [OPTIONS] address|route|link|neigh|rule [ARGS]\n\nOPTIONS := -f[amily] inet|inet6|link | -o[neline]\n\nip addr add|del IFADDR dev IFACE | show|flush [dev IFACE] [to PREFIX]\nip route list|flush|add|del|change|append|replace|test ROUTE\nip link set IFACE [up|down] [arp on|off] [multicast on|off]\n\t[promisc on|off] [mtu NUM] [name NAME] [qlen NUM] [address MAC]\n\t[master IFACE | nomaster] [netns PID]\nip neigh show|flush [to PREFIX] [dev DEV] [nud STATE]\nip rule [list] | add|del SELECTOR ACTION\n"
+    },
+    {
+      "utc": "2026-12-08T08:55:39.937002+00:00",
+      "stage": "stability",
+      "command": "ip -d link show dev rmnet_data0",
+      "bridge": false,
+      "attempt": 3,
+      "rc": 1,
+      "stdout": "",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\nBusyBox v1.36.1 (2025-10-27 14:10:17 UTC) multi-call binary.\n\nUsage: ip [OPTIONS] address|route|link|neigh|rule [ARGS]\n\nOPTIONS := -f[amily] inet|inet6|link | -o[neline]\n\nip addr add|del IFADDR dev IFACE | show|flush [dev IFACE] [to PREFIX]\nip route list|flush|add|del|change|append|replace|test ROUTE\nip link set IFACE [up|down] [arp on|off] [multicast on|off]\n\t[promisc on|off] [mtu NUM] [name NAME] [qlen NUM] [address MAC]\n\t[master IFACE | nomaster] [netns PID]\nip neigh show|flush [to PREFIX] [dev DEV] [nud STATE]\nip rule [list] | add|del SELECTOR ACTION\n"
+    },
+    {
+      "utc": "2026-12-08T08:55:52.098845+00:00",
+      "stage": "coordination",
+      "command": "uci show wayne-radio",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "wayne-radio.main=radio\nwayne-radio.main.enabled='1'\nwayne-radio.main.poll_interval='60'\nwayne-radio.main.allow_changes='0'\nwayne-radio.main.reapply_boot='0'\nwayne-radio.policy=policy\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:55:56.574042+00:00",
+      "stage": "baseline",
+      "command": "ping -I rmnet_data0 -c 3 -W 3 1.1.1.1",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 1,
+      "stdout": "PING 1.1.1.1 (1.1.1.1): 56 data bytes\n\n--- 1.1.1.1 ping statistics ---\n3 packets transmitted, 0 packets received, 100% packet loss\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:56:10.708823+00:00",
+      "stage": "baseline",
+      "command": "ping -I rmnet_data0 -c 3 -W 3 1.1.1.1",
+      "bridge": false,
+      "attempt": 2,
+      "rc": 1,
+      "stdout": "PING 1.1.1.1 (1.1.1.1): 56 data bytes\n\n--- 1.1.1.1 ping statistics ---\n3 packets transmitted, 0 packets received, 100% packet loss\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:56:31.805719+00:00",
+      "stage": "baseline",
+      "command": "ping -I rmnet_data0 -c 3 -W 3 1.1.1.1",
+      "bridge": false,
+      "attempt": 3,
+      "rc": 1,
+      "stdout": "PING 1.1.1.1 (1.1.1.1): 56 data bytes\n\n--- 1.1.1.1 ping statistics ---\n3 packets transmitted, 0 packets received, 100% packet loss\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:56:41.003169+00:00",
+      "stage": "provenance",
+      "command": "cat /etc/wayne-build.json",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "{\"rootfs\": \"24.10.4\", \"source_run\": \"47671462352\", \"repository_commit\": \"fc9fdfc96afd29294f3f29dc98d331bc56651cae\", \"kernel_banner\": \"Linux version 4.19.325-LKGeek-devhamid-remastered (runner@Github-Action) (ZyC clang version 16.0.6, LLD 16.0.6) #1 SMP PREEMPT Sun Dec 6 16:15:59 UTC 2026\\n\", \"kernel_sha256\": \"e59e3f65370c2dd374883f415544b84feb71015db14b1366063b5b46e17c6784\"}",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:57:01.916097+00:00",
+      "stage": "baseline",
+      "command": "curl --interface rmnet_data0 --connect-timeout 5 --max-time 10 -sS -o /dev/null -w \"%{http_code}\\n\" http://1.1.1.1/cdn-cgi/trace",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 7,
+      "stdout": "000\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\ncurl: (7) Failed to connect to 1.1.1.1:80 after 155 ms: Error\n"
+    },
+    {
+      "utc": "2026-12-08T08:57:06.451182+00:00",
+      "stage": "baseline",
+      "command": "ubus call service list \"{\\\"name\\\":\\\"modemmanager\\\"}\"",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "{\n\t\"modemmanager\": {\n\t\t\"instances\": {\n\t\t\t\"monitor\": {\n\t\t\t\t\"running\": true,\n\t\t\t\t\"pid\": 8606,\n\t\t\t\t\"command\": [\n\t\t\t\t\t\"/usr/sbin/ModemManager-monitor\"\n\t\t\t\t],\n\t\t\t\t\"term_timeout\": 5,\n\t\t\t\t\"respawn\": {\n\t\t\t\t\t\"threshold\": 3600,\n\t\t\t\t\t\"timeout\": 5,\n\t\t\t\t\t\"retry\": 5\n\t\t\t\t}\n\t\t\t},\n\t\t\t\"service\": {\n\t\t\t\t\"running\": true,\n\t\t\t\t\"pid\": 8605,\n\t\t\t\t\"command\": [\n\t\t\t\t\t\"/usr/sbin/ModemManager-wrapper\",\n\t\t\t\t\t\"--log-level=INFO\"\n\t\t\t\t],\n\t\t\t\t\"term_timeout\": 5,\n\t\t\t\t\"respawn\": {\n\t\t\t\t\t\"threshold\": 3600,\n\t\t\t\t\t\"timeout\": 5,\n\t\t\t\t\t\"retry\": 5\n\t\t\t\t},\n\t\t\t\t\"pidfile\": \"/var/run/modemmanager/modemmanager.pid\"\n\t\t\t}\n\t\t}\n\t}\n}\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:57:14.774930+00:00",
+      "stage": "baseline",
+      "command": "cat /proc/uptime",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "572.26 4372.04\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:57:53.297435+00:00",
+      "stage": "boot-1-preflight",
+      "command": "cat /proc/sys/kernel/random/boot_id",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "b04459ea-53d1-4f9b-8a15-f3200ee1fc45\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:57:57.402988+00:00",
+      "stage": "boot-1-preflight",
+      "command": "cat /proc/uptime",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "614.85 4683.71\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:58:01.562788+00:00",
+      "stage": "boot-1-request",
+      "command": "reboot",
+      "bridge": false,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\nWarning: Permanently added '192.168.1.1' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T08:59:56.002146+00:00",
+      "stage": "boot-1-transport",
+      "command": "ip route get 192.168.1.1",
+      "bridge": true,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "192.168.1.1 via 192.168.8.1 dev wlp3s0 src 192.168.8.105 uid 1000 \n    cache \n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T09:00:00.562427+00:00",
+      "stage": "boot-1-stop",
+      "command": "adb devices",
+      "bridge": true,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "List of devices attached\n\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T09:00:21.776214+00:00",
+      "stage": "safety-stop",
+      "command": "lsusb",
+      "bridge": true,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub\nBus 001 Device 002: ID 8087:0024 Intel Corp. Integrated Rate Matching Hub\nBus 001 Device 015: ID 1a40:0801 Terminus Technology Inc. USB 2.0 Hub\nBus 001 Device 017: ID 1d6b:0104 Linux Foundation Multifunction Composite Gadget\nBus 002 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub\nBus 002 Device 002: ID 058f:6366 Alcor Micro Corp. Multi Flash Reader\nBus 003 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub\nBus 003 Device 002: ID 8087:0024 Intel Corp. Integrated Rate Matching Hub\nBus 003 Device 003: ID 04f2:b336 Chicony Electronics Co., Ltd HD WebCam\nBus 004 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T09:00:25.954998+00:00",
+      "stage": "safety-stop",
+      "command": "ip -o link show",
+      "bridge": true,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: enp2s0f2: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000\\    link/ether 20:6a:8a:8e:7d:76 brd ff:ff:ff:ff:ff:ff\n4: wlp3s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DORMANT group default qlen 1000\\    link/ether 20:68:9d:11:28:57 brd ff:ff:ff:ff:ff:ff\n5: tailscale0: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1280 qdisc fq_codel state UNKNOWN mode DEFAULT group default qlen 500\\    link/none \n14: enx16f6e40fc0b7: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000\\    link/ether 16:f6:e4:0f:c0:b7 brd ff:ff:ff:ff:ff:ff\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T09:00:30.134600+00:00",
+      "stage": "safety-stop",
+      "command": "adb devices",
+      "bridge": true,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "List of devices attached\n\n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\n"
+    },
+    {
+      "utc": "2026-12-08T09:00:34.289377+00:00",
+      "stage": "safety-stop",
+      "command": "ip route get 192.168.1.1",
+      "bridge": true,
+      "attempt": 1,
+      "rc": 0,
+      "stdout": "192.168.1.1 via 192.168.8.1 dev wlp3s0 src 192.168.8.105 uid 1000 \n    cache \n",
+      "stderr": "Warning: Permanently added '100.86.22.114' (ED25519) to the list of known hosts.\n"
+    }
+  ]
+}

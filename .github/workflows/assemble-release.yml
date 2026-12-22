@@ -1,0 +1,99 @@
+name: Assemble one Wayne release page
+
+# Collects the split-ROM releases (24.10.4 + 25.12.1) and the USB rescue image
+# from a USB run into ONE release page with prefixed names and a SHA256SUMS.
+# vendorUP.zip is deliberately not carried over: it is identical across builds
+# and 300 MB, so it stays on the per-track releases.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: New release tag for the combined page
+        required: true
+      release_2512:
+        description: Split-ROM release tag for 25.12.1
+        required: true
+      release_2410:
+        description: Split-ROM release tag for 24.10.4
+        required: true
+      usb_run:
+        description: Successful USB rescue run id (artifact wayne-usb-rescue)
+        required: true
+      title:
+        description: Release title
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      R2512: ${{ inputs.release_2512 }}
+      R2410: ${{ inputs.release_2410 }}
+      USB_RUN: ${{ inputs.usb_run }}
+      TITLE_INPUT: ${{ inputs.title }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the three build outputs
+        run: |
+          set -euo pipefail
+          gh release download "$R2512" --repo "$GITHUB_REPOSITORY" -D s2512
+          gh release download "$R2410" --repo "$GITHUB_REPOSITORY" -D s2410
+          gh run download "$USB_RUN" --repo "$GITHUB_REPOSITORY" -n wayne-usb-rescue -D usb
+      - name: Normalize names
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for f in s2512/*; do
+            b=$(basename "$f")
+            case "$b" in
+              vendorUP.zip) echo "skipping $b (unchanged, stays on the track release)"; continue ;;
+              MANIFEST) cp "$f" "out/immortalwrt-25.12.1-testbuild-MANIFEST" ;;
+              *) cp "$f" "out/immortalwrt-25.12.1-testbuild-$b" ;;
+            esac
+          done
+          for f in s2410/*; do
+            b=$(basename "$f")
+            case "$b" in
+              vendorUP.zip) echo "skipping $b (unchanged, stays on the track release)"; continue ;;
+              MANIFEST) cp "$f" "out/immortalwrt-24.10.4-MANIFEST" ;;
+              *) cp "$f" "out/immortalwrt-24.10.4-$b" ;;
+            esac
+          done
+          usb=$(find usb -name 'boot-usb.img' | head -1)
+          [ -n "$usb" ] || { echo 'boot-usb.img missing from the USB artifact'; exit 1; }
+          cp "$usb" out/usb-boot-usb.img
+          usbr=$(find usb -name 'rootfs-usb.img.xz' | head -1)
+          [ -n "$usbr" ] && cp "$usbr" out/usb-rootfs-usb.img.xz || true
+          ls -l out
+      - name: Checksums and release page
+        run: |
+          set -euo pipefail
+          (cd out && sha256sum * > SHA256SUMS)
+          TITLE=${TITLE:-${TITLE_INPUT:-}}
+          {
+            echo "One page for every Wayne build:"
+            echo
+            echo "- **24.10.4** split ROM (from \`$R2410\`)"
+            echo "- **25.12.1** split ROM (from \`$R2512\`)"
+            echo "- **USB rescue** image (from run \`$USB_RUN\`)"
+            echo
+            echo "OTA: \`sysupgrade --test <file>\` then \`sysupgrade <file>\` with"
+            echo "\`immortalwrt-25.12.1-testbuild-wayne-sysupgrade.bin\`."
+            echo "Physical install: \`immortalwrt-*-wayne-openwrt-rom.zip\`."
+            echo "\`vendorUP.zip\` is unchanged and stays on the per-track releases."
+          } > notes.md
+          if [ -n "${TITLE_INPUT:-}" ]; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --title "$TITLE_INPUT" --notes-file notes.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --title "$TAG" --notes-file notes.md
+          fi
+          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber

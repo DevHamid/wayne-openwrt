@@ -1,0 +1,384 @@
+{
+  "scope": "Exactly one authorized controlled reboot; no recovery, raw partition, userdata, flash or modem restart operation. MM hardware identifiers and subscriber numbers omitted. UTC timestamps are acquisition times; phone wall clock differs.",
+  "reboot_command_count": 1,
+  "persisted_after_reboot": true,
+  "default_restored": true,
+  "observations": [
+    {
+      "utc": "2026-12-08T08:44:28.739189+00:00",
+      "target": "phone",
+      "command": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "996716e9-949c-45b2-aa90-88adc09b8699\n"
+    },
+    {
+      "utc": "2026-12-08T08:44:32.813000+00:00",
+      "target": "phone",
+      "command": "cat /proc/uptime",
+      "rc": 0,
+      "stdout": "985.40 6331.94\n"
+    },
+    {
+      "utc": "2026-12-08T08:44:36.962397+00:00",
+      "target": "phone",
+      "command": "cat /etc/config/wayne-radio",
+      "rc": 0,
+      "stdout": "\nconfig radio 'main'\n\toption enabled '1'\n\toption poll_interval '60'\n\toption allow_changes '1'\n\toption reapply_boot '1'\n\nconfig policy 'policy'\n\toption bands 'eutran-1|eutran-3'\n\toption reason 'network-mode policy'\n\toption ts '1796715781'\n\toption mode '3g|4g;4g'\n\n"
+    },
+    {
+      "utc": "2026-12-08T08:45:20.031215+00:00",
+      "target": "bridge",
+      "command": "cat /sys/class/net/enxd6198aab9ace/carrier",
+      "rc": 0,
+      "stdout": "1\n"
+    },
+    {
+      "utc": "2026-12-08T08:45:24.916833+00:00",
+      "target": "phone",
+      "command": "/usr/bin/qmicli -d qrtr://0 --nas-get-rf-band-info",
+      "rc": 0,
+      "stdout": "[qrtr://0] Successfully got RF band info\nBand Information:\n\tRadio Interface:   'lte'\n\tActive Band Class: 'eutran-1'\n\tActive Channel:    '500'\nBand Information (Extended):\n\tRadio Interface:   'lte'\n\tActive Band Class: 'eutran-1'\n\tActive Channel:    '500'\n"
+    },
+    {
+      "utc": "2026-12-08T08:45:29.273480+00:00",
+      "target": "phone",
+      "command": "ubus call hostapd.wlan0 get_status",
+      "rc": 0,
+      "stdout": "{\n\t\"status\": \"ENABLED\",\n\t\"bssid\": \"2c:ad:54:fb:e7:a0\",\n\t\"ssid\": \"ImmortalWrt\",\n\t\"freq\": 5180,\n\t\"channel\": 36,\n\t\"op_class\": 128,\n\t\"beacon_interval\": 100,\n\t\"bss_color\": -1,\n\t\"phy\": \"phy0\",\n\t\"rrm\": {\n\t\t\"neighbor_report_tx\": 0\n\t},\n\t\"wnm\": {\n\t\t\"bss_transition_query_rx\": 0,\n\t\t\"bss_transition_request_tx\": 0,\n\t\t\"bss_transition_response_rx\": 0\n\t},\n\t\"airtime\": {\n\t\t\"time\": 0,\n\t\t\"time_busy\": 0,\n\t\t\"utilization\": 0\n\t},\n\t\"dfs\": {\n\t\t\"cac_seconds\": 0,\n\t\t\"cac_active\": false,\n\t\t\"cac_seconds_left\": 0\n\t}\n}\n"
+    },
+    {
+      "utc": "2026-12-08T08:45:33.472574+00:00",
+      "target": "phone",
+      "command": "ubus call network.interface.wwan status",
+      "rc": 0,
+      "stdout": "{\n\t\"up\": true,\n\t\"pending\": false,\n\t\"available\": true,\n\t\"autostart\": true,\n\t\"dynamic\": false,\n\t\"uptime\": 946,\n\t\"l3_device\": \"rmnet_data0\",\n\t\"proto\": \"modemmanager\",\n\t\"updated\": [\n\t\t\"addresses\",\n\t\t\"routes\"\n\t],\n\t\"metric\": 0,\n\t\"dns_metric\": 0,\n\t\"delegation\": true,\n\t\"ipv4-address\": [\n\t\t{\n\t\t\t\"address\": \"10.109.3.164\",\n\t\t\t\"mask\": 29\n\t\t}\n\t],\n\t\"ipv6-address\": [\n\t\t\n\t],\n\t\"ipv6-prefix\": [\n\t\t\n\t],\n\t\"ipv6-prefix-assignment\": [\n\t\t\n\t],\n\t\"route\": [\n\t\t{\n\t\t\t\"target\": \"0.0.0.0\",\n\t\t\t\"mask\": 0,\n\t\t\t\"nexthop\": \"10.109.3.165\",\n\t\t\t\"source\": \"10.109.3.164/32\"\n\t\t}\n\t],\n\t\"dns-server\": [\n\t\t\"192.168.144.30\"\n\t],\n\t\"dns-search\": [\n\t\t\n\t],\n\t\"neighbors\": [\n\t\t\n\t],\n\t\"inactive\": {\n\t\t\"ipv4-address\": [\n\t\t\t\n\t\t],\n\t\t\"ipv6-address\": [\n\t\t\t\n\t\t],\n\t\t\"route\": [\n\t\t\t\n\t\t],\n\t\t\"dns-server\": [\n\t\t\t\n\t\t],\n\t\t\"dns-search\": [\n\t\t\t\n\t\t],\n\t\t\"neighbors\": [\n\t\t\t\n\t\t]\n\t},\n\t\"data\": {\n\t\t\n\t}\n}\n"
+    },
+    {
+      "utc": "2026-12-08T08:45:37.645962+00:00",
+      "target": "phone",
+      "command": "cat /var/run/wayne-radio/boot-apply.json",
+      "rc": 0,
+      "stdout": "{ \"ok\": true, \"applied\": true, \"action\": \"boot_apply\", \"ts\": 1796715861, \"notes\": [ ], \"verified\": true, \"detail\": \"Saved policy restored and registration verified\" }\n"
+    },
+    {
+      "utc": "2026-12-08T08:46:11.863929+00:00",
+      "target": "phone",
+      "command": "ifdown wwan",
+      "rc": 0,
+      "stdout": ""
+    },
+    {
+      "utc": "2026-12-08T08:46:21.256124+00:00",
+      "target": "phone",
+      "command": "/usr/bin/mmcli --timeout=8 -m any --output-json",
+      "rc": 0,
+      "readback": {
+        "state": "registered",
+        "access-technologies": [
+          "lte"
+        ],
+        "current-bands": [
+          "eutran-1",
+          "eutran-3"
+        ],
+        "current-modes": "allowed: 3g, 4g; preferred: 4g",
+        "registration-state": "home"
+      }
+    },
+    {
+      "utc": "2026-12-08T08:46:26.443470+00:00",
+      "target": "phone",
+      "command": "/usr/lib/wayne/wayne-radio-ctl bands 'eutran-1|eutran-3|eutran-8' confirm-radio-change",
+      "rc": 0,
+      "stdout": "{ \"ok\": true, \"action\": \"bands\", \"requested\": \"eutran-1|eutran-3|eutran-8\", \"ts\": 1796716872, \"may_have_changed\": true, \"verified\": true, \"actual_bands\": [ \"eutran-1\", \"eutran-3\", \"eutran-8\" ], \"actual_modes\": \"allowed: 3g, 4g; preferred: 4g\", \"detail\": \"Setting read back from ModemManager; network registration is not guaranteed; saved to UCI for opt-in safe boot restore\", \"saved\": true }\n"
+    },
+    {
+      "utc": "2026-12-08T08:46:32.475372+00:00",
+      "target": "phone",
+      "command": "/usr/lib/wayne/wayne-radio-ctl modes '2g|4g;4g' confirm-radio-change",
+      "rc": 0,
+      "stdout": "{ \"ok\": true, \"action\": \"modes\", \"requested\": \"2g|4g;4g\", \"ts\": 1796716878, \"may_have_changed\": true, \"verified\": true, \"actual_bands\": [ \"eutran-1\", \"eutran-3\", \"eutran-8\" ], \"actual_modes\": \"allowed: 2g, 4g; preferred: 4g\", \"detail\": \"Setting read back from ModemManager; network registration is not guaranteed; saved to UCI for opt-in safe boot restore\", \"saved\": true }\n"
+    },
+    {
+      "utc": "2026-12-08T08:46:36.633565+00:00",
+      "target": "phone",
+      "command": "cat /etc/config/wayne-radio",
+      "rc": 0,
+      "stdout": "\nconfig radio 'main'\n\toption enabled '1'\n\toption poll_interval '60'\n\toption allow_changes '1'\n\toption reapply_boot '1'\n\nconfig policy 'policy'\n\toption bands 'eutran-1|eutran-3|eutran-8'\n\toption reason 'network-mode policy'\n\toption ts '1796716878'\n\toption mode '2g|4g;4g'\n\n"
+    },
+    {
+      "utc": "2026-12-08T08:46:51.433974+00:00",
+      "target": "phone",
+      "command": "ifup wwan",
+      "rc": 0,
+      "stdout": ""
+    },
+    {
+      "utc": "2026-12-08T08:47:10.597574+00:00",
+      "target": "phone",
+      "command": "/usr/bin/mmcli --timeout=8 -m any --output-json",
+      "rc": 0,
+      "readback": {
+        "state": "connected",
+        "access-technologies": [
+          "lte"
+        ],
+        "current-bands": [
+          "eutran-1",
+          "eutran-3",
+          "eutran-8"
+        ],
+        "current-modes": "allowed: 2g, 4g; preferred: 4g",
+        "registration-state": "home"
+      }
+    },
+    {
+      "utc": "2026-12-08T08:47:14.785275+00:00",
+      "target": "phone",
+      "command": "cat /etc/config/wayne-radio",
+      "rc": 0,
+      "stdout": "\nconfig radio 'main'\n\toption enabled '1'\n\toption poll_interval '60'\n\toption allow_changes '1'\n\toption reapply_boot '1'\n\nconfig policy 'policy'\n\toption bands 'eutran-1|eutran-3|eutran-8'\n\toption reason 'network-mode policy'\n\toption ts '1796716878'\n\toption mode '2g|4g;4g'\n\n"
+    },
+    {
+      "utc": "2026-12-08T08:47:18.983869+00:00",
+      "target": "phone",
+      "command": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "996716e9-949c-45b2-aa90-88adc09b8699\n"
+    },
+    {
+      "utc": "2026-12-08T08:47:23.093689+00:00",
+      "target": "phone",
+      "command": "cat /proc/uptime",
+      "rc": 0,
+      "stdout": "1155.70 8106.15\n"
+    },
+    {
+      "utc": "2026-12-08T08:47:38.431613+00:00",
+      "target": "phone",
+      "command": "reboot",
+      "rc": 0,
+      "stdout": ""
+    },
+    {
+      "utc": "2026-12-08T08:49:53.874224+00:00",
+      "target": "bridge",
+      "command": "ip route get 192.168.1.1",
+      "rc": 0,
+      "stdout": "192.168.1.1 dev enx3a2a15bfc3fe src 192.168.1.209 uid 1000 \n    cache \n"
+    },
+    {
+      "utc": "2026-12-08T08:49:57.986401+00:00",
+      "target": "phone",
+      "command": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "b04459ea-53d1-4f9b-8a15-f3200ee1fc45\n"
+    },
+    {
+      "utc": "2026-12-08T08:50:02.017150+00:00",
+      "target": "phone",
+      "command": "cat /proc/uptime",
+      "rc": 0,
+      "stdout": "135.30 981.77\n"
+    },
+    {
+      "utc": "2026-12-08T08:50:15.949495+00:00",
+      "target": "phone",
+      "command": "/usr/bin/mmcli --timeout=8 -m any --output-json",
+      "rc": 0,
+      "readback": {
+        "state": "connected",
+        "access-technologies": [
+          "lte"
+        ],
+        "current-bands": [
+          "eutran-1",
+          "eutran-3",
+          "eutran-8"
+        ],
+        "current-modes": "allowed: 2g, 4g; preferred: 4g",
+        "registration-state": "home"
+      }
+    },
+    {
+      "utc": "2026-12-08T08:50:20.226949+00:00",
+      "target": "phone",
+      "command": "cat /var/run/wayne-radio/boot-apply.json",
+      "rc": 0,
+      "stdout": "{ \"ok\": true, \"applied\": true, \"action\": \"boot_apply\", \"ts\": 1796716952, \"notes\": [ ], \"verified\": true, \"detail\": \"Saved policy restored and registration verified\" }\n"
+    },
+    {
+      "utc": "2026-12-08T08:50:24.316579+00:00",
+      "target": "phone",
+      "command": "cat /etc/config/wayne-radio",
+      "rc": 0,
+      "stdout": "\nconfig radio 'main'\n\toption enabled '1'\n\toption poll_interval '60'\n\toption allow_changes '1'\n\toption reapply_boot '1'\n\nconfig policy 'policy'\n\toption bands 'eutran-1|eutran-3|eutran-8'\n\toption reason 'network-mode policy'\n\toption ts '1796716878'\n\toption mode '2g|4g;4g'\n\n"
+    },
+    {
+      "utc": "2026-12-08T08:50:28.425037+00:00",
+      "target": "phone",
+      "command": "ubus call network.interface.wwan status",
+      "rc": 0,
+      "stdout": "{\n\t\"up\": true,\n\t\"pending\": false,\n\t\"available\": true,\n\t\"autostart\": true,\n\t\"dynamic\": false,\n\t\"uptime\": 68,\n\t\"l3_device\": \"rmnet_data0\",\n\t\"proto\": \"modemmanager\",\n\t\"updated\": [\n\t\t\"addresses\",\n\t\t\"routes\"\n\t],\n\t\"metric\": 0,\n\t\"dns_metric\": 0,\n\t\"delegation\": true,\n\t\"ipv4-address\": [\n\t\t{\n\t\t\t\"address\": \"10.130.133.12\",\n\t\t\t\"mask\": 29\n\t\t}\n\t],\n\t\"ipv6-address\": [\n\t\t\n\t],\n\t\"ipv6-prefix\": [\n\t\t\n\t],\n\t\"ipv6-prefix-assignment\": [\n\t\t\n\t],\n\t\"route\": [\n\t\t{\n\t\t\t\"target\": \"0.0.0.0\",\n\t\t\t\"mask\": 0,\n\t\t\t\"nexthop\": \"10.130.133.13\",\n\t\t\t\"source\": \"10.130.133.12/32\"\n\t\t}\n\t],\n\t\"dns-server\": [\n\t\t\"192.168.154.30\"\n\t],\n\t\"dns-search\": [\n\t\t\n\t],\n\t\"neighbors\": [\n\t\t\n\t],\n\t\"inactive\": {\n\t\t\"ipv4-address\": [\n\t\t\t\n\t\t],\n\t\t\"ipv6-address\": [\n\t\t\t\n\t\t],\n\t\t\"route\": [\n\t\t\t\n\t\t],\n\t\t\"dns-server\": [\n\t\t\t\n\t\t],\n\t\t\"dns-search\": [\n\t\t\t\n\t\t],\n\t\t\"neighbors\": [\n\t\t\t\n\t\t]\n\t},\n\t\"data\": {\n\t\t\n\t}\n}\n"
+    },
+    {
+      "utc": "2026-12-08T08:50:33.415735+00:00",
+      "target": "phone",
+      "command": "ubus call hostapd.wlan0 get_status",
+      "rc": 0,
+      "stdout": "{\n\t\"status\": \"ENABLED\",\n\t\"bssid\": \"2c:ad:54:fb:e7:a0\",\n\t\"ssid\": \"ImmortalWrt\",\n\t\"freq\": 5180,\n\t\"channel\": 36,\n\t\"op_class\": 128,\n\t\"beacon_interval\": 100,\n\t\"bss_color\": -1,\n\t\"phy\": \"phy0\",\n\t\"rrm\": {\n\t\t\"neighbor_report_tx\": 0\n\t},\n\t\"wnm\": {\n\t\t\"bss_transition_query_rx\": 0,\n\t\t\"bss_transition_request_tx\": 0,\n\t\t\"bss_transition_response_rx\": 0\n\t},\n\t\"airtime\": {\n\t\t\"time\": 0,\n\t\t\"time_busy\": 0,\n\t\t\"utilization\": 0\n\t},\n\t\"dfs\": {\n\t\t\"cac_seconds\": 0,\n\t\t\"cac_active\": false,\n\t\t\"cac_seconds_left\": 0\n\t}\n}\n"
+    },
+    {
+      "utc": "2026-12-08T08:50:37.575701+00:00",
+      "target": "phone",
+      "command": "logread -e 'wayne-radio'",
+      "rc": 0,
+      "stdout": "Tue Dec  8 16:02:44 2026 user.notice wayne-radio: Saved policy restored and registration verified\n"
+    },
+    {
+      "utc": "2026-12-08T08:50:41.673749+00:00",
+      "target": "phone",
+      "command": "iw dev wlan0 info",
+      "rc": 0,
+      "stdout": "Interface wlan0\n\tifindex 17\n\twdev 0x3\n\taddr 2c:ad:54:fb:e7:a0\n\tssid ImmortalWrt\n\ttype AP\n\twiphy 0\n\ttxpower 34.00 dBm\n"
+    },
+    {
+      "utc": "2026-12-08T08:51:00.598687+00:00",
+      "target": "phone",
+      "command": "/usr/lib/wayne/wayne-radio-ctl persist_off unused confirm-radio-change",
+      "rc": 0,
+      "stdout": "{ \"ok\": true, \"applied\": false, \"detail\": \"Boot re-apply disabled; saved policy is kept but no longer restored at boot\" }\n"
+    },
+    {
+      "utc": "2026-12-08T08:51:04.735963+00:00",
+      "target": "phone",
+      "command": "ifdown wwan",
+      "rc": 0,
+      "stdout": ""
+    },
+    {
+      "utc": "2026-12-08T08:51:14.195637+00:00",
+      "target": "phone",
+      "command": "/usr/bin/mmcli --timeout=8 -m any --output-json",
+      "rc": 0,
+      "readback": {
+        "state": "registered",
+        "access-technologies": [
+          "lte"
+        ],
+        "current-bands": [
+          "eutran-1",
+          "eutran-3",
+          "eutran-8"
+        ],
+        "current-modes": "allowed: 2g, 4g; preferred: 4g",
+        "registration-state": "home"
+      }
+    },
+    {
+      "utc": "2026-12-08T08:51:19.796416+00:00",
+      "target": "phone",
+      "command": "/usr/lib/wayne/wayne-radio-ctl bands 'egsm|dcs|pcs|g850|utran-1|utran-5|utran-8|utran-2|eutran-1|eutran-3|eutran-5|eutran-7|eutran-8|eutran-34|eutran-38|eutran-39|eutran-40|eutran-41|cdma-bc0' confirm-radio-change",
+      "rc": 0,
+      "stdout": "{ \"ok\": true, \"action\": \"bands\", \"requested\": \"egsm|dcs|pcs|g850|utran-1|utran-5|utran-8|utran-2|eutran-1|eutran-3|eutran-5|eutran-7|eutran-8|eutran-34|eutran-38|eutran-39|eutran-40|eutran-41|cdma-bc0\", \"ts\": 1796717084, \"may_have_changed\": true, \"verified\": true, \"actual_bands\": [ \"cdma-bc0\", \"dcs\", \"egsm\", \"eutran-1\", \"eutran-3\", \"eutran-34\", \"eutran-38\", \"eutran-39\", \"eutran-40\", \"eutran-41\", \"eutran-5\", \"eutran-7\", \"eutran-8\", \"g850\", \"pcs\", \"utran-1\", \"utran-2\", \"utran-5\", \"utran-8\" ], \"actual_modes\": \"allowed: 2g, 4g; preferred: 4g\", \"detail\": \"Setting read back from ModemManager; network registration is not guaranteed; saved to UCI for opt-in safe boot restore\", \"saved\": true }\n"
+    },
+    {
+      "utc": "2026-12-08T08:51:25.810198+00:00",
+      "target": "phone",
+      "command": "/usr/lib/wayne/wayne-radio-ctl modes '2g|3g|4g;4g' confirm-radio-change",
+      "rc": 0,
+      "stdout": "{ \"ok\": true, \"action\": \"modes\", \"requested\": \"2g|3g|4g;4g\", \"ts\": 1796717090, \"may_have_changed\": true, \"verified\": true, \"actual_bands\": [ \"egsm\", \"dcs\", \"pcs\", \"g850\", \"utran-1\", \"utran-5\", \"utran-8\", \"utran-2\", \"eutran-1\", \"eutran-3\", \"eutran-5\", \"eutran-7\", \"eutran-8\", \"eutran-34\", \"eutran-38\", \"eutran-39\", \"eutran-40\", \"eutran-41\", \"cdma-bc0\" ], \"actual_modes\": \"allowed: 2g, 3g, 4g; preferred: 4g\", \"detail\": \"Setting read back from ModemManager; network registration is not guaranteed; saved to UCI for opt-in safe boot restore\", \"saved\": true }\n"
+    },
+    {
+      "utc": "2026-12-08T08:51:29.976318+00:00",
+      "target": "phone",
+      "command": "/usr/lib/wayne/wayne-radio-ctl clear unused confirm-radio-change",
+      "rc": 0,
+      "stdout": "{ \"ok\": true, \"applied\": false, \"detail\": \"Saved radio policy cleared; the modem keeps its current settings until the next change\" }\n"
+    },
+    {
+      "utc": "2026-12-08T08:51:34.135497+00:00",
+      "target": "phone",
+      "command": "/usr/lib/wayne/wayne-radio-ctl disarm unused confirm-radio-change",
+      "rc": 0,
+      "stdout": "{ \"ok\": true, \"applied\": false, \"detail\": \"Radio writes disarmed\" }\n"
+    },
+    {
+      "utc": "2026-12-08T08:51:38.371547+00:00",
+      "target": "phone",
+      "command": "ifup wwan",
+      "rc": 0,
+      "stdout": ""
+    },
+    {
+      "utc": "2026-12-08T08:52:11.906201+00:00",
+      "target": "phone",
+      "command": "/usr/bin/mmcli --timeout=8 -m any --output-json",
+      "rc": 0,
+      "readback": {
+        "state": "connected",
+        "access-technologies": [
+          "lte"
+        ],
+        "current-bands": [
+          "egsm",
+          "dcs",
+          "pcs",
+          "g850",
+          "utran-1",
+          "utran-5",
+          "utran-8",
+          "utran-2",
+          "eutran-1",
+          "eutran-3",
+          "eutran-5",
+          "eutran-7",
+          "eutran-8",
+          "eutran-34",
+          "eutran-38",
+          "eutran-39",
+          "eutran-40",
+          "eutran-41",
+          "cdma-bc0"
+        ],
+        "current-modes": "allowed: 2g, 3g, 4g; preferred: 4g",
+        "registration-state": "home"
+      }
+    },
+    {
+      "utc": "2026-12-08T08:52:16.014926+00:00",
+      "target": "phone",
+      "command": "cat /etc/config/wayne-radio",
+      "rc": 0,
+      "stdout": "\nconfig radio 'main'\n\toption enabled '1'\n\toption poll_interval '60'\n\toption allow_changes '0'\n\toption reapply_boot '0'\n\nconfig policy 'policy'\n\n"
+    },
+    {
+      "utc": "2026-12-08T08:52:20.113068+00:00",
+      "target": "phone",
+      "command": "ubus call network.interface.wwan status",
+      "rc": 0,
+      "stdout": "{\n\t\"up\": true,\n\t\"pending\": false,\n\t\"available\": true,\n\t\"autostart\": true,\n\t\"dynamic\": false,\n\t\"uptime\": 41,\n\t\"l3_device\": \"rmnet_data0\",\n\t\"proto\": \"modemmanager\",\n\t\"updated\": [\n\t\t\"addresses\",\n\t\t\"routes\"\n\t],\n\t\"metric\": 0,\n\t\"dns_metric\": 0,\n\t\"delegation\": true,\n\t\"ipv4-address\": [\n\t\t{\n\t\t\t\"address\": \"10.108.205.243\",\n\t\t\t\"mask\": 29\n\t\t}\n\t],\n\t\"ipv6-address\": [\n\t\t\n\t],\n\t\"ipv6-prefix\": [\n\t\t\n\t],\n\t\"ipv6-prefix-assignment\": [\n\t\t\n\t],\n\t\"route\": [\n\t\t{\n\t\t\t\"target\": \"0.0.0.0\",\n\t\t\t\"mask\": 0,\n\t\t\t\"nexthop\": \"10.108.205.244\",\n\t\t\t\"source\": \"10.108.205.243/32\"\n\t\t}\n\t],\n\t\"dns-server\": [\n\t\t\"192.168.144.30\"\n\t],\n\t\"dns-search\": [\n\t\t\n\t],\n\t\"neighbors\": [\n\t\t\n\t],\n\t\"inactive\": {\n\t\t\"ipv4-address\": [\n\t\t\t\n\t\t],\n\t\t\"ipv6-address\": [\n\t\t\t\n\t\t],\n\t\t\"route\": [\n\t\t\t\n\t\t],\n\t\t\"dns-server\": [\n\t\t\t\n\t\t],\n\t\t\"dns-search\": [\n\t\t\t\n\t\t],\n\t\t\"neighbors\": [\n\t\t\t\n\t\t]\n\t},\n\t\"data\": {\n\t\t\n\t}\n}\n"
+    },
+    {
+      "utc": "2026-12-08T08:52:24.604135+00:00",
+      "target": "phone",
+      "command": "ubus call hostapd.wlan0 get_status",
+      "rc": 0,
+      "stdout": "{\n\t\"status\": \"ENABLED\",\n\t\"bssid\": \"2c:ad:54:fb:e7:a0\",\n\t\"ssid\": \"ImmortalWrt\",\n\t\"freq\": 5180,\n\t\"channel\": 36,\n\t\"op_class\": 128,\n\t\"beacon_interval\": 100,\n\t\"bss_color\": -1,\n\t\"phy\": \"phy0\",\n\t\"rrm\": {\n\t\t\"neighbor_report_tx\": 0\n\t},\n\t\"wnm\": {\n\t\t\"bss_transition_query_rx\": 0,\n\t\t\"bss_transition_request_tx\": 0,\n\t\t\"bss_transition_response_rx\": 0\n\t},\n\t\"airtime\": {\n\t\t\"time\": 0,\n\t\t\"time_busy\": 0,\n\t\t\"utilization\": 0\n\t},\n\t\"dfs\": {\n\t\t\"cac_seconds\": 0,\n\t\t\"cac_active\": false,\n\t\t\"cac_seconds_left\": 0\n\t}\n}\n"
+    },
+    {
+      "utc": "2026-12-08T08:52:28.755217+00:00",
+      "target": "phone",
+      "command": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "b04459ea-53d1-4f9b-8a15-f3200ee1fc45\n"
+    },
+    {
+      "utc": "2026-12-08T08:52:32.892497+00:00",
+      "target": "phone",
+      "command": "cat /proc/uptime",
+      "rc": 0,
+      "stdout": "286.17 2158.30\n"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Old Wayne images shipped S links without K links. rc.common "enabled" then
+# returned false, so sysupgrade generated 10_disable_services for a running
+# radio chain. Re-enable the required infrastructure after that legacy restore.
+# Power-up, WLAN autoload and saved radio-policy opt-ins remain in their init
+# scripts/UCI; do not start anything here or independently enable ModemManager.
+[ -e /etc/wayne-usb-root ] && exit 0
+
+for service in qrtr-ns diag-reader rmtfs pd-mapper tqftpserv \
+	modem-boot-trigger wayne-qmi-proxy wayne-dpm-open wayne-mm-netport \
+	wayne-modem-boot wayne-wlan-fw wayne-wlfw wayne-wlan \
+	wayne-radio wayne-radio-boot; do
+	[ -x "/etc/init.d/$service" ] || exit 1
+	"/etc/init.d/$service" enable || exit 1
+done
+exit 0
