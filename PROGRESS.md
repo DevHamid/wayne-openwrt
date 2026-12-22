@@ -1449,3 +1449,10 @@ phone unreachable via ECM and Wi-Fi LAN). This is independent of the EAGAIN fix.
 Reboot-testing was stopped per the safety rule (stop cold if ECM does not return in
 ~3-4 min). Requires a physical USB re-seat / a boot that brings ECM up to finish the
 5/5 acceptance. See docs/evidence/wayne-mm-qrtr-eagain-fix-verify-20261217.md.
+
+## 22 Dec 2026 — APN editor package + ROM pin
+
+Implemented and pushed app `1.3.12-r1` to `wayne-opkg-feed` (`0d4d1a3`); refreshed the missing Alpine static APK tool pin after first CI failure (`f2ced70`). Workflow `50961519946` passed source/backend/frontend gates, 24.10 IPK packaging, and 25.12 APK packaging. Verified fetched IPK is 411,022 bytes (SHA256 `d85cc033f6c8bbb0c6b9ec54ad055acde95c8776ac2c0a3e1cb403f19bdedbc3`) and APK is 410,852 bytes (SHA256 `9c57d8f8f1f96367b35097da1b3db4804c8414247d7971b3df6da7969d692884`).
+
+Updated both ROM assemblers to consume app 1.3.12-r1; the 25.12 path uses immutable feed commit `f2ced70bc3dd60e192e2e2d65eaa490ebfe33918` and APK hash verification. Next verify assembly tests, push the ROM repo changes, dispatch both builds, inspect the packed rootfs, then only after identity/lock checks consider device installation. APN has not been changed on device. See `README.md` for implementation details.
+

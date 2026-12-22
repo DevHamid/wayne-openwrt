@@ -403,6 +403,7 @@ on slot 1 after recovery).
   used to surface as "no answer from wayne.telemetry". Verified on device 19 Dec
   2026: the restart brings the radio back in ~20 s without a reboot; it does not
   clear a wedged IPA, so a reboot is still required for data after a switch.
+- `1.3.12-r1` adds an editable APN field to the Cellular tab. The write RPC validates the value, updates and commits `network.wwan.apn` and `wayne_dash.global.apn`, then verifies both by readback. The exact APK is pinned in the 25.12 assembler by immutable feed commit + SHA256; the 24.10 assembler version-gates its IPK. CI run `50961519946` passed source, frontend/backend tests, APK, and IPK jobs; no device install or APN change has been done yet.
 
 
 ## 24/25 user-facing app parity (12 December 2026)
