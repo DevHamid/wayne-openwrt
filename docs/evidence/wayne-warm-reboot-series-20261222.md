@@ -1,4 +1,4 @@
-# Four warm reboots: LTE returns, AP beacon scan unavailable (2026-12-22)
+# Five warm reboots: LTE returns, AP beacon scan unavailable (2026-12-22)
 
 ## Test shape and safety
 
@@ -38,6 +38,14 @@ An earlier harness invocation printed the preboot modem as `connected`, `wwan up
 - `/usr/libexec/qmi-proxy --no-exit` running; rc.d S97 link intact; ModemManager wrapper/monitor present.
 - `iw dev wlan0 info`: addr `08:98:bc:9f:04:c0`, SSID ImmortalWrt, type AP; hostapd ENABLED ch1. `wayne-wlfw` reached CAL_REPORT and init sequence done. No modem fatal, error-90 or task-starvation lines captured.
 
+
+## Reboot 5
+
+- Preboot uptime 15758 s; postboot uptime 37 s; boot ID `d100f61a-77d2-4cae-bb40-da4f25784e24`.
+- USB-ECM returned after 30 s; modem connected and default route via `rmnet_data0` (`10.128.137.171`) by poll +45 s after ECM; `wwan up=true`; `mmcli -L` listed modem 0.
+- qmi-proxy (`--no-exit`), ModemManager wrapper/monitor present; rc.d S97 link intact.
+- `iw dev wlan0 info`: addr `08:98:bc:9f:04:c0`, SSID ImmortalWrt, type AP; hostapd ENABLED ch1. `wayne-wlfw` reached CAL_REPORT and init sequence done; no fatal/error-90/task-starvation lines captured.
+
 ## Result
 
-Four warm reboots returned USB-ECM, ModemManager modem discovery, LTE/wwan/default route within about 30–45 s after ECM. This is 4/4 in this short sample, not proof the previously observed intermittent hang is fixed. WLAN FW initialization and hostapd AP state were observed on the checked boots; external beacon verification after reboot remains open because the bridge PC's fresh scan is denied.
+Five warm reboots returned USB-ECM, ModemManager modem discovery, LTE/wwan/default route within about 30–45 s after ECM. This is 5/5 in this short sample, not proof the previously observed intermittent hang is fixed. WLAN FW initialization and hostapd AP state were observed on the checked boots; external beacon verification after reboot remains open because the bridge PC's fresh scan is denied.
