@@ -1487,4 +1487,6 @@ Pinned app `1.3.13-r1` in both assemblers (feed commit `23031c0eb9ea702894a18a83
 - Evidence: `docs/evidence/wayne-1.3.14-ota-live-airplane-20261222.md`.
 - **Three controlled warm reboots:** USB-ECM returned in 30 s for all 3; modem, `wwan` and LTE default route returned within about 30 s after ECM for all 3. On reboot 2, qmi-proxy, ModemManager and modem discovery were present. This is only a short 3/3 sample, not a stability result. Hostapd/AP interface is configured, but fresh beacon scan remains unavailable because NetworkManager denied the bridge PC's rescan. No partition/config writes. Evidence: `docs/evidence/wayne-warm-reboot-series-20261222.md`.
 - Still open: more warm-reboot stability samples; authorized postboot AP beacon scan; STA association and throughput; charge-limit verification.
+- An earlier harness attempt aborted before issuing reboot: its printed preboot state was `connected`, `wwan up=true`, and a default route, but a nested remote `mmcli | grep -q` predicate returned nonzero and mislabeled the state. Classify it as a preflight/harness false negative, not a phone failure; subsequent checks capture the line then match locally.
+
 - Scan access: bridge PC cannot authorize `nmcli device wifi rescan` (`not authorized`, no passwordless sudo); cached results are not valid beacon proof.

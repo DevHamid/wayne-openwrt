@@ -4,6 +4,10 @@
 
 Three separate single-reboot checks were made with the PC lock held each time and USB serial `deadbeef001155` / product `Wayne M5` verified. Each started only from `connected` LTE with `wwan` up and a default route via `rmnet_data0`. No fastboot/adb commands, raw partition writes, modem-subsystem restarts, SIM changes, config changes or recovery actions were performed. After each reboot, ECM returned within 30 seconds and a lower uptime plus a new boot ID proved that the reboot happened.
 
+## Aborted early preflight (not a device reboot failure)
+
+An earlier harness invocation printed the preboot modem as `connected`, `wwan up=true`, and a default route, then incorrectly concluded `MODEM_NOT_CONNECTED_PREBOOT` and exited 13. It stopped before `PREBOOT_UPTIME` and before issuing reboot; there was no device reset in that attempt. The precondition used a remote `mmcli | grep -q` pipeline and treated the nested SSH exit status as modem state. The printed evidence contradicts the predicate result, so classify this as a harness/preflight false negative (exact shell/SSH pipeline behavior was not isolated), not a modem or boot failure. Subsequent controlled runs captured the modem line first, matched it locally, then rebooted; those are the three recorded reboot samples.
+
 ## Reboot 1
 
 - Preboot uptime 3571 s; postboot uptime 37 s; boot ID `fd4958c3-dd00-4adb-aaba-b5c452a76781`.
