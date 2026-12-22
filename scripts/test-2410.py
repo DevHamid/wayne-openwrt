@@ -2,7 +2,6 @@
 """Regression checks using the broken released console and fake device paths."""
 import gzip
 import importlib.util
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -167,20 +166,6 @@ class BootstrapTests(unittest.TestCase):
         # Giving up on the gadget must NOT stop the root handoff.
         self.assertIn('booting root anyway', gadget)
         self.assertNotIn('bootstrap_fatal', gadget)
-
-    def test_modem_view_menu_entry_is_registered(self):
-        # The shipped package menu lists only the dashboard. wayne/modem.js holds
-        # the APN form ("Next connection APN" / "Save APN"), so without a menu
-        # entry that view is unreachable and the APN form is missing in the UI.
-        menu = json.loads((BASE / 'overlay-openwrt/usr/share/luci/menu.d/'
-                           'luci-app-wayne-modemmanager.json').read_text())
-        self.assertIn('admin/modem/wayne/dashboard', menu)
-        entry = menu['admin/modem/wayne/modem']
-        self.assertEqual(entry['action']['type'], 'view')
-        self.assertEqual(entry['action']['path'], 'wayne/modem')
-        self.assertIn('luci-app-wayne-modemmanager', entry['depends']['acl'])
-        asm = (BASE / 'scripts/assemble-2410.py').read_text()
-        self.assertIn("'luci-app-wayne-modemmanager')", asm)
 
     def test_sysntpd_override_drops_the_jail_bundle(self):
         # The vendor 4.19 kernel's capability set ends at CAP_AUDIT_READ (37) while

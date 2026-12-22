@@ -978,11 +978,7 @@ def install_wayne_modem_menu(repo, root):
     on the next page load.
     """
     paths = ['usr/share/luci/menu.d/' + name + '.json' for name in (
-        'wayne-modem-section', 'luci-app-sms-manager',
-        # Registers admin/modem/wayne/modem -> view wayne/modem. The shipped
-        # package menu only lists the dashboard, so the modem view (and with it
-        # the APN form) was unreachable in the UI.
-        'luci-app-wayne-modemmanager')]
+        'wayne-modem-section', 'luci-app-sms-manager')]
     for path in paths:
         copy(repo, root, 'overlay-openwrt/' + path, path, executable=False)
     # Hostname-derived menu titles (boot + first-boot + live uci commit).
