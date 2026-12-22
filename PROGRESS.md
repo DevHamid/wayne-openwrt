@@ -1,5 +1,31 @@
 # Wayne Pocket Modem — Progress
 
+**Latest verified update · 22 December 2026**
+
+## The reboot hang is gone on the bar-base image — 8/8 reboots clean
+
+The phone has been rebooting itself all evening and coming back every time. On
+the new image (`testbuild-25.12.1-barbase-c6f18d8`, kernel `wayne/bar-base`):
+
+- **8 of 8 connected-state reboots returned** — 96–124 s each, every one a fresh
+  uptime, modem `connected` with a default route, and zero failed QMI peeks,
+  zero proxy bind failures, zero heal actions.
+- **Boot is fast and quiet**: SSH answers in 29 s, the USB gadget completes in
+  under 2 s, the modem connects ~105 s after boot.
+- **`Resource temporarily unavailable` lines: 0** (was 16, with MM cycling
+  through 15 modem objects before pairing).
+- **`sysntpd` crash loop: 0** (was 9 crashes and a 5 s respawn loop).
+
+This is the first image today built on the kernel branch the project's own
+evidence names as hang-free. The earlier image tonight was built on
+`feat/le9uo-switch-zstd` by mistake and hung on its first warm reboot — that
+is what the new provenance check (`scripts/check-rom-provenance.py`) now
+prevents.
+
+Published: `testbuild-25.12.1-barbase-c6f18d8` with `wayne-sysupgrade.bin`
+(OTA), `wayne-openwrt-rom.zip` (recovery) and `rom-boot.img`. The 24.10 image
+is building on the same kernel now.
+
 **Latest verified update · 21 December 2026 (night)**
 
 **The reboot hang was my build mistake, not a new bug.** The image installed tonight hung on its first warm reboot exactly like the ones before it. The build's own provenance file said which kernel it carried: `kernel_ref feat/le9uo-switch-zstd`. That is the kernel branch this project's own evidence identifies as the hang-prone one — the branch is the documented reason the phone hangs at the logo on reboot. The images that survived 19/19 and 32/32 reboots were built on `wayne/bar-base`. So: wrong kernel branch, same class of mistake as the wrong rootfs earlier today.
