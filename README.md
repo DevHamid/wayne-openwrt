@@ -1731,3 +1731,10 @@ stock script with only the jail/capabilities/user bundle removed (procd
 supervision, triggers and peer parsing untouched), installed by
 `assemble-2410.py:install_wayne_sysntpd`. Test:
 `test_sysntpd_override_drops_the_jail_bundle`.
+
+## Post-SIM-switch modem-disable and Wi-Fi report (2026-12-22)
+
+The user reported that SIM 2 appeared to switch, then the modem showed disabled; Restart Modem displayed “no answer from wayne.telemetry”; Wi-Fi stopped being visible. A read-only probe confirmed Wayne identity and current image (`25.12.1`, rootfs commit `c6f18d8`, app `1.3.11-r2`). The filtered MM/netifd sequence shows QMI error 14 `CallFailed` / `pending-redial-call-cleanup`, followed by `wwan` down and an MM-requested disable. The modem boot subsystem still read `online`, but the netdev was down. A modem restart did occur (kernel sequence completed in ~2.1 s), despite the missing UI response; telemetry read calls later responded. Restart UI response cause is not yet identified.
+
+Wi-Fi had `phy0`, `wlan0`, and hostapd `ENABLED`, but the WLFw helper was repeatedly failing capability negotiation (`IND_REGISTER OK, fw_status 0x5`, then `CAP: QMI error 90`). This is consistent with the reported loss of beacons but not proof of on-air state; an independent RF scan was not run. No modem, SIM, network, Wi-Fi or reboot action was issued by the agent. Do not claim SIM switching or AP service is currently healthy. Full sanitized snapshot and limits: `docs/evidence/wayne-post-sim-switch-20261222.md`.
+

@@ -1456,3 +1456,11 @@ Implemented and pushed app `1.3.12-r1` to `wayne-opkg-feed` (`0d4d1a3`); refresh
 
 Updated both ROM assemblers to consume app 1.3.12-r1. The 25.12 path now pins immutable feed commit `4d493a246c90a6675ab553d26b16f9dcf870d800` and verifies APK SHA256. First 25.12 ROM attempt `50963313496` failed because its earlier pin referenced the APK before the package-publication commit; 24.10 run `50963318194` completed and published. Next push the corrected 25.12 pin, rerun that lane, then inspect the packed rootfs. APN has not been changed on device. See `README.md` for details.
 
+## 22 Dec 2026 — after SIM switch: data failure and Wi-Fi not visible
+
+The owner reported that switching to SIM 2 appeared to work briefly, then the modem showed disabled; Restart Modem returned “no answer from wayne.telemetry”; Wi-Fi stopped broadcasting. I verified the PC lock and Wayne gadget identity (`deadbeef001155` / Wayne M5) and only ran read-only checks. The phone is still on 25.12.1, rootfs `c6f18d8`, app `1.3.11-r2`.
+
+The logs show QMI `CallFailed` / `pending-redial-call-cleanup`, netifd bringing `wwan` down, then ModemManager reaching `disabled`. Kernel logs prove a modem restart did happen and completed in about 2.1 seconds, despite the missing UI answer; a later read-only UBUS check showed telemetry responding. Current modem object remains disabled, `wwan` is down and `rmnet_ipa0` flags are `0x0`. Wi-Fi `phy0` and hostapd are present/enabled, but `wayne-wlfw` repeatedly fails capability negotiation with QMI error 90 after `fw_status 0x5`; no independent RF beacon scan was done.
+
+This is not a successful pocket-modem state. No SIM, modem, Wi-Fi, network or reboot action was issued by the agent. Next isolate the exact installed SIM recovery and restart RPC paths, then diagnose the WLAN capability error from source and a safe read-only RF scan; do not ask the owner to repeat a switch or restart until the failure path is understood. Evidence: `docs/evidence/wayne-post-sim-switch-20261222.md`.
+
