@@ -2,6 +2,15 @@
 
 **Latest verified update · 22 December 2026**
 
+## App 1.3.15-r1 pinned, both ROMs rebuilding (22 Dec)
+
+The Wi-Fi page was charting zeros for an access-point-only interface; it now
+charts the real client/STA link numbers. That is app `1.3.15-r1`, published to
+the feed. Both assemblers pin it, and the 24.10 and 25.12 images are being
+rebuilt from the same bar-base kernel that has now rebooted cleanly 28 times in
+a row, so the ROM carries the fixed app out of the box.
+
+
 ## The reboot hang is gone on the bar-base image — 8/8 reboots clean
 
 The phone has been rebooting itself all evening and coming back every time. On

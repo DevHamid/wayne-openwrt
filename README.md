@@ -1772,3 +1772,14 @@ App `1.3.13-r1` is pinned in both assemblers (`23031c0eb9ea702894a18a838b780134e
 - **25.12 modem stack verified (card t_010eb96a):** dbus system bus up (`/run/dbus/system_bus_socket`, dbus-daemon --system --nofork), single ModemManager with modem 0 connected, `admin/modem/wayne` menu + ACL installed, ubus `wayne.charge`/`wayne.dashboard`/`wayne.telemetry` registered, zero qrtr0 "no longer controllable"/reprobe lines on this boot. Evidence: `docs/evidence/wayne-25-modem-stack-verified-20261222.md`.
 - **WAYNEUP1 reader fix verified on device (card t_fcf3683d):** `/lib/upgrade/platform.sh` on the phone is byte-identical to the repo overlay (sha256 `f04fb06b…418f5f`) and contains the hexdump fallback plus unsigned mask; `od` is absent and `hexdump` present. A temp file with bytes `00 20 ED 00` prints `0 32 -19 0` yet `wayup_read_u32` returns `15540224` (correct 0x00ED2000). Build gate `scripts/wayne-upgrade.py` runs on the packed `rootfs.tar.gz` in every ROM build; `test-upgrade.py` 36 tests OK. Evidence: `docs/evidence/wayne-sysupgrade-hexdump-verify-20261222.md`.
 - **Live LTE datapath / DNS:** direct-IP TCP fetch returned HTTP 204 and carrier DNS answered directly. During one bearer session (`10.4.81.132`) router dnsmasq forwarding timed out for public names while the daemon received and forwarded the query with no reply captured. A fixed-source-port `ucode` A/B then proved both non-EDNS and EDNS (UDPsize 1232) queries get replies from the carrier, so EDNS was ruled out; after the bearer re-established (`10.137.82.34`), loopback, phone and PC→`192.168.1.1` DNS all resolved and `curl` by hostname returned HTTP 204. The timeout was transient/session-bound; mechanism still open. See `docs/evidence/wayne-lte-dns-forwarding-20261222.md`.
+
+### App pin 1.3.15-r1 (2026-12-22)
+
+Both assemblers pin `luci-app-wayne-modemmanager` **1.3.15-r1**
+(`02b5e27faf70276700b646f7d632dfd9f96bf604`, APK SHA-256
+`777ab12a03052a67de9fe0f853221b101f10012f852179919fb944cce62ff0bf`). 24.10
+resolves `1.3.15-r1` from the feed index (`WAYNE_APP_PIN`); 25.12 fetches the
+APK from the pinned feed commit and verifies the hash. The change is the Wi-Fi
+page charts: STA/client link metrics are plotted instead of AP zeros
+(`3c34f63`). Local suites OK: test-2410, test-2512, test-modem-startup,
+test-landing, test-dashboard, test-lte-readiness, test-app-parity.
