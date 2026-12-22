@@ -1738,3 +1738,9 @@ The user reported that SIM 2 appeared to switch, then the modem showed disabled;
 
 Wi-Fi had `phy0`, `wlan0`, and hostapd `ENABLED`, but the WLFw helper was repeatedly failing capability negotiation (`IND_REGISTER OK, fw_status 0x5`, then `CAP: QMI error 90`). This is consistent with the reported loss of beacons but not proof of on-air state; an independent RF scan was not run. No modem, SIM, network, Wi-Fi or reboot action was issued by the agent. Do not claim SIM switching or AP service is currently healthy. Full sanitized snapshot and limits: `docs/evidence/wayne-post-sim-switch-20261222.md`.
 
+## APN editor 1.3.12-r1 ROM artifacts (2026-12-22)
+
+- 24.10 run `50963318194` published `testbuild-24.10.4-apn-1.3.12` (recovery ROM, `rootfs.tar.gz`, and `wayne-sysupgrade.bin`). Rootfs inspection found package version `1.3.12-r1` and APN backend marker.
+- 25.12 run `50965954201` published `testbuild-25.12.1-apn-1.3.12-r2` (recovery ROM, `rootfs.tar.gz`, and `wayne-sysupgrade.bin`). Unpacked rootfs SHA256: `d7be1a43574ce7ec5dcc9565a0df5638cd22a78c527ce7577050a6bdb1bafe64`. APK DB reports `luci-app-wayne-modemmanager 1.3.12-r1`; both backend response and UI `Save APN` markers are present. Build provenance is repo commit `5680642e8e4a00187ef3e192558ab27425d15acb` using successful kernel/source run `50905103533`.
+
+These are artifact-level checks only. Neither ROM has been installed on the phone; the phone remains on the older `c6f18d8` image with app `1.3.11-r2`. The app update does not address the observed SIM post-switch `CallFailed` or WLFW capability-negotiation failure.
