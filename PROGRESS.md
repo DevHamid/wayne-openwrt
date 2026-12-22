@@ -1464,3 +1464,10 @@ The logs show QMI `CallFailed` / `pending-redial-call-cleanup`, netifd bringing 
 
 This is not a successful pocket-modem state. No SIM, modem, Wi-Fi, network or reboot action was issued by the agent. Next isolate the exact installed SIM recovery and restart RPC paths, then diagnose the WLAN capability error from source and a safe read-only RF scan; do not ask the owner to repeat a switch or restart until the failure path is understood. Evidence: `docs/evidence/wayne-post-sim-switch-20261222.md`.
 
+### 22 Dec 2026 — root cause and recovery
+
+Wi-Fi loss was caused by the Restart-modem tap: the modem-subsystem restart also powers down `wlan_pd`; `icnss_qmi` then logs `QMI Capability request rejected, result:1 error:90` (QMI INCOMPATIBLE_STATE), WLAN FW never reports ready, `wayne-wlfw` loops on CAP error 90, and `wlan0` gets no channel while hostapd says ENABLED. Data also could not re-establish (`mmcli --enable` gave registered+attached, then wwan connect failed `Cannot enable multiplex support` and MM disabled the modem).
+
+Recovery: one full `reboot` restored everything — modem connected on LTE with default route via `rmnet_data0`, wwan up, and an independent PC rescan sees `ImmortalWrt` on channel 1 (signal 100). Device is healthy again on the same `c6f18d8` image, app `1.3.11-r2`.
+
+Fix queued: app `1.3.13-r1` (`wayne-opkg-feed` `eba6cea`, CI `50974957418`) replaces the UI Restart-modem action with **Reboot device** and makes `wayne.telemetry.restart_modem` refuse with `restart_modem_breaks_wifi`. Remaining work: make the SIM-switch reconnect tolerate `cm error: pending-redial-call-cleanup` instead of leaving the modem disabled. Evidence: `docs/evidence/wayne-post-sim-switch-20261222.md`.

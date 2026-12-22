@@ -30,3 +30,47 @@ Read-only snapshot taken 2026-12-22 04:05 UTC after the user reported that switc
 ## Interpretation and next step
 
 The immediate data failure is beyond the SIM selection acknowledgement: the target-side call failed, netifd dropped `wwan`, and the modem ended disabled while its boot subsystem still reported online. This matches the known post-SIM-switch bearer/IPA recovery risk, but this snapshot does not establish whether the root trigger was retained mux state, a modem-side call cleanup, or a userspace disable request. The Wi-Fi radio is not simply missing from the image: PHY and hostapd are present, while WLFW capability negotiation is failing. Keep the phone untouched for now; next correlate the switch/recovery transaction in the exact installed backend and capture an independent WLAN scan/firmware-ready result in a separately owned, read-only window. No boot, modem, SIM, network configuration, or Wi-Fi setting was changed during this probe.
+
+## Root cause confirmed and recovery (2026-12-22, later probe and fix)
+
+### Wi-Fi loss was caused by the **Restart modem** tap, not by the SIM switch
+
+After the switch the owner tapped Restart modem. The RPC was not answered in the UI, but the kernel did run the restart:
+
+```
+[10273.816251] subsys-restart: subsystem_restart_dev(): Restart sequence requested for modem, restart_level = SYSTEM.
+[10273.997829] icnss: PD service down, pd_state: 4, state: 0x24d8f, cause: Root PD shutdown
+[10274.200245] icnss: WLAN FW Service Disconnected: 0x124f8b
+[10275.931059] subsys-restart: ... Restart sequence for modem completed.
+[10276.561078] icnss_qmi: QMI Server Connected: state: 0x20f8a
+[10276.627171] icnss_qmi: fatal: QMI Capability request rejected, result:1 error:90
+```
+
+`wlan_pd` is a child of the modem root PD on this vendor kernel, so a modem-subsystem restart shuts WLAN down too. On reconnect the WLAN firmware rejects the WLFW CAP request with QMI error 90 = `QMI_PROTOCOL_ERROR_INCOMPATIBLE_STATE` (libqmi 1.34 `src/libqmi-glib/qmi-errors.h:316`), so `icnss` never reports FW ready. The userspace helper then loops forever:
+
+```
+IND_REGISTER OK, fw_status 0x5
+CAP: QMI error 90
+bring-up failed (try N), retrying in 2 s      (15+ tries)
+```
+
+Result: `phy0`/`wlan0` exist and hostapd reports `ENABLED` on 2412 MHz, but `wlan0` has no channel, so no beacon goes out. An independent scan from the bridge PC (nmcli on wlp3s0, plus an authorized rescan after recovery) did **not** list `ImmortalWrt` while the loop was active. No BDF/calibration, regulator or hostapd-config change is involved or was attempted.
+
+### Data could not be re-established in that state either
+
+- `mmcli -m 1 --enable` succeeded: the modem came back `registered`, `access tech: lte`, `packet service: attached`.
+- `ubus call network.interface.wwan up` then failed: `couldn't connect the modem: ... Cannot enable multiplex support` (MM `bearer2`: `launching connection with QMI port (qrtr0) and data port (rmnet_ipa0) (multiplex required)`), after which ModemManager disabled the modem again. This is the wedged IPA/mux state the rebuild docs already describe: a modem-subsystem restart does not clear it.
+
+### Recovery that worked: a full reboot
+
+`sync; reboot` on the phone (lock held, identity checked over USB `deadbeef001155` / `Wayne M5`) returned the management path; fresh uptime confirmed the reboot. After it:
+
+- Modem `state: connected`, `access tech: lte`, `wwan` `up=true` with default route `via 10.132.63.145 dev rmnet_data0`.
+- `wayne-wlfw` log shows the normal boot sequence (`init sequence done, serving indications` at 43 s uptime); `hostapd.wlan0` `ENABLED`, freq 2412; a PC rescan lists `ImmortalWrt` on channel 1 (signal 100).
+
+### Fix applied for the Restart-modem trap
+
+`wayne-opkg-feed` commit `eba6cea` (app `1.3.13-r1`, CI `50974957418`): the Cellular page's "Restart modem" button now calls `power_action` reboot (label "Reboot device" with the reason in the note), and `wayne.telemetry.restart_modem` returns `restart_modem_breaks_wifi` explaining why a modem-subsystem restart cannot be used on this SoC. The `wayne-modem-heal` boot path still writes the sysfs node directly (kernel-side, not this RPC). SIM-switch reconnect still relies on the existing retry/recovery; the transient `pending-redial-call-cleanup` failure was not changed in this fix.
+
+No SIM-slot payload, EFS/calibration, partition or Wi-Fi calibration data was written at any point in this investigation.
+
