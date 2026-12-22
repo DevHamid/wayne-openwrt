@@ -1,0 +1,2 @@
+{"test":"reboot-hang","reboots":[
+{"n":1,"started":"2026-12-21T21:16:34Z","outcome":"HUNG","waited":240,"bridge_failures":0,"host_links":"enx067b833cc7ab UP 172.16.42.13/24 fe80::6b8d:1dcc:fd5:e72f/64 |enx66ef70c250d1 DOWN |","host_nm":"enx067b833cc7ab:connected:Wired connection 2|enx66ef70c250d1:unavailable:|","console_after_reboot":"--- opened /dev/serial/by-id/usb-Xiaomi_Wayne_M5_deadbeef001155-if00 ---|--- opened /dev/serial/by-id/usb-Xiaomi_Wayne_M5_deadbeef001155-if00 ---|"}]}

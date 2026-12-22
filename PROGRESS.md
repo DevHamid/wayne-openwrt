@@ -29,8 +29,9 @@ Published:
 Wi-Fi radio verified receive-capable: a scan from the phone sees five neighbouring
 networks, including two of the owner's (`Dev Hamid`, `Rumah06 wifi`). AP mode is
 proven on air; **STA (client) connect is not yet tested** — it needs an AP to
-join with credentials. A 20-reboot soak is running to push stability evidence
-past tonight's 8/8.
+join with credentials. **20-reboot soak finished: 20/20 clean.** Combined with the first series that is 28 connected-state reboots in a row with no hang, every one returning in 96-112 s (one at 152 s), modem `connected` with a default route, zero failed QMI peeks, zero heal actions. Two of the 20 boots logged 12 `Address in use` lines from qmi-proxy but still connected normally — a residual, not a failure.
+
+The default kernel branch of `build.yml` is now `wayne/bar-base` (it was `feat/le9uo-switch-zstd`, the branch that hangs). Overriding it is still possible for instrumented work, with a comment warning what to expect.
 
 **Latest verified update · 21 December 2026 (night)**
 

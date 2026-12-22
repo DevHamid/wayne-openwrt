@@ -11,7 +11,18 @@ After its OTA attempt, barbase22 had one reboot recorded as `HUNG` (bridge failu
 The next connected-state reboot failed to restore SSH within the four-minute limit, with zero bridge failures. The PC saw Wayne's gadget re-enumerate, but ADB was empty and its ECM interface was `DOWN` with no IPv4. An already-running serial bridge log contained an OpenWrt root-shell banner; it was left running and not competed with. So this is a **management-path failure, not yet a proven kernel hang**. No second reboot or write was attempted. Evidence: [`docs/evidence/barbase22-reboot-series2.json`](docs/evidence/barbase22-reboot-series2.json).
 
 
-## Reboot hang: not present on `wayne/bar-base` (20 December 2026)
+## Reboot hang: not present on `wayne/bar-base` (20 December 2026; re-verified 22 December 2026)
+
+`build.yml`'s default `kernel_ref` is now `wayne/bar-base`. The 22 Dec run on
+`feat/le9uo-switch-zstd` hung on its first warm reboot; the same image rebuilt
+on `wayne/bar-base` returned 28/28 connected-state reboots (8 + 20 soak),
+96-112 s each, `peek_failures=0`, `heal_actions=0`. Provenance check:
+`scripts/check-rom-provenance.py <rom.zip> --expect-rootfs 25.12.1
+--expect-kernel-ref wayne/bar-base`.
+
+Residual: 2 of 20 soak boots logged 12 `Address in use` lines from qmi-proxy
+and still connected; the single-owner proxy fix reduced but does not eliminate
+the stray-socket race.
 
 32 connected-state reboots (modem `connected`, default route up) across barbase1
 (6), barbase6 (8), barbase10 (5), barbase15 (3), barbase16 (10 in two series)
