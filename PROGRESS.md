@@ -22,9 +22,15 @@ evidence names as hang-free. The earlier image tonight was built on
 is what the new provenance check (`scripts/check-rom-provenance.py`) now
 prevents.
 
-Published: `testbuild-25.12.1-barbase-c6f18d8` with `wayne-sysupgrade.bin`
-(OTA), `wayne-openwrt-rom.zip` (recovery) and `rom-boot.img`. The 24.10 image
-is building on the same kernel now.
+Published:
+- `testbuild-25.12.1-barbase-c6f18d8` — `wayne-sysupgrade.bin` (OTA), `wayne-openwrt-rom.zip` (recovery), `rom-boot.img`
+- `testbuild-24.10.4-barbase-3330972` — same kernel, same fixes, 24.10.4 rootfs (provenance checked: `kernel_ref wayne/bar-base`, `source_run 50905103533`)
+
+Wi-Fi radio verified receive-capable: a scan from the phone sees five neighbouring
+networks, including two of the owner's (`Dev Hamid`, `Rumah06 wifi`). AP mode is
+proven on air; **STA (client) connect is not yet tested** — it needs an AP to
+join with credentials. A 20-reboot soak is running to push stability evidence
+past tonight's 8/8.
 
 **Latest verified update · 21 December 2026 (night)**
 
