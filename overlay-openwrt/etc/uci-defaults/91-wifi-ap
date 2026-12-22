@@ -1,9 +1,0 @@
-#!/bin/sh
-# Compatibility entrypoint for older image assembly jobs which still copy this
-# uci-default. Do not create an open debug AP, delete a user wifi-iface, or put
-# Linux netdev names into firewall zone.network (which takes UCI networks).
-# wayne-wlan refreshes native wireless detection after the late PHY arrives and
-# disables newly generated radios. Configure/enable the AP in LuCI's Wireless
-# page, using network 'lan'; existing LAN/firewall membership stays untouched.
-logger -t wifi-ap 'automatic debug AP retired; configure wireless through native LuCI after PHY detection'
-exit 0

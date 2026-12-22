@@ -1,9 +1,0 @@
-[attempt1] T0=2026-12-17T04:12:18Z max=240s
-[attempt1] ECM before: ['/sys/class/net/enx6a8b73583270']
-[attempt1] t+34s ECM CHANGED: ['/sys/class/net/enx6a8b73583270'] -> ['/sys/class/net/enx2206e29cc25c']
-[attempt1] CONNECTED t+48s uptime=23s banner=#1 SMP PREEMPT Tue Dec
-[attempt1] RESULT=PASS elapsed=48s
-[attempt2] T0=2026-12-17T04:15:38Z PRE_UP=166s
-[attempt2] t+24s ECM CHANGED ['/sys/class/net/enx2206e29cc25c']->[]
-[attempt2] t+37s ECM CHANGED []->['/sys/class/net/enx6e5a06c3eb5b']
-[attempt2] RESULT=HANG elapsed=245s

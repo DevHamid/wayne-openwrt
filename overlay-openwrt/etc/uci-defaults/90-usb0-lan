@@ -1,8 +1,0 @@
-#!/bin/sh
-# Fresh images already contain USB + bridged Wi-Fi LAN/DHCP/firewall defaults.
-# Never delete network.lan/br-lan or dhcp.lan, nor replace LAN-zone members.
-# Keep the existing USB management listener behavior without restarting netifd
-# during uci_apply_defaults (the normal boot sequence starts services later).
-uci -q delete dropbear.@dropbear[0].Interface
-uci commit dropbear
-exit 0

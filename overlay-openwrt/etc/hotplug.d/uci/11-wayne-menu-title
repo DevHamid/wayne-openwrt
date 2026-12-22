@@ -1,8 +1,0 @@
-#!/bin/sh
-# On any `uci commit system` (hostname change via LuCI or CLI), regenerate the
-# LuCI modem/radio menu titles from the new hostname. LuCI's menu index cache
-# invalidates on file mtime change, so the next page load picks it up.
-[ "$ACTION" = "commit" ] || exit 0
-[ "$CONFIG" = "system" ] || exit 0
-/usr/bin/ucode /usr/lib/wayne/wayne-menu-title.uc
-exit 0
