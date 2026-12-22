@@ -73,4 +73,3 @@ Result: `phy0`/`wlan0` exist and hostapd reports `ENABLED` on 2412 MHz, but `wla
 `wayne-opkg-feed` commit `eba6cea` (app `1.3.13-r1`, CI `50974957418`): the Cellular page's "Restart modem" button now calls `power_action` reboot (label "Reboot device" with the reason in the note), and `wayne.telemetry.restart_modem` returns `restart_modem_breaks_wifi` explaining why a modem-subsystem restart cannot be used on this SoC. The `wayne-modem-heal` boot path still writes the sysfs node directly (kernel-side, not this RPC). SIM-switch reconnect still relies on the existing retry/recovery; the transient `pending-redial-call-cleanup` failure was not changed in this fix.
 
 No SIM-slot payload, EFS/calibration, partition or Wi-Fi calibration data was written at any point in this investigation.
-

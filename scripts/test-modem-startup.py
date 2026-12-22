@@ -32,7 +32,7 @@ class StartupTests(unittest.TestCase):
             init_script.write_text(init_original)
             proto = root / 'lib/netifd/proto/modemmanager.sh'
             proto.parent.mkdir(parents=True)
-            proto.write_text('\tmmcli --modem="${device}" --timeout 120 --enable || {\n\t\tproto_notify_error "${interface}" MM_MODEM_DISABLED\n\t\treturn 1\n\t}\n\t# setup connect args; APN mandatory (even if it may be empty)\n')
+            proto.write_text('\tmmcli --modem="${device}" --timeout 120 --enable || {\n\t\tproto_notify_error "${interface}" MM_MODEM_DISABLED\n\t\treturn 1\n\t}\n\t# setup connect args; APN mandatory (even if it may be empty)\n\tmmcli --modem="${device}" --timeout 120 --simple-connect="${connectargs}" || {\n\t\tif [ -n "${force_connection}" ] && [ "${force_connection}" -eq 1 ]; then\n\t\t\techo "Connection failed -> attempting restart"\n\t\t\tproto_notify_error "${interface}" MM_INTERFACE_RESTART\n\t\telse\n\t\t\tproto_notify_error "${interface}" MM_CONNECT_FAILED\n\t\t\tproto_block_restart "${interface}"\n\t\tfi\n\t\treturn 1\n\t}\n')
             wrapper.write_text(original)
             monitor.write_text('unexpected source')
             with self.assertRaises(ValueError):
@@ -55,6 +55,45 @@ class StartupTests(unittest.TestCase):
                             first[2].index('start_service()'))
             self.assertIn('refusing MM stop', first[2])
             subprocess.run(['sh', '-n', str(init_script)], check=True)
+            patched_proto = proto.read_text()
+            self.assertIn('# Wayne post-UIM connect retry', patched_proto)
+            self.assertIn('pending-redial-call-cleanup', patched_proto)
+            subprocess.run(['sh', '-n', str(proto)], check=True)
+            # Behaviour: two transient pending-redial failures then success; a
+            # hard failure must still notify MM_CONNECT_FAILED after one try.
+            start = patched_proto.index('\t# Wayne post-UIM connect retry')
+            endmark = '\t\treturn 1\n\tfi\n'
+            end = patched_proto.index(endmark, start) + len(endmark)
+            snippet = patched_proto[start:end].replace('sleep 8', 'sleep 0')
+            harness = (
+                'device=qcom-soc\ninterface=wwan\nconnectargs="apn=internet"\n'
+                'force_connection=0\n'
+                'proto_notify_error(){ echo "NOTIFY:$1:$2"; }\n'
+                'proto_block_restart(){ echo "BLOCK:$1"; }\n'
+                'mmcli(){ n=$(cat "$CNT"); n=$((n+1)); echo "$n" > "$CNT";\n'
+                '  if [ "$FAILMODE" = transient ] && [ "$n" -le 2 ]; then\n'
+                '    echo "Call failed: cm error: pending-redial-call-cleanup"; return 1; fi\n'
+                '  if [ "$FAILMODE" = hard ]; then\n'
+                '    echo "Call failed: cm error: something-else"; return 1; fi\n'
+                '  echo "connected"; return 0; }\n'
+            )
+            with tempfile.TemporaryDirectory() as harnessdir:
+                hdir = Path(harnessdir)
+                for mode, tries, rc in (('transient', '3', 0), ('hard', '1', 1)):
+                    cnt = hdir / f'cnt-{mode}'
+                    cnt.write_text('0')
+                    script = hdir / f'h-{mode}.sh'
+                    script.write_text(harness + snippet + '\necho RC=$?\n')
+                    res = subprocess.run(['sh', str(script)], capture_output=True,
+                                         text=True, env={**os.environ, 'CNT': str(cnt), 'FAILMODE': mode})
+                    self.assertEqual(cnt.read_text().strip(), tries, mode)
+                    if mode == 'transient':
+                        self.assertEqual(res.returncode, rc)
+                        self.assertNotIn('NOTIFY:', res.stdout)
+                        self.assertIn('connect attempt 2 deferred', res.stdout)
+                    else:
+                        self.assertEqual(res.returncode, rc)
+                        self.assertIn('NOTIFY:wwan:MM_CONNECT_FAILED', res.stdout)
             for down_fail in ('0', '1'):
                 with tempfile.TemporaryDirectory() as runtime:
                     runtime = Path(runtime)

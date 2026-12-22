@@ -1471,3 +1471,9 @@ Wi-Fi loss was caused by the Restart-modem tap: the modem-subsystem restart also
 Recovery: one full `reboot` restored everything — modem connected on LTE with default route via `rmnet_data0`, wwan up, and an independent PC rescan sees `ImmortalWrt` on channel 1 (signal 100). Device is healthy again on the same `c6f18d8` image, app `1.3.11-r2`.
 
 Fix queued: app `1.3.13-r1` (`wayne-opkg-feed` `eba6cea`, CI `50974957418`) replaces the UI Restart-modem action with **Reboot device** and makes `wayne.telemetry.restart_modem` refuse with `restart_modem_breaks_wifi`. Remaining work: make the SIM-switch reconnect tolerate `cm error: pending-redial-call-cleanup` instead of leaving the modem disabled. Evidence: `docs/evidence/wayne-post-sim-switch-20261222.md`.
+
+### 22 Dec 2026 — SIM-switch reconnect retry + 1.3.13-r1 pins
+
+Added a retry in the netifd modemmanager proto patch (`scripts/patch-mm-startup.py`): the post-registration `mmcli --simple-connect` is retried up to 4 times, 8 s apart, only when the error is `pending-redial-call-cleanup`; other errors fail immediately as before. This keeps netifd's teardown from running `mmcli --disable` on the transient. Tests: `test-modem-startup.py` (transient then success; hard failure still notifies `MM_CONNECT_FAILED`), `test-lte-readiness.py`, `test-2410.py` 40 OK, `test-2512.py` 17 OK.
+
+Pinned app `1.3.13-r1` in both assemblers (feed commit `23031c0eb9ea702894a18a838b780134e5058346`, APK SHA-256 `47116c6d75daf0be17a513a62e1321e331981fe6263f8406e802eccdfb186e4b`, IPK 410,970 B). Both 24.10/25.12 ROM builds still to dispatch; phone remains on `c6f18d8` / app 1.3.11-r2 and healthy (LTE + Wi-Fi on air).

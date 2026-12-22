@@ -154,6 +154,16 @@ exit 0
 		return 1
 	}
 	# setup connect args; APN mandatory (even if it may be empty)
+	mmcli --modem="${device}" --timeout 120 --simple-connect="${connectargs}" || {
+		if [ -n "${force_connection}" ] && [ "${force_connection}" -eq 1 ]; then
+			echo "Connection failed -> attempting restart"
+			proto_notify_error "${interface}" MM_INTERFACE_RESTART
+		else
+			proto_notify_error "${interface}" MM_CONNECT_FAILED
+			proto_block_restart "${interface}"
+		fi
+		return 1
+	}
     echo connect
 }
 ''')
