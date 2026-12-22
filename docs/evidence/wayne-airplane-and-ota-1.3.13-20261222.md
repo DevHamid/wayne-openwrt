@@ -5,7 +5,7 @@
 - `sysupgrade --test /root/wayne-sysupgrade-1.3.13.bin` → `TEST_RC=0` (image copied to /tmp by sysupgrade).
 - `sysupgrade /root/wayne-sysupgrade-1.3.13.bin` staged WAYNEUP1-v1 (`boot=/dev/mmcblk0p58 system=/dev/mmcblk0p61`), verified checksums, backed up boot, rebooted to install.
 - Device returned with app `luci-app-wayne-modemmanager-1.3.13-r1`, `repository_commit 4057b7f7ce389255ac1fd477599143fcf8a42cdb`, rootfs 25.12.1.
-- Post-flash: `mmcli` state `connected` (LTE), `network.interface.wwan` up=true, default route via `rmnet_data0`; `wayne-wlfw` init sequence done at 150 s; `hostapd.wlan0` ENABLED 2412 MHz; PC scan lists `ImmortalWrt` on channel 1 (100%). The `iw dev wlan0 info` command on this driver does not print a channel line even when the AP is on air, so it is not a reliable beacon check.
+- Post-flash: `mmcli` state `connected` (LTE), `network.interface.wwan` up=true, default route via `rmnet_data0`; `wayne-wlfw` init sequence done at 150 s; `hostapd.wlan0` ENABLED 2412 MHz. PC NetworkManager inventory listed `ImmortalWrt` on channel 1 (100%), but scan freshness/LastScan was not captured, so this is not independent fresh-beacon proof. The `iw dev wlan0 info` command on this driver does not print a channel line even when AP state is reported, so it is not a reliable beacon check.
 - `lib/netifd/proto/modemmanager.sh` in the image contains the `pending-redial-call-cleanup` retry block (2 occurrences).
 - Old `/root/wayne-sysupgrade-1.3.13.bin` left on the phone (harmless).
 
@@ -13,7 +13,7 @@
 
 Live toggle on the 1.3.13 image via `ubus call wayne.telemetry set_airplane {"state":true,...}`:
 
-- Wi-Fi stayed up the whole time: `hostapd.wlan0` ENABLED 2412 MHz, `wlan0` AP, PC scan showed `ImmortalWrt` on channel 1 (100%) while airplane was on.
+- Wi-Fi reported hostapd ENABLED and the PC NetworkManager inventory listed `ImmortalWrt` on channel 1 while airplane was on; no scan-freshness/LastScan record exists, so treat this as inventory evidence only, not proof of a fresh beacon.
 - Bug found: modem/cellular did **not** stay off. Right after the call the modem was `registered` and `wwan` up=false, then it returned to `connected` with `wwan` up=true — netifd re-enables the modem because the `wwan` interface is still up. The telemetry `set_airplane` ON path only ran `mmcli --disable`. The old `dashboard.uc` airplane path already did the right sequence (`ifdown wwan` → modem disable) and its comment records exactly this netifd behaviour.
 - Turning airplane off: `data_restored: false` in the reply, but the modem ended `connected`, `wwan` up=true with the same default route, so data did return (netifd reconnected on its own).
 

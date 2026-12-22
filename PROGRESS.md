@@ -498,7 +498,6 @@ vitals, quick actions), **Modem & bearer** (connection state, addresses, DNS,
 connect/disconnect, APN) and **Radio** (operator, cells, band, SIM slots, plus the
 band/mode/SIM controls). One package, one menu entry, one permission set — so the
 radio controls no longer need a different login permission from the modem page.
-
 It degrades safely:
 
 - If the new app is installed, you land on its Dashboard.
@@ -997,8 +996,7 @@ gave up, and did not retry when the hardware finally appeared. Reloading the
 unchanged settings did not reset that failure.
 
 The loader now asks OpenWrt to bring Wi-Fi up at the point the hardware is
-ready, using its normal down/up path, and then **verifies the access point is
-actually in AP mode**. If OpenWrt's earlier give-up is still latched and the
+ready, using its normal down/up path, and then **verifies the access point isactually in AP mode**. If OpenWrt's earlier give-up is still latched and the
 interface is stuck as a client-mode device, the loader runs a single
 disable/enable cycle on that radio — the same thing the manual LuCI toggle
 does — so the AP is recreated and starts beaconing. This check runs once during
@@ -1468,7 +1466,7 @@ This is not a successful pocket-modem state. No SIM, modem, Wi-Fi, network or re
 
 Wi-Fi loss was caused by the Restart-modem tap: the modem-subsystem restart also powers down `wlan_pd`; `icnss_qmi` then logs `QMI Capability request rejected, result:1 error:90` (QMI INCOMPATIBLE_STATE), WLAN FW never reports ready, `wayne-wlfw` loops on CAP error 90, and `wlan0` gets no channel while hostapd says ENABLED. Data also could not re-establish (`mmcli --enable` gave registered+attached, then wwan connect failed `Cannot enable multiplex support` and MM disabled the modem).
 
-Recovery: one full `reboot` restored everything — modem connected on LTE with default route via `rmnet_data0`, wwan up, and an independent PC rescan sees `ImmortalWrt` on channel 1 (signal 100). Device is healthy again on the same `c6f18d8` image, app `1.3.11-r2`.
+Recovery: one full `reboot` restored modem connected on LTE, default route via `rmnet_data0`, and `wwan` up. PC NetworkManager inventory listed `ImmortalWrt` on channel 1, but scan freshness was not documented, so AP beacon remained unverified.
 
 Fix queued: app `1.3.13-r1` (`wayne-opkg-feed` `eba6cea`, CI `50974957418`) replaces the UI Restart-modem action with **Reboot device** and makes `wayne.telemetry.restart_modem` refuse with `restart_modem_breaks_wifi`. Remaining work: make the SIM-switch reconnect tolerate `cm error: pending-redial-call-cleanup` instead of leaving the modem disabled. Evidence: `docs/evidence/wayne-post-sim-switch-20261222.md`.
 
@@ -1483,8 +1481,10 @@ Pinned app `1.3.13-r1` in both assemblers (feed commit `23031c0eb9ea702894a18a83
 
 - Installed 25.12.1 `1.3.14-r1` via PC-staged `sysupgrade.bin` OTA. USB identity `deadbeef001155` was present and lock held; PC/phone file SHA-256 matched `9afc240d015f3071911882e575a4f50b4dd73913a7632267a2031b2df087b709`; `sysupgrade --test` rc=0; device returned and APK DB shows `1.3.14-r1`.
 - Verified airplane ON/OFF live: before test modem connected, wwan up, default route present. ON returned ok; at 15 s and 30 s modem `disabled`, packet service `detached`, wwan down. OFF returned ok/data_restored=true; after 30 s modem connected, wwan up, default route restored. Hostapd remained `ENABLED`, SSID `ImmortalWrt`, channel 1 throughout.
-- **Beacon proof passed on repeat:** two fresh PC RF scans during airplane ON listed exact BSSID `08:98:BC:9F:04:C0`, SSID `ImmortalWrt`, signal 100, channel 1; a fresh post-OFF scan listed the same AP. The earlier missing scan was transient/inconclusive and is superseded by repeated exact-BSSID observations.
+- **Airplane cellular gating passed, Wi-Fi beacon unverified:** ON held modem `disabled` and `wwan` down; OFF restored connected LTE and the default route. Hostapd reported AP enabled; PC NetworkManager inventory listed the SSID, but a later explicit rescan was denied and scan freshness is unknown. Do not call the SSID listing a fresh beacon proof.
 - Current ICNSS log reports FW ready `0xd87`; helper reaches CAL_REPORT and serves indications. This is different from the earlier CAP/QMI error 90 loop after modem-subsystem restart.
-- Boot verification: OTA boot member SHA-256 `2e80fc4a6618fcecacef04059609da00e8e73cbdb4d1ce9a323e0d7caa0c8d42` (15,421,440 bytes) exactly matched a read-only hash of `/dev/mmcblk0p58`; the new boot member is installed. `/etc/wayne-build.json` records kernel provenance `source_run=50905103533`, `kernel_sha256=873496…`, and `qrtr_registry=absent`; that is selected-kernel metadata, not an OTA mismatch. Current ICNSS reaches FW-ready and the AP is externally visible.
+- Boot verification: OTA boot member SHA-256 `2e80fc4a6618fcecacef04059609da00e8e73cbdb4d1ce9a323e0d7caa0c8d42` (15,421,440 bytes) exactly matched a read-only hash of `/dev/mmcblk0p58`; the new boot member is installed. `/etc/wayne-build.json` records kernel provenance `source_run=50905103533`, `kernel_sha256=873496…`, and `qrtr_registry=absent`; that is selected-kernel metadata, not an OTA mismatch. Current ICNSS reaches FW-ready; AP beacon remains unverified due to scan authorization/freshness.
 - Evidence: `docs/evidence/wayne-1.3.14-ota-live-airplane-20261222.md`.
-- Status: 1.3.14 OTA and airplane ON/OFF verified; 24.10 release built/published, device remains on 25.12.1; STA association, throughput and longer-run stability are still unverified.
+- **One controlled warm reboot:** USB-ECM returned in 30 s. On 25.12.1/1.3.14-r1, modem/wwan/LTE route returned by about 30 s after ECM and WLAN helper completed init. Count is 1 successful reboot, not a stability result. Hostapd/interface were present but the bridge's fresh scan was denied, so AP beacon after this reboot remains unverified. No partition/config writes. Evidence: `docs/evidence/wayne-warm-reboot-1.3.14-20261222.md`.
+- Still open: warm-reboot repetition/stability; postboot AP beacon scan from a client with an authorized fresh scan; STA association and throughput; charge-limit verification.
+- Scan access: bridge PC cannot authorize `nmcli device wifi rescan` (`not authorized`, no passwordless sudo); cached results are not valid beacon proof.
