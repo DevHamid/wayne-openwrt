@@ -1477,3 +1477,11 @@ Fix queued: app `1.3.13-r1` (`wayne-opkg-feed` `eba6cea`, CI `50974957418`) repl
 Added a retry in the netifd modemmanager proto patch (`scripts/patch-mm-startup.py`): the post-registration `mmcli --simple-connect` is retried up to 4 times, 8 s apart, only when the error is `pending-redial-call-cleanup`; other errors fail immediately as before. This keeps netifd's teardown from running `mmcli --disable` on the transient. Tests: `test-modem-startup.py` (transient then success; hard failure still notifies `MM_CONNECT_FAILED`), `test-lte-readiness.py`, `test-2410.py` 40 OK, `test-2512.py` 17 OK.
 
 Pinned app `1.3.13-r1` in both assemblers (feed commit `23031c0eb9ea702894a18a838b780134e5058346`, APK SHA-256 `47116c6d75daf0be17a513a62e1321e331981fe6263f8406e802eccdfb186e4b`, IPK 410,970 B). Both 24.10/25.12 ROM builds still to dispatch; phone remains on `c6f18d8` / app 1.3.11-r2 and healthy (LTE + Wi-Fi on air).
+
+
+### 22 Dec 2026 — airplane-mode fix, 1.3.13 OTA installed
+
+- Installed `testbuild-25.12.1-apn-1.3.13` via `sysupgrade.bin` OTA (test rc=0, WAYNEUP1 staged, device returned). Running app `1.3.13-r1` (commit `4057b7f`); LTE connected, `wwan` up, default route via `rmnet_data0`, AP on air (`ImmortalWrt` ch1 seen from the PC), proto retry present.
+- Airplane-mode live test: Wi-Fi stayed up as designed, but the modem was re-enabled by netifd because `set_airplane` only called `mmcli --disable` while `wwan` was up. Fixed in app `1.3.14-r1` (feed `84d866e`, CI `50994052237`): airplane ON brings `wwan` down first (teardown disables modem), confirms disabled; OFF brings `wwan` up via netifd.
+- Restart-modem and Wi-Fi: `wlan_pd` is a child PD of the modem; subsystem restart kills WLAN and the firmware refuses WLFW CAP (QMI error 90). No software option preserves Wi-Fi across that restart — that is why 1.3.13 uses Reboot.
+- Pinned `1.3.14-r1` in both assemblers (25.12 APK SHA-256 `6135562251d592f4fddfd80bdd4f3fd06f7a7d45c69b9877e827c8e162814067`). Next: dispatch 24.10/25.12 ROMs, verify packed rootfs, OTA 25.12 onto the phone, re-test airplane (modem must stay disabled, Wi-Fi up). Evidence: `docs/evidence/wayne-airplane-and-ota-1.3.13-20261222.md`.
