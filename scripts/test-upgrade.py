@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 
 BASE = Path(__file__).resolve().parents[1]
@@ -646,6 +647,166 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn('release upload v9.9.9', calls)
             for asset in ('wayne-openwrt-rom.zip', 'rom-boot.img', 'MANIFEST', 'rootfs.tar.gz', 'wayne-sysupgrade.bin'):
                 self.assertIn(asset, calls)
+
+
+class WebFlashLauncherTests(unittest.TestCase):
+    """LuCI flashes through a detached launcher; rpcd must not be able to kill it.
+
+    Measured on a Wayne device with rpcd timeout 30 s: a direct
+    fs.exec('/sbin/sysupgrade', args) dies at 30 s and nothing is written, while
+    this launcher returns in 0 s and the install completes at 45 s.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.sysupgrade = self.root / 'sbin/sysupgrade'
+        self.sysupgrade.parent.mkdir()
+        self.sysupgrade.write_text(
+            '#!/bin/sh\n'
+            'echo "args: $*" > "%(r)s/args"\n'
+            "awk '{print $6}' /proc/self/stat > \"%(r)s/session\"\n"
+            "awk '{print $5}' /proc/self/stat > \"%(r)s/pgrp\"\n"
+            'echo "out $*"\n'
+            'sleep 3\n'
+            'touch "%(r)s/done"\n' % {'r': self.root})
+        self.sysupgrade.chmod(0o755)
+        self.image = self.root / 'firmware.bin'
+        self.image.write_bytes(b'WAYNEUP1' + b'\0' * 64)
+        self.launcher = self.build(self.sysupgrade, self.image)
+
+    def build(self, sysupgrade, image):
+        source = (BASE / 'overlay-openwrt/usr/sbin/wayne-web-flash').read_text()
+        source = source.replace('/sbin/sysupgrade', str(sysupgrade))
+        source = source.replace('LOG=/tmp/wayne-web-flash.log', 'LOG=%s/web.log' % self.root)
+        source = source.replace('IMAGE=/tmp/firmware.bin', 'IMAGE=%s' % image)
+        path = self.root / 'launcher.sh'
+        path.write_text(source)
+        path.chmod(0o755)
+        return path
+
+    def run_launcher(self, args, launcher=None):
+        started = time.time()
+        result = subprocess.run(['sh', str(launcher or self.launcher)] + args,
+                                capture_output=True, text=True, timeout=30)
+        return result, time.time() - started
+
+    def test_default_luci_vector_returns_at_once_and_finishes_detached(self):
+        result, elapsed = self.run_launcher(['--force', '-u', '-k', str(self.image)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # subprocess.run only returns once every writer of the pipe is gone, so
+        # this also proves the install does not inherit rpcd's stdout/stderr.
+        self.assertLess(elapsed, 1.5, 'launcher waited for the install (%.2fs)' % elapsed)
+        self.assertFalse((self.root / 'done').exists(), 'install ran in the foreground')
+        self.assertEqual((self.root / 'args').read_text().strip(),
+                         'args: --force -u -k ' + str(self.image))
+        deadline = time.time() + 10
+        while time.time() < deadline and not (self.root / 'done').exists():
+            time.sleep(0.1)
+        self.assertTrue((self.root / 'done').exists(), 'detached install never finished')
+        self.assertIn('out --force -u -k ' + str(self.image),
+                      (self.root / 'web.log').read_text(),
+                      'install stdout did not go to the log instead of rpcd')
+
+    def test_install_runs_in_its_own_session_and_process_group(self):
+        self.run_launcher(['--force', '-u', '-k', str(self.image)])
+        deadline = time.time() + 5
+        while time.time() < deadline and not (self.root / 'session').exists():
+            time.sleep(0.05)
+        session = int((self.root / 'session').read_text())
+        pgrp = int((self.root / 'pgrp').read_text())
+        self.assertNotEqual(session, os.getsid(0), 'install stayed in the caller session')
+        self.assertEqual(pgrp, session, 'install is not its own process group')
+
+    def test_hostile_vectors_are_refused(self):
+        for args in (['--restore-backup', '/tmp/backup.tar.gz'],
+                     [str(self.root / 'firmware.bin') + '.other'],
+                     ['--test', str(self.image)],
+                     ['--force', '-u', '-k', str(self.image), '-x'],
+                     ['--force', '-u', '-k']):
+            result, elapsed = self.run_launcher(args)
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertLess(elapsed, 1.5)
+            self.assertIn('wayne-web-flash:', result.stderr, args)
+        self.assertFalse((self.root / 'done').exists())
+
+    def test_foreign_image_never_reaches_sysupgrade(self):
+        foreign = self.root / 'stock.bin'
+        foreign.write_bytes(b'\0' * 64)
+        launcher = self.build(self.sysupgrade, foreign)
+        result, _ = self.run_launcher(['--force', '-u', '-k', str(foreign)], launcher)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('not a Wayne container', result.stderr)
+        self.assertFalse((self.root / 'args').exists())
+
+    def test_missing_image_is_refused(self):
+        (self.root / 'firmware.bin').unlink()
+        result, _ = self.run_launcher(['--force', '-u', '-k', str(self.image)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('no uploaded image', result.stderr)
+
+
+class LuCiFlashPatchTests(unittest.TestCase):
+    """The shipped flash page must call the launcher, not sysupgrade itself."""
+
+    @staticmethod
+    def module():
+        spec = importlib.util.spec_from_file_location('luci_flash', BASE / 'scripts/patch-luci-flash.py')
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_confirmation_is_rewritten_and_the_check_stays_synchronous(self):
+        patch = self.module()
+        source = ("a;fs.exec('/sbin/sysupgrade',['--test','/tmp/firmware.bin']);b;"
+                  "fs.exec('/sbin/sysupgrade',args);if(opts['keep'][0].checked)c")
+        once = patch.patch_view(source)
+        self.assertIn("fs.exec('/usr/sbin/wayne-web-flash',args);", once)
+        self.assertNotIn("fs.exec('/sbin/sysupgrade',args);", once)
+        self.assertIn("fs.exec('/sbin/sysupgrade',['--test','/tmp/firmware.bin'])", once)
+        self.assertEqual(patch.patch_view(once), once, 'patch is not idempotent')
+
+    def test_unknown_layout_is_refused_instead_of_half_patched(self):
+        patch = self.module()
+        with self.assertRaisesRegex(ValueError, 'flash confirm contract changed'):
+            patch.patch_view("fs.exec('/sbin/sysupgrade',args);fs.exec('/sbin/sysupgrade',args);")
+        with self.assertRaisesRegex(ValueError, 'flash confirm contract changed'):
+            patch.patch_view("fs.exec('/sbin/sysupgrade',opts);")
+
+    def test_acl_grants_cover_both_acl_layouts_and_the_default_vector(self):
+        patch = self.module()
+        for wrapped in (False, True):
+            body = {'luci-mod-system-flash': {'write': {'file': {
+                '/sbin/sysupgrade --force -u -k /tmp/firmware.bin': ['exec']}}}}
+            data = {'permissions': body} if wrapped else body
+            files = patch._acl_files(json.loads(patch.patch_acl(json.dumps(data))))
+            self.assertEqual(files['/usr/sbin/wayne-web-flash --force -u -k /tmp/firmware.bin'],
+                             ['exec'])
+            self.assertEqual(files['/usr/sbin/wayne-web-flash *'], ['exec'])
+            self.assertIn('/sbin/sysupgrade --force -u -k /tmp/firmware.bin', files,
+                          'existing grants must survive the rewrite')
+
+    def test_check_requires_the_launcher_and_the_acl(self):
+        patch = self.module()
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'www/luci-static/resources/view/system').mkdir(parents=True)
+            (root / 'usr/share/rpcd/acl.d').mkdir(parents=True)
+            (root / 'usr/sbin').mkdir()
+            (root / patch.VIEW).write_text(
+                "x;fs.exec('/sbin/sysupgrade',['--test','/tmp/firmware.bin']);"
+                "fs.exec('/sbin/sysupgrade',args);y")
+            (root / patch.ACL).write_text(json.dumps(
+                {'luci-mod-system-flash': {'write': {'file': {}}}}))
+            patch.install(root)
+            with self.assertRaisesRegex(AssertionError, 'launcher'):
+                patch.check(root)
+            launcher = root / patch.LAUNCHER
+            launcher.write_text('#!/bin/sh\n')
+            launcher.chmod(0o755)
+            patch.check(root)
 
 
 if __name__ == '__main__':

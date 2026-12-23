@@ -1,6 +1,44 @@
 # Wayne Pocket Modem — Progress
 
-**Latest verified update · 22 December 2026**
+**Latest verified update · 23 December 2026**
+
+## Web flashing bug: fixed in source, next build carries it (23 Dec)
+
+Pressing **Continue** on LuCI's *Flash image* page did nothing: the dialog went to
+"Flashing…", the page refreshed, and the phone came back on the old firmware.
+
+Cause, measured on the phone: LuCI hands the install to `rpcd`, and `rpcd` kills
+that job after its 30-second limit. A Wayne install (config backup, 64 MiB boot
+write, readback, reboot) needs longer, so it was being killed part-way and the
+browser was left waiting for a reboot that never came. Not a bad firmware file —
+the image itself passed `--test`.
+
+Fix: the page now starts the install through a small launcher
+(`/usr/sbin/wayne-web-flash`) that detaches it into its own session and returns
+immediately, with output in `/tmp/wayne-web-flash.log`. Verified through the same
+`rpcd` entrypoint the page uses: the call now returns in **0 s** instead of dying
+at 30 s, and a 45-second install ran to completion.
+
+Until the next build is flashed, flashing over SSH still works:
+`sysupgrade --test <file>` then `sysupgrade <file>`.
+
+Detail: [evidence note](docs/evidence/wayne-web-flash-rpcd-kill-20261223.md).
+
+## Full ROM flashed: 1.3.15-r1 on device (23 Dec)
+
+The sysupgrade.bin for `testbuild-25.12.1-an-1.3.15` was staged and installed over the air
+to the phone. `sysupgrade --test` rc=0, config preserved, `/wayne-ota` cleaned up.
+
+Device now runs `luci-app-wayne-modemmanager-1.3.15-r1` natively from the ROM:
+- `get_all` repopulates `/var/run/wayne-radio/sim.json` from its own qmicli sample:
+  `sim_cache_age_s: 154 s`, `sim_slot: 2`, `sim_switch: true`
+- Modem connected on slot 2, TELKOMSEL 51010, LTE, 63% signal
+- Data path active on `rmnet_data0` (fresh IPv4 lease after boot)
+- Wi-Fi AP active on 2.4 GHz channel 1, hostapd ENABLED
+
+The SIM-slot capability bug (null on fresh boot, "switching not available") is fixed
+and verified end-to-end on the device.
+
 
 ## App 1.3.15-r1 pinned, both ROMs rebuilding (22 Dec)
 

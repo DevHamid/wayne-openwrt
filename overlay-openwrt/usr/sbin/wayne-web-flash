@@ -1,0 +1,55 @@
+#!/bin/sh
+# Detached launcher for the LuCI "Flash image" page.
+#
+# Why this exists: LuCI starts the install with rpcd file.exec
+# (fs.exec('/sbin/sysupgrade', args) in view/system/flash.js). rpcd SIGKILLs
+# that exec child when its own timeout expires (uci rpcd.@rpcd[0].timeout,
+# 30 s on Wayne) and when the browser request is torn down. A Wayne install is
+# longer than that: config backup, 64 MiB boot write, readback, install flag,
+# reboot. The kill lands mid-flash, the browser only sees "Flashing..." and a
+# refresh shows the old firmware, which is exactly the reported failure.
+#
+# This helper validates the argument vector, then detaches the real
+# /sbin/sysupgrade into its own session with its own log and exits at once, so
+# rpcd's kill reaches nothing that matters.
+set -u
+
+LOG=/tmp/wayne-web-flash.log
+IMAGE=/tmp/firmware.bin
+
+die() { echo "wayne-web-flash: $*" >&2; exit 1; }
+
+[ -x /sbin/sysupgrade ] || die "sysupgrade missing"
+[ -f "$IMAGE" ] || die "no uploaded image at $IMAGE"
+
+# Rebuild the argument vector from an explicit whitelist; never exec a string
+# the caller composed. --test, --list-backup and --restore-backup stay
+# synchronous on purpose: they are short, and the page awaits their result.
+flags=
+image=
+for arg in "$@"; do
+    case "$arg" in
+        -n|-u|-k|--force|-c) flags="$flags $arg" ;;
+        "$IMAGE") image=$IMAGE ;;
+        *) die "refusing argument: $arg" ;;
+    esac
+done
+[ -n "$image" ] || die "expected $IMAGE"
+
+# platform_check_image() enforces the same magic, but a detached run must not
+# begin at all on a foreign image: the boot partition is written first.
+[ "$(head -c 8 "$IMAGE" 2>/dev/null)" = WAYNEUP1 ] || die "not a Wayne container"
+
+: >"$LOG" || die "cannot write $LOG"
+chmod 600 "$LOG"
+
+# Take rpcd's pipes away from the whole subtree first: the launcher, the
+# detached install and anything it forks must never hold the ubus request's
+# stdout/stderr open, or rpcd waits for EOF until its exec timeout fires.
+exec </dev/null >>"$LOG" 2>&1
+
+# setsid: new session, so neither rpcd's SIGKILL of this helper nor the
+# uhttpd/browser teardown reaches the install.
+setsid /bin/sh -c 'exec /sbin/sysupgrade "$@"' wayne-web-flash $flags "$IMAGE" &
+echo "wayne-web-flash: started, log at $LOG"
+exit 0

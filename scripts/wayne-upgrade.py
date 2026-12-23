@@ -31,7 +31,8 @@ exec /usr/lib/wayne/wayne-sysupgrade "$IMAGE"
 exit 1
 
 '''
-PATHS = ('lib/upgrade/platform.sh', 'usr/lib/wayne/wayne-sysupgrade', 'usr/sbin/wayne-ota')
+PATHS = ('lib/upgrade/platform.sh', 'usr/lib/wayne/wayne-sysupgrade', 'usr/sbin/wayne-ota',
+         'usr/sbin/wayne-web-flash')
 
 
 def install(repo, root):

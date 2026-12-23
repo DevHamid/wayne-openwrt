@@ -1331,6 +1331,10 @@ def main():
     # Apply OTA overrides AFTER all packages, shared with the 25 APK assembler.
     subprocess.run([sys.executable, str(repo / 'scripts/wayne-upgrade.py'),
                     str(root), '--install'], check=True)
+    # LuCI flashes through a detached launcher: rpcd SIGKILLs a file.exec child
+    # when its 30 s timeout fires, which used to abort the install mid-way.
+    subprocess.run([sys.executable, str(repo / 'scripts/patch-luci-flash.py'),
+                    str(root)], check=True)
     subprocess.run([sys.executable, str(repo / 'scripts/check-router-rootfs.py'),
                     str(root)], check=True)
     # Kernel provenance: the reused artifact carries kernel-source.txt (the ref

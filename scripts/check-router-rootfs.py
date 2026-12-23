@@ -445,6 +445,30 @@ def check(root):
         assert not re.match(r'export_bootdevice\b|export_partdevice\b|get_partitions\b|'
                             r'default_do_upgrade\b|platform_do_upgrade_efi', stripped), \
             f'stock armsr EFI/disk upgrade path leaked into platform.sh: {stripped}'
+    # LuCI must flash through the detached launcher. rpcd SIGKILLs a file.exec
+    # child when its exec timeout fires (uci rpcd.@rpcd[0].timeout, 30 s on
+    # Wayne), so a direct fs.exec('/sbin/sysupgrade', args) aborts the install
+    # mid-way: the page only ever shows "Flashing..." and a refresh shows the
+    # old firmware. Measured on device: the racy call dies at 30 s, the
+    # launcher returns in 0 s and the install completes at 45 s.
+    launcher = root / 'usr/sbin/wayne-web-flash'
+    assert launcher.is_file(), 'web-flash launcher not shipped'
+    assert stat.S_IMODE(launcher.stat().st_mode) & 0o111, 'web-flash launcher not executable'
+    subprocess.run(['sh', '-n', str(launcher)], check=True)
+    expected_launcher = (Path(__file__).resolve().parents[1] /
+                         'overlay-openwrt/usr/sbin/wayne-web-flash')
+    assert launcher.read_bytes() == expected_launcher.read_bytes(), \
+        'web-flash launcher not shipped verbatim'
+    view = (root / 'www/luci-static/resources/view/system/flash.js').read_text()
+    assert "fs.exec('/usr/sbin/wayne-web-flash',args);" in view, \
+        'LuCI flash page still runs sysupgrade under rpcd'
+    assert "fs.exec('/sbin/sysupgrade',args);" not in view, \
+        'racy LuCI flash call site remains'
+    assert "fs.exec('/sbin/sysupgrade',['--test','/tmp/firmware.bin'])" in view, \
+        'LuCI image check no longer runs synchronously'
+    assert '/usr/sbin/wayne-web-flash *' in \
+        (root / 'usr/share/rpcd/acl.d/luci-mod-system.json').read_text(), \
+        'web-flash exec grant missing from the luci-mod-system ACL'
     applier = (root / 'usr/sbin/legacy-lte-nat').read_text()
     for token in ('iptables-legacy', '/proc/sys/net/ipv4/ip_forward', 'MASQUERADE',
                   'RELATED,ESTABLISHED', '-I FORWARD 1', '-C POSTROUTING'):

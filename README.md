@@ -696,6 +696,8 @@ Wayne ships a working native `/sbin/sysupgrade` and LuCI manual firmware-upload 
 
 So the on-device update flow is: copy `wayne-sysupgrade.bin` to the phone, then `sysupgrade --test /path/wayne-sysupgrade.bin` to validate, and `sysupgrade -c /path/wayne-sysupgrade.bin` to install config-preserving (boot + system only, warm reboot, no recovery flash). `/usr/lib/wayne/wayne-sysupgrade <file>` remains the direct equivalent. LuCI → System → Custom Commands / firmware upload reaches the same hooks.
 
+LuCI's *Flash image* page does not run `sysupgrade` inside the ubus request: rpcd SIGKILLs a `file.exec` child at its exec timeout (`uci get rpcd.@rpcd[0].timeout`, 30 s on Wayne) and waits for its pipes to close, which is shorter than a Wayne install and used to abort it silently after Continue. The page now calls `/usr/sbin/wayne-web-flash`, which validates the argument vector and the `WAYNEUP1` magic, moves its own stdio to `/tmp/wayne-web-flash.log`, and starts `sysupgrade` under `setsid` in a new session. If a web flash ever appears to stall, read that log over SSH before retrying — the install may simply be running detached.
+
 The updater is not an A/B or atomic update path. Its checksum checks establish integrity, not authenticity; power-loss safety and rollback/interruption behavior have not been fully qualified. Never use `-F` on a foreign image, and note config carry-over is the bootstrap's `/etc/config` backup (so `-n` cannot suppress it). For the install format and audit limits, see [upgrade and release audit](docs/upgrade-release-audit.md).
 
 ### Release page: 24.10.4 + 25.12.1 TESTBUILD + USB (17 December 2026)

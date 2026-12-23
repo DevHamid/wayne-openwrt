@@ -6,6 +6,12 @@ where each release also carries the built boot images as downloadable assets.
 
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## Unreleased
+
+### 🐛 Bug fixes
+
+- 🐛 **sysupgrade:** LuCI *Flash image* no longer aborts after Continue — the page starts `/usr/sbin/wayne-web-flash`, which detaches `sysupgrade` into its own session so rpcd's 30 s `file.exec` timeout and pipe teardown cannot kill it mid-install ([evidence](docs/evidence/wayne-web-flash-rpcd-kill-20261223.md))
+
 ## v0.14.11
 
 **2026-12-06** · [compare changes](https://github.com/DevHamid/wayne-openwrt/compare/nightly...v0.14.11)
