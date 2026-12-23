@@ -468,10 +468,10 @@ jobs:
           G=build/packed-upgrade-gate
           mkdir -p "$G"
           tar -xzf "$T" -C "$G" ./sbin/sysupgrade ./lib/upgrade/platform.sh \
-            ./usr/lib/wayne/wayne-sysupgrade ./usr/sbin/wayne-ota
+            ./usr/lib/wayne/wayne-sysupgrade ./usr/sbin/wayne-ota ./usr/sbin/wayne-web-flash
           python3 scripts/wayne-upgrade.py "$G"
           tar -tzf "$T" > build/rom-rootfs.list
-          for entry in ./sbin/init ./usr/lib/wayne/usb-gadget.sh ./root/screen.sh ./usr/sbin/wayne-ota \
+          for entry in ./sbin/init ./usr/lib/wayne/usb-gadget.sh ./root/screen.sh ./usr/sbin/wayne-ota ./usr/sbin/wayne-web-flash \
                        ./usr/lib/wayne/wayne-wlfw ./etc/init.d/wayne-wlfw ./etc/rc.d/S98wayne-wlfw \
                        ./etc/rc.d/S99burnin-guard ./etc/rc.d/S25diag-reader ./etc/rc.d/S60dbus ./etc/rc.d/S98wayne-dpm-open ./etc/init.d/diag-reader ./lib/firmware/wlan/qca_cld/wlanmdsp.mbn ./usr/sbin/ModemManager ./www/luci-static/resources/view/modemmanager/status.js \
                        ./usr/lib/wayne/wayne-modem-ready ./etc/init.d/wayne-modem-boot ./etc/rc.d/S99wayne-modem-boot \
