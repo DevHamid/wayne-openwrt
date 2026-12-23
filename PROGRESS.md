@@ -1,6 +1,22 @@
 # Wayne Pocket Modem — Progress
 
-**Latest verified update · 23 December 2026**
+**Latest verified update · 24 December 2026**
+
+## Web flashing fix: flashed and verified on the phone (24 Dec)
+
+`testbuild-25.12.1-an-1.3.15-webfix` is installed. The image matches its release
+sha256 on every hop, `--test` passed, and the install completed with settings
+kept; the phone came back on USB with SSH in about four minutes.
+
+The running system now carries the fix: `/usr/sbin/wayne-web-flash` is present
+and executable, the LuCI flash page calls it instead of handing `sysupgrade`
+straight to `rpcd`, and the access rules for it are in place. App `1.3.15-r1`
+runs from the ROM.
+
+What that changes for you: the *Flash image* button no longer hands the install
+to a 30-second-limited job, so Continue → flash → reboot should work from the
+browser. That last click is the one thing still untested — it needs the next
+image uploaded through the page.
 
 ## Web flashing bug: fixed in source, next build carries it (23 Dec)
 

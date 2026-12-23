@@ -88,6 +88,30 @@ tar -tzf /tmp/webtest-k.tgz                 → etc/backup/installed_packages.tx
 
 `-k` is not a factor. The single defect is the rpcd kill.
 
+## Install verified: the fix is on the phone
+
+`testbuild-25.12.1-an-1.3.15-webfix` was flashed over SSH (the running image predates
+the fix, so the web button could not be used for its own install):
+
+- release asset `wayne-sysupgrade.bin` 227,570,005 bytes, sha256
+  `2ba49d8cde7a0b581003870228dd95c33ba38eb4b83b86896c18a946c4a5c0e5` — identical
+  on the release, on the PC and on the phone.
+- `sysupgrade --test` rc=0, then `sysupgrade /tmp/wayne-sysupgrade.bin` (config
+  kept). The install spent ~2.5 min in "Saving config files", then
+  `wayne-sysupgrade` copied the rootfs payload with `dd bs=1` — a slow path, but
+  it completed; the phone rebooted, the bootstrap installed, and the USB-ECM link
+  was back with SSH in ~4 min.
+- After boot: `/etc/wayne-build.json` carries `repository_commit 495c04ee`
+  (this fix), `/usr/sbin/wayne-web-flash` is present and executable
+  (sha256 `11326e84…f16890`), `flash.js` calls it once and the racy
+  `fs.exec('/sbin/sysupgrade',args)` call site is gone, the ACL carries 11
+  grants, app `1.3.15-r1` runs from the ROM. The launcher refuses a bad vector
+  (`--force /etc/passwd` → rc=1, "no uploaded image").
+
+Still untested: pressing *Continue* on the LuCI page itself, which needs the next
+image uploaded through the browser. The exec path it uses is the one measured
+above through the same ubus entrypoint.
+
 ## Not yet exercised
 
 A full WAYNEUP1 install started from the LuCI page has not been run: it needs
