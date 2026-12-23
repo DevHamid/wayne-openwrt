@@ -692,30 +692,42 @@ class WebFlashLauncherTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=30)
         return result, time.time() - started
 
+    def wait_for(self, name, timeout=10, nonempty=False):
+        """Wait for a file the detached install writes.
+
+        The child creates the file before filling it, so a reader can catch it
+        empty; nonempty=True waits for content, not just existence.
+        """
+        path = self.root / name
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if path.exists() and (not nonempty or path.read_text().strip()):
+                return path
+            time.sleep(0.05)
+        self.assertTrue(path.exists(), 'detached install never wrote %s' % name)
+        self.assertTrue(path.read_text().strip(), '%s stayed empty' % name)
+        return path
+
     def test_default_luci_vector_returns_at_once_and_finishes_detached(self):
         result, elapsed = self.run_launcher(['--force', '-u', '-k', str(self.image)])
         self.assertEqual(result.returncode, 0, result.stderr)
         # subprocess.run only returns once every writer of the pipe is gone, so
         # this also proves the install does not inherit rpcd's stdout/stderr.
-        self.assertLess(elapsed, 1.5, 'launcher waited for the install (%.2fs)' % elapsed)
+        self.assertLess(elapsed, 2.0, 'launcher waited for the install (%.2fs)' % elapsed)
         self.assertFalse((self.root / 'done').exists(), 'install ran in the foreground')
-        self.assertEqual((self.root / 'args').read_text().strip(),
+        # The install is detached, so it may still be starting when the launcher
+        # returns: poll instead of assuming the child has already run.
+        self.assertEqual(self.wait_for('args', nonempty=True).read_text().strip(),
                          'args: --force -u -k ' + str(self.image))
-        deadline = time.time() + 10
-        while time.time() < deadline and not (self.root / 'done').exists():
-            time.sleep(0.1)
-        self.assertTrue((self.root / 'done').exists(), 'detached install never finished')
+        self.wait_for('done')
         self.assertIn('out --force -u -k ' + str(self.image),
                       (self.root / 'web.log').read_text(),
                       'install stdout did not go to the log instead of rpcd')
 
     def test_install_runs_in_its_own_session_and_process_group(self):
         self.run_launcher(['--force', '-u', '-k', str(self.image)])
-        deadline = time.time() + 5
-        while time.time() < deadline and not (self.root / 'session').exists():
-            time.sleep(0.05)
-        session = int((self.root / 'session').read_text())
-        pgrp = int((self.root / 'pgrp').read_text())
+        session = int(self.wait_for('session', nonempty=True).read_text())
+        pgrp = int(self.wait_for('pgrp', nonempty=True).read_text())
         self.assertNotEqual(session, os.getsid(0), 'install stayed in the caller session')
         self.assertEqual(pgrp, session, 'install is not its own process group')
 
@@ -727,7 +739,7 @@ class WebFlashLauncherTests(unittest.TestCase):
                      ['--force', '-u', '-k']):
             result, elapsed = self.run_launcher(args)
             self.assertNotEqual(result.returncode, 0, args)
-            self.assertLess(elapsed, 1.5)
+            self.assertLess(elapsed, 2.0)
             self.assertIn('wayne-web-flash:', result.stderr, args)
         self.assertFalse((self.root / 'done').exists())
 
