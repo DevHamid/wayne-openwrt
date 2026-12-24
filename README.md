@@ -1785,3 +1785,22 @@ APK from the pinned feed commit and verifies the hash. The change is the Wi-Fi
 page charts: STA/client link metrics are plotted instead of AP zeros
 (`3c34f63`). Local suites OK: test-2410, test-2512, test-modem-startup,
 test-landing, test-dashboard, test-lte-readiness, test-app-parity.
+
+### App pin 1.3.19-r1 and the `v1.0` release tag (2026-12-24)
+
+Both assemblers pin `luci-app-wayne-modemmanager` **1.3.19-r1**
+(`b110b651954e85cf0ea88af64b01c6e435d8a4e7`, APK SHA-256
+`f013c76278f8830e1b5fb66df1a1056b5c6509a9644f54b3cc359f24a972c2ab`). Since
+1.3.15 the app gained the DHCP lease join in the Wi-Fi client list, the vnstat
+month fallback, the Messages rail shortcut and the SIM slot tiles.
+
+Release tags now have two classes:
+
+- `testbuild-<base>-an-<appver>[-suffix]` — prerelease, the working line.
+- `v<major>.<minor>` — stable release of the wayne port. The publish step maps
+  `v[0-9]*` to `prerelease=false` and titles the page `wayne vX.Y — ImmortalWrt
+  <base>`; the 25.12 lane's tag guard accepts exactly these two shapes.
+
+The base image version lives in the release title, the notes and `MANIFEST`, not
+in the tag, so `v1.1`, `v1.2` … stay sortable and one project version can be cut
+from whichever base is current.

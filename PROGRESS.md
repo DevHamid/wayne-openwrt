@@ -2,6 +2,16 @@
 
 **Latest verified update · 24 December 2026**
 
+## v1.0 cut: pin 1.3.19-r1, stable release tag (24 Dec)
+
+The ROM stops being a series of `testbuild-*` prereleases. `v1.0` is the first
+stable image: pins moved 1.3.15-r1 → 1.3.19-r1, and the publish step now treats a
+`v<major>.<minor>` tag as a real release (`prerelease=false`, title
+"wayne v1.0 — ImmortalWrt 25.12.1") while `testbuild-*` keeps the old behaviour.
+
+The app pin gate ran against the live feed before dispatch: apk sha256 matches,
+and both the 25.12 APK index and the 24.10 opkg index list 1.3.19-r1.
+
 ## Web flashing fix: flashed and verified on the phone (24 Dec)
 
 `testbuild-25.12.1-an-1.3.15-webfix` is installed. The image matches its release

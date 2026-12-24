@@ -1,4 +1,4 @@
-name: Build Wayne 25.12.1 TESTBUILD split ROM
+name: Build Wayne 25.12.1 ROM (testbuild-* or stable v-tag)
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       release_tag:
-        description: 'Optional prerelease tag: testbuild-25.12.1-* (empty = artifact only)'
+        description: 'Optional tag: testbuild-25.12.1-* (prerelease) or v<major>.<minor> (stable release); empty = artifact only'
         required: false
         default: ''
 
