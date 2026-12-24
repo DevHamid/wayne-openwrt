@@ -73,6 +73,11 @@ ap_radio() {
     radio=$(uci -q get wireless.default_radio0.device)
     printf '%s' "${radio:-radio0}"
 }
+ap_live() {
+    # Interface mode AND a BSS hostapd did not park. See bss_state().
+    ap_up || return 1
+    [ "$(bss_state "$(ap_iface)")" != disabled ]
+}
 ap_up() {
     # A running hostapd is not proof of a broadcasting AP. The qcacld driver
     # creates wlan0 as a MANAGED (STA) vif at registration; netifd/hostapd
@@ -81,6 +86,29 @@ ap_up() {
     local iface
     iface=$(ap_iface)
     iw dev "$iface" info 2>/dev/null | grep -q 'type AP'
+}
+bss_state() {
+    # #### Explanation: 'type AP' only proves the netdev mode. On a cold boot the
+    # WLAN firmware finishes ~45 s in and netifd starts the AP right behind it, so
+    # the first beacon set can land before qcacld accepts it: hostapd logs
+    # "Failed to set beacon parameters" and parks the BSS at AP-DISABLED while
+    # wlan0 stays type AP. Nothing retries, so the phone powers on with no SSID
+    # until someone runs wifi down/up by hand. This image has no hostapd_cli, so
+    # the last AP-* event in the ring buffer is the only BSS state available.
+    local iface="$1" line
+    line=$(logread 2>/dev/null | grep -E "hostapd: ${iface}: AP-(ENABLED|DISABLED)" | tail -1)
+    case "$line" in
+        *AP-ENABLED) echo enabled ;;
+        *AP-DISABLED) echo disabled ;;
+        *) echo unknown ;;
+    esac
+}
+bss_events() {
+    # #### Explanation: bss_state() reports the LAST event, which is stale right
+    # after 'wifi down' (it still says disabled until the new BSS reports in).
+    # Counting events lets a retry wait for its OWN outcome instead of reading
+    # the previous cycle's failure and tearing the radio down again.
+    logread 2>/dev/null | grep -cE "hostapd: ${1}: AP-(ENABLED|DISABLED)"
 }
 stock_ap_enabled() {
     [ "$(uci -q get wireless.default_radio0)" = wifi-iface ] || return 1
@@ -111,28 +139,44 @@ force_ap_up() {
     # which drops the stuck managed netdev and lets hostapd recreate it as an
     # AP. Replicate that deterministically here, only when the AP is not
     # already up.
-    local radio iface i=0
+    local radio iface i=0 state
     radio=$(ap_radio)
     iface=$(ap_iface)
     while [ "$i" -lt 15 ] && ! ap_up; do sleep 1; i=$((i+1)); done
-    ap_up && { say "AP $iface is in AP interface mode after reload (${i}s); beacon/client checks remain external"; return 0; }
+    # The ring buffer still holds the PREVIOUS verdict until hostapd speaks, and
+    # the reload above restarts the BSS on its own. Settle first, then judge: a
+    # BSS that failed to set its beacon never leaves AP-DISABLED, so netdev mode
+    # alone would report a false success.
+    sleep 12
+    state=$(bss_state "$iface")
+    if ap_up && [ "$state" != disabled ]; then
+        say "AP $iface up (bss=$state); beacon/client checks remain external"
+        return 0
+    fi
+    say "AP $iface parked at AP-DISABLED (beacon set failed on this boot); forcing radio cycle"
     if radio_has_sta "$radio"; then
         say "RESULT AP $iface not ready; preserving configured STA on $radio instead of forcing radio cycles"
         return 1
     fi
-    say "AP $iface stuck as non-AP (netifd gave up on the late PHY); forcing radio cycle"
     local attempt=0 n=0
-    while [ "$attempt" -lt "$MAX_ATTEMPTS" ] && ! ap_up; do
+    while [ "$attempt" -lt "$MAX_ATTEMPTS" ] && ! ap_live "$iface"; do
         attempt=$((attempt+1))
         say "wifi down/up $radio (attempt $attempt)"
         wifi down "$radio" 2>/dev/null
         sleep 2
         wifi up "$radio" 2>&1 | while IFS= read -r line; do say "wifi up: $line"; done
+        # One cycle needs its own settle window: hostapd parks the BSS a few
+        # seconds after the interface appears, so a fast check re-cycles a phy
+        # that was about to succeed.
         n=0
-        while [ "$n" -lt 10 ] && ! ap_up; do sleep 1; n=$((n+1)); done
+        want=$(( $(bss_events "$iface") + 1 ))
+        while [ "$n" -lt 25 ]; do
+            [ "$(bss_events "$iface")" -ge "$want" ] && break
+            sleep 1; n=$((n+1))
+        done
     done
-    if ap_up; then
-        say "RESULT AP $iface recovered to AP interface mode; beacon/client checks remain external"
+    if ap_live "$iface"; then
+        say "RESULT AP $iface live (bss=$(bss_state "$iface")); beacon/client checks remain external"
         return 0
     fi
     say 'RESULT AP bring-up failed; run /root/wifi-diag.sh'

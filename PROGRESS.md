@@ -2,6 +2,17 @@
 
 **Latest verified update · 24 December 2026**
 
+## Wi-Fi stayed silent after a cold boot — fixed (24 Dec)
+
+Power the phone off (battery empty or a normal shutdown), power it on, and there
+was no Wi-Fi at all: the interface existed but hostapd had parked it at
+`AP-DISABLED` ("Failed to set beacon parameters") because the cold boot reloads
+the WLAN firmware and the AP start raced it. A reboot hid the bug.
+
+`wlan-load.sh` now checks the BSS state, not just the interface mode, and retries
+the radio cycle it already used by hand. Verified on the phone: healthy boot does
+nothing, a parked BSS recovers in one cycle (~8 s).
+
 ## v1.0 cut: pin 1.3.19-r1, stable release tag (24 Dec)
 
 The ROM stops being a series of `testbuild-*` prereleases. `v1.0` is the first

@@ -1796,6 +1796,49 @@ month fallback, the Messages rail shortcut and the SIM slot tiles.
 
 Release tags now have two classes:
 
+### Wi-Fi silent after a cold power-on (2026-12-24)
+
+Symptom: phone powered off (battery empty or a normal shutdown), powered back on,
+no SSID. `wlan0` exists and is `type AP`, hostapd runs, `iwinfo` shows
+`Channel: 0 (unknown GHz)`, `Tx-Power: 0 dBm`. A reboot — or `wifi down/up radio0`
+— brings it back.
+
+Evidence from the phone (`devhamid`, 25.12.1, boot 08:14):
+
+```
+08:14:51 hostapd: wlan0: interface state UNINITIALIZED->COUNTRY_UPDATE
+08:14:56 hostapd: Failed to set beacon parameters
+08:14:56 hostapd: Interface initialization failed
+08:14:56 hostapd: wlan0: AP-DISABLED          <- parked for good, nobody retries
+09:21:10 hostapd: wlan0: AP-ENABLED           <- after a manual wifi down/up
+```
+
+`icnss: WLAN FW is ready` lands at t≈45.2 s on this boot, the wifi-scripts start
+at t≈46 s, and the first beacon set fails at t≈51 s: the cold boot reloads the
+WLAN firmware from scratch, so the SAP start races the driver's post-FW
+initialisation. A warm reboot skips that window, which is why a reboot "fixes" it.
+
+The existing supervisor (`wayne-wlan` → `wlan-supervise.sh` → `wlan-load.sh`)
+could not catch it: its health check was `iw dev wlan0 info | grep 'type AP'`,
+and a parked BSS still reports `type AP`. `force_ap_up()` therefore returned
+success and the retry loop exited.
+
+Fix (`overlay-openwrt/usr/lib/wayne/wlan-load.sh`):
+
+- `bss_state()` reads the last `hostapd: <iface>: AP-(ENABLED|DISABLED)` line
+  from the ring buffer (this image ships no `hostapd_cli`).
+- `bss_events()` counts those lines so a retry waits for its own outcome instead
+  of reading the previous cycle's verdict.
+- `ap_live()` = interface is `type AP` **and** the BSS is not `AP-DISABLED`.
+- `force_ap_up()` settles 12 s after the reload (hostapd parks a failed BSS ~5 s
+  in), then judges; a disabled BSS triggers the radio cycle it already knew how
+  to do, waiting for a fresh AP event between attempts (up to `MAX_ATTEMPTS`).
+
+Verified on the phone: healthy run is a no-op (`AP wlan0 up (bss=enabled)`), a
+parked BSS is detected and recovered in one cycle (~8 s,
+`RESULT AP wlan0 live (bss=enabled)`), and the AP comes back with clients
+reassociating.
+
 - `testbuild-<base>-an-<appver>[-suffix]` — prerelease, the working line.
 - `v<major>.<minor>` — stable release of the wayne port. The publish step maps
   `v[0-9]*` to `prerelease=false` and titles the page `wayne vX.Y — ImmortalWrt
