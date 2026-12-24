@@ -2,6 +2,14 @@
 
 **Latest verified update · 25 December 2026**
 
+## Ring fills from the top, dots have room (25 Dec)
+
+Two details were still off on the phone and are now fixed: the ring's colour
+starts at 12 o'clock and runs down the left side, so a nearly full battery looks
+closed instead of leaving a pale notch at the top-left; and the four signal dots
+have visible space around them. Installed as app 1.3.24-r1 and pinned into both
+image builds.
+
 ## The battery ring icon now matches the reference (25 Dec)
 
 The rail icon was rebuilt twice: the first attempt copied the reference picture

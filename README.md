@@ -1821,6 +1821,26 @@ The release fixes two navigation-rail defects found on the phone:
 
 App README carries the detail; the phone test is a hard refresh after installing.
 
+### App pin 1.3.24-r1 — ring fill direction and dot clearance (2026-12-25)
+
+1.3.23 matched the reference's geometry but two things were wrong on the device
+and the owner circled them: an 85 % ring left its last 15 % at the **top-left**,
+so the gauge looked like it never closed, and the four signal dots sat tight
+against the ring's ends. 1.3.24 fixes both from measurements of the same
+reference:
+
+- fill now anchors at **12 o'clock and grows counter-clockwise** (down the left
+  first). The reference's 50 % image has the dark arc on the left and the pale
+  track on the right — the same angular ink scan that produced the gaps confirms
+  it (dark 230–320° plus the top, pale 42–132°);
+- bottom gap 42° → **46°**, dots **r 2.95 → 2.8**: ~9° clear of each ring end,
+  ~12° between neighbours;
+- the dot list is now `[31, 10, -10, -31]` — ascending angles ran **right to
+  left** on screen, so with three bars lit the pale dot sat at the left.
+
+Pins: feed commit `8ae7e71`, apk sha256 `1305f3d6…` (414 810 B);
+`check-wayne-app-pin.py` → `RESULT ok` (pin, 25.12 index, 24.10 opkg index).
+
 ### App pin 1.3.23-r1 — rail icon rebuilt from the owner's reference (2026-12-25)
 
 Both assemblers now pin `luci-app-wayne-modemmanager` **1.3.23-r1** (feed commit
