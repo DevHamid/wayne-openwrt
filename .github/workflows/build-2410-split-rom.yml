@@ -655,6 +655,7 @@ jobs:
           Known limits: the modem registers on one SIM slot at a time, so the dashboard reports a signal only for the active slot; `Reserve IP` is not part of the app (use LuCI's DHCP page); ModemManager restart is unsupported (reboot instead).
           EOF
             fi
+          fi
           # A stable release is the wayne port, not a base-image testbuild: name it
           # that way on the page. Prereleases keep the bare tag as their title.
           TITLE="$TAG"
