@@ -3,14 +3,20 @@ name: Build Wayne 25.12.1 ROM (testbuild-* or stable v-tag)
 on:
   workflow_dispatch:
     inputs:
+      # #### Explanation: this default is the kernel the phone has actually
+      # booted. It was stale (47922560756 / af0766e, the 2026-12-07 adios-wayne
+      # tree) and a dispatch that trusted it shipped v1.0 with an older kernel
+      # than the previous testbuild: the phone then hung on a cold power-on and
+      # only came back through recovery. Update BOTH values whenever a newer
+      # kernel run is proven on the device.
       source_run:
         description: Successful vendor kernel run reused with matching modules
         required: true
-        default: '47922560756'
+        default: '51121787361'
       source_sha:
         description: Optional exact source kernel repository commit
         required: false
-        default: 'af0766e672178c6c867908f9965b2d9f6b898edb'
+        default: '60e84b692a13f6bfb910d1aabb097d804ad3bca1'
       managed_mm_run:
         description: Optional successful 25 SDK job run to reuse on assembly retries (never a 24 IPK)
         required: false

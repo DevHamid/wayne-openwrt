@@ -2,6 +2,19 @@
 
 **Latest verified update · 24 December 2026**
 
+## v1.0 shipped an old kernel — v1.0.1 fixes it (24 Dec)
+
+`v1.0` installed fine but the phone hung on the next cold power-on and only came
+back after a forced reboot into recovery. The cause was not the ROM payload: the
+build was dispatched with the workflow's stale default kernel pin, so it carried
+the 7 December `adios-wayne` kernel instead of the 22 December `bar-base` kernel
+the phone had been booting for a day.
+
+- Defaults now pin the kernel the device has actually run; the comment says to
+  move both values together.
+- `v1.0.1` rebuilds the same tree with the right kernel. **Do not flash `v1.0`
+  again** — use `v1.0.1`.
+
 ## Rail icon fixes: Wi-Fi glyph and dot alignment (24 Dec)
 
 Two small but visible bugs in the phone's navigation rail, both reported from a

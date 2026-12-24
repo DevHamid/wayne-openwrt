@@ -1786,6 +1786,27 @@ page charts: STA/client link metrics are plotted instead of AP zeros
 (`3c34f63`). Local suites OK: test-2410, test-2512, test-modem-startup,
 test-landing, test-dashboard, test-lte-readiness, test-app-parity.
 
+### v1.0 shipped the wrong kernel — corrective v1.0.1 (2026-12-24)
+
+`v1.0` was dispatched with the workflow's **stale defaults** (`source_run
+47922560756` / `af0766e`, built 2026-12-07), not with the kernel the phone was
+running. Proof from the two artifacts' `etc/wayne-build.json`:
+
+| build | source_run | kernel tree | kernel sha256 |
+| --- | --- | --- | --- |
+| `testbuild-25.12.1-an-1.3.15-webfix` (booted) | 51121787361 (`60e84b6`, 2026-12-22) | `wayne/bar-base`, top `245dc879` "tty: give VT no prompt" | `fe1faf11…` |
+| `v1.0` (hung on cold power-on) | 47922560756 (`af0766e`, 2026-12-07) | `adios-wayne`, top `f6721685` IPA parent | `e4e71250…` |
+
+Different branches, five weeks apart, and the older tree lacks the VT/prompt fix
+in `bar-base`. The phone hung after a shutdown and needed a forced reboot into
+recovery to boot the system again.
+
+- Workflow defaults now point at the kernel the device has booted
+  (`51121787361` / `60e84b692a13…`), with a comment saying both values move
+  together whenever a newer kernel is proven on hardware.
+- Corrective release: `v1.0.1`, same tree as `v1.0` (app 1.3.21-r1, Wi-Fi
+  cold-boot fix) with the `bar-base` kernel.
+
 ### App pin 1.3.21-r1 — rail icon fixes (2026-12-24)
 
 Both assemblers now pin `luci-app-wayne-modemmanager` **1.3.21-r1** (feed commit
