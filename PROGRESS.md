@@ -2,6 +2,12 @@
 
 **Latest verified update · 25 December 2026**
 
+## Ring now drains from the bottom (25 Dec)
+
+The green now stays solid at the top of the ring and shrinks from the bottom
+around the dots, so 85 % shows a nearly full ring with no pale notch beside the
+number. Installed as app 1.3.25-r1 and pinned into both image builds.
+
 ## Ring fills from the top, dots have room (25 Dec)
 
 Two details were still off on the phone and are now fixed: the ring's colour

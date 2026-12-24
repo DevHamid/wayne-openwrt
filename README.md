@@ -1821,6 +1821,20 @@ The release fixes two navigation-rail defects found on the phone:
 
 App README carries the detail; the phone test is a hard refresh after installing.
 
+### App pin 1.3.25-r1 — the ring drains from the bottom (2026-12-25)
+
+Both top-anchored fills were rejected on the phone: at 85 % the leftover percent
+has to sit beside the number, and it read as a broken ring (top-left in 1.3.23,
+top-right in 1.3.24). The owner picked the bottom-drain convention from a
+three-way render ("B for sure"): the ring stays solid at the top at every level
+and each lost percent widens the bottom gap around the four dots —
+`gapHalf = 46 + (1 - pct/100) × 102`, green drawn as `[32, 180 - gapHalf]` and
+`[180 + gapHalf, 328]`. At 100 % the whole track is lit, 85 % keeps 87° a side,
+50 % keeps 51°, 0 % draws nothing.
+
+Pins: feed commit `d3ebe8f`, apk sha256 `56ae1f36…` (414 776 B);
+`check-wayne-app-pin.py` → `RESULT ok` (pin, 25.12 index, 24.10 opkg index).
+
 ### App pin 1.3.24-r1 — ring fill direction and dot clearance (2026-12-25)
 
 1.3.23 matched the reference's geometry but two things were wrong on the device
