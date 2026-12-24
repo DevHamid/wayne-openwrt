@@ -1786,6 +1786,20 @@ page charts: STA/client link metrics are plotted instead of AP zeros
 (`3c34f63`). Local suites OK: test-2410, test-2512, test-modem-startup,
 test-landing, test-dashboard, test-lte-readiness, test-app-parity.
 
+### App pin 1.3.21-r1 — rail icon fixes (2026-12-24)
+
+Both assemblers now pin `luci-app-wayne-modemmanager` **1.3.21-r1** (feed commit
+`09067bc`, apk sha256 `84fd1fff…`, 416 572 B; `check-wayne-app-pin.py` → `RESULT ok`).
+The release fixes two navigation-rail defects found on the phone:
+
+- the Wi-Fi glyph was drawn in the empty-track colour whenever no station RSSI
+  existed, and this device's `wlan0` is an AP with no station signal of its own —
+  so the indicator was invisible while Wi-Fi worked;
+- the four signal dots sat on radius 31 at angles 126/108/90/72, which are not
+  symmetric about 90°, so the row sat low-left and hugged the ring.
+
+App README carries the detail; the phone test is a hard refresh after installing.
+
 ### App pin 1.3.19-r1 and the `v1.0` release tag (2026-12-24)
 
 Both assemblers pin `luci-app-wayne-modemmanager` **1.3.19-r1**

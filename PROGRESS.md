@@ -2,6 +2,21 @@
 
 **Latest verified update · 24 December 2026**
 
+## Rail icon fixes: Wi-Fi glyph and dot alignment (24 Dec)
+
+Two small but visible bugs in the phone's navigation rail, both reported from a
+screenshot:
+
+- The Wi-Fi symbol inside the battery ring stayed pale grey whether Wi-Fi was on
+  or off. The device is an access point, so it has no signal strength of its own,
+  and the icon was waiting for a number that never comes. It now lights whenever
+  Wi-Fi is on.
+- The four signal dots were not centred — they drifted down-left and touched the
+  ring. They are now a straight row in the middle.
+
+Shipped as app 1.3.21-r1 (install: one `apk add`, then a hard refresh). Both
+assemblers now pin it, so the next ROM image carries it.
+
 ## Wi-Fi stayed silent after a cold boot — fixed (24 Dec)
 
 Power the phone off (battery empty or a normal shutdown), power it on, and there
