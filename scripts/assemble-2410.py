@@ -102,7 +102,7 @@ if COMMUNITY_FEED:
 # pinned build the assembly fails instead of silently shipping an older UI
 # (1.2.0-r2 drifted in that way while the pin said 1.3.1).
 WAYNE_APP_NAME = 'luci-app-wayne-modemmanager'
-WAYNE_APP_PIN = '1.3.21-r1'
+WAYNE_APP_PIN = '1.3.23-r1'
 
 KMOD_STRIP_PACKAGES = frozenset({
     'luci-app-dockerman', 'docker', 'dockerd', 'docker-compose',

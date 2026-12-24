@@ -1,6 +1,19 @@
 # Wayne Pocket Modem — Progress
 
-**Latest verified update · 24 December 2026**
+**Latest verified update · 25 December 2026**
+
+## The battery ring icon now matches the reference (25 Dec)
+
+The rail icon was rebuilt twice: the first attempt copied the reference picture
+by eye and came out worse, so the second one measures the picture instead —
+every position and size in the icon now comes from the reference image's own
+pixels.
+
+- Battery percentage sits in the gap at the top of the ring.
+- Wi-Fi symbol sits in the middle, larger than before.
+- The ring is two arcs with a second gap at the bottom, so the four signal dots
+  sit **inside that gap** instead of merging with the ring.
+- Installed on the phone as app 1.3.23-r1 and pinned into both image builds.
 
 ## v1.0 shipped an old kernel — v1.0.1 fixes it (24 Dec)
 

@@ -1821,6 +1821,29 @@ The release fixes two navigation-rail defects found on the phone:
 
 App README carries the detail; the phone test is a hard refresh after installing.
 
+### App pin 1.3.23-r1 — rail icon rebuilt from the owner's reference (2026-12-25)
+
+Both assemblers now pin `luci-app-wayne-modemmanager` **1.3.23-r1** (feed commit
+`3aa4bfd`, apk sha256 `b1ecb2ea…`, 414 791 B; `check-wayne-app-pin.py` → `RESULT ok`).
+1.3.22 tried to copy the owner's reference complication from screenshots and was
+rejected on sight ("worse"); 1.3.23 measures the bitmap instead — connected
+components, a Kåsa circle fit for the ring and ink coverage sampled by angle —
+and converts those numbers into the 0–100 viewBox:
+
+- ring is **two arcs**, centre (50, 51), R 28.9, stroke 5.5, with a 32° gap at the
+  top for the percentage and a 42° gap at the bottom for the dots; the single
+  264° arc ran under the dots and they merged with it;
+- percentage: font-size 20, baseline 34.4 (cap height 14.5), inside the top gap;
+- Wi-Fi glyph origin y 61.3, arcs r 10 / 17.4, wedge 5.9 — bigger and lower than
+  a glyph centred on the ring;
+- four dots r 2.95 on the ring's radius at ±10° and ±31° off straight down, inside
+  the bottom gap; they stay data-driven (lit per cellular bar).
+
+Rendered at 256 px the ink bbox is x 47–208 / y 50–210 against the reference's
+47–206 / 51–210. The battery fill walks both segments clockwise from the top gap,
+so the arc stays proportional although the track is broken in two.
+
+
 ### App pin 1.3.19-r1 and the `v1.0` release tag (2026-12-24)
 
 Both assemblers pin `luci-app-wayne-modemmanager` **1.3.19-r1**
