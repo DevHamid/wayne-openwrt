@@ -2,6 +2,12 @@
 
 **Latest verified update · 25 December 2026**
 
+## Percentage back in the top slot (25 Dec)
+
+The number now sits between the two ends of the ring again, in a slot cut out of
+the top, while the arc keeps the reference geometry (starts bottom-left, grows
+clockwise). Installed as app 1.3.27-r1 and pinned into both image builds.
+
 ## Icon matched to the owner's reference CSS (25 Dec)
 
 The rail icon now uses the reference's own geometry: the battery arc starts at

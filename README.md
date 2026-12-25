@@ -1821,6 +1821,20 @@ The release fixes two navigation-rail defects found on the phone:
 
 App README carries the detail; the phone test is a hard refresh after installing.
 
+### App pin 1.3.27-r1 — percentage in the top slot (2026-12-25)
+
+1.3.26 closed the top of the ring and floated the digits inside it; the owner
+wants them between the two top ends, as in his mockup. The track is now split
+into a left run `240°→333°` and a right run `27°→120°` (27° a side — at 50 px the
+digits need daylight from the round caps), and the charge, still anchored at 240°
+and growing clockwise, is clipped to those runs so it never paints across the
+slot. At 85 % that leaves the right run lit `27°→84°` with the reference's own
+36° pale sliver at `84°→120°`, next to the bottom gap. Percentage is
+`fontSize 25` on baseline `29`.
+
+Pins: feed commit `8197856`, apk sha256 `71419ba7…` (414 751 B);
+`check-wayne-app-pin.py` → `RESULT ok` (pin, 25.12 index, 24.10 opkg index).
+
 ### App pin 1.3.26-r1 — icon ported to the owner's reference CSS (2026-12-25)
 
 1.3.24 and 1.3.25 both anchored the battery fill at 12 o'clock, so they only moved
