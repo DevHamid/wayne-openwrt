@@ -2,6 +2,14 @@
 
 **Latest verified update · 25 December 2026**
 
+## Icon matched to the owner's reference CSS (25 Dec)
+
+The rail icon now uses the reference's own geometry: the battery arc starts at
+the bottom-left and grows clockwise around a 240-degree ring with a gap at the
+bottom for the dots, the Wi-Fi glyph has proper cap dots, and the four signal
+dots follow the ring's curve. The percentage stays in the middle. Installed as
+app 1.3.26-r1 and pinned into both image builds.
+
 ## Ring now drains from the bottom (25 Dec)
 
 The green now stays solid at the top of the ring and shrinks from the bottom

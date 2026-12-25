@@ -1821,6 +1821,22 @@ The release fixes two navigation-rail defects found on the phone:
 
 App README carries the detail; the phone test is a hard refresh after installing.
 
+### App pin 1.3.26-r1 — icon ported to the owner's reference CSS (2026-12-25)
+
+1.3.24 and 1.3.25 both anchored the battery fill at 12 o'clock, so they only moved
+the pale remainder around; the owner's reference
+([iPhone-Duo-New-Status-Icon](https://github.com/ovoowovo1/iPhone-Duo-New-Status-Icon))
+plus five screenshots of its steps settle the geometry. The component now ports
+that 1em coordinate system: ring `R 46.5` / stroke `7`, one 240° arc starting at
+240° (bottom-left) with a 120° gap at the bottom, the fill growing clockwise as
+`240 + pct × 2.4`, Wi-Fi arcs `R 30.5` / `R 17.9` with round caps as the cap dots,
+and four `r 5` signal dots whose middle pair sits 5.5 units lower. The percentage
+stays inside the ring (the reference has none). At 85 % the render's ink scan is
+`236°→360°` + `0°→89°`, identical to a render of the reference page.
+
+Pins: feed commit `8a31e14`, apk sha256 `fe7172e1…` (414 647 B);
+`check-wayne-app-pin.py` → `RESULT ok` (pin, 25.12 index, 24.10 opkg index).
+
 ### App pin 1.3.25-r1 — the ring drains from the bottom (2026-12-25)
 
 Both top-anchored fills were rejected on the phone: at 85 % the leftover percent
