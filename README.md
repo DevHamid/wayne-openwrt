@@ -1821,6 +1821,18 @@ The release fixes two navigation-rail defects found on the phone:
 
 App README carries the detail; the phone test is a hard refresh after installing.
 
+### App pin 1.3.28-r1 — wider slot, larger digits (2026-12-25)
+
+The owner's own 74 % shot puts the digits standing in the ring's opening, with the
+arc caps level with the digits' upper third and daylight on both sides, so the top
+slot widened from 27° to **44° a side** (left run `240°→316°`, right run
+`44°→120°`) and the percentage grew to `fontSize 28` on baseline `27`. The digits'
+corners stay ~18° from 12 o'clock at the inner radius, well inside the slot, so
+nothing crosses the band even for a three-digit reading.
+
+Pins: feed commit `7dc2d34`, apk sha256 `ddea775a…` (414 734 B);
+`check-wayne-app-pin.py` → `RESULT ok` (pin, 25.12 index, 24.10 opkg index).
+
 ### App pin 1.3.27-r1 — percentage in the top slot (2026-12-25)
 
 1.3.26 closed the top of the ring and floated the digits inside it; the owner

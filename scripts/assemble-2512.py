@@ -66,13 +66,13 @@ SMS_APK_VERSION = '1.0.9-r1'
 # wayne-opkg-feed's 25.12 SDK lane. It is fetched by pinned commit and
 # checksum and installed as-is: 1.3.8-r1 declares no kmod dependency, so the
 # payload the SDK produced is exactly what this image installs.
-WAYNE_APP_COMMIT = '81978563c8aab2a3052257ce7c47e544bfe659f5'
+WAYNE_APP_COMMIT = '7dc2d34641f563fab37cb4b3ab1a3621fce16f5e'
 WAYNE_APP_NAME = 'luci-app-wayne-modemmanager'
-WAYNE_APP_VERSION = '1.3.27-r1'
+WAYNE_APP_VERSION = '1.3.28-r1'
 WAYNE_APP_URL = ('https://raw.githubusercontent.com/DevHamid/wayne-opkg-feed/' +
                  WAYNE_APP_COMMIT + '/apk/25.12/aarch64_generic/' +
                  WAYNE_APP_NAME + '-' + WAYNE_APP_VERSION + '.apk')
-WAYNE_APP_SHA256 = '71419ba73706b3a727721d4a19e3e60d05d6bab267b37f51210d3b5c155a3ef3'
+WAYNE_APP_SHA256 = 'ddea775a00a37825fa901e268166fb0db8e56d8b00b2a8a711f4650a4fe4d7c2'
 WAYNE_APP_REQUIRED = (
     'usr/share/luci/menu.d/luci-app-wayne-modemmanager.json',
     'usr/share/rpcd/acl.d/luci-app-wayne-modemmanager.json',

@@ -2,6 +2,12 @@
 
 **Latest verified update · 25 December 2026**
 
+## Wider top opening, bigger percentage (25 Dec)
+
+The percentage now stands in a 44-degree opening cut into the top of the ring,
+with the arc ends beside it and real daylight on both sides — the layout of the
+owner's own 74 % shot. Installed as app 1.3.28-r1 and pinned into both builds.
+
 ## Percentage back in the top slot (25 Dec)
 
 The number now sits between the two ends of the ring again, in a slot cut out of
