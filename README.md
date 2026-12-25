@@ -1821,6 +1821,15 @@ The release fixes two navigation-rail defects found on the phone:
 
 App README carries the detail; the phone test is a hard refresh after installing.
 
+### Rail icon accepted by the owner (2026-12-25)
+
+The owner signed off on the rail complication at app 1.3.28-r1 with a dark-mode
+74 % screenshot: digits standing in a 44° opening at the top of the ring, arc caps
+level with the digits' upper third, Wi-Fi glyph below, four signal dots riding the
+bottom gap. The battery arc is anchored at the bottom-left and grows clockwise, so
+the pale remainder always sits on the right, next to the dots — no build before
+1.3.28 got that anchor right. Nothing in the icon is open any more.
+
 ### App pin 1.3.28-r1 — wider slot, larger digits (2026-12-25)
 
 The owner's own 74 % shot puts the digits standing in the ring's opening, with the

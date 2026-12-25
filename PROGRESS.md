@@ -2,6 +2,12 @@
 
 **Latest verified update · 25 December 2026**
 
+## Rail icon signed off (25 Dec)
+
+The owner approved the icon on his phone (dark mode, 74 %): percentage standing in
+the top opening, arc ends beside it, Wi-Fi glyph below, four signal dots in the
+bottom gap. Accepted at app 1.3.28-r1.
+
 ## Wider top opening, bigger percentage (25 Dec)
 
 The percentage now stands in a 44-degree opening cut into the top of the ring,
