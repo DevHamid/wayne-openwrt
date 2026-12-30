@@ -8,6 +8,10 @@ The format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## Unreleased
 
+### 📖 Documentation
+
+- 🖼️ **showcase:** nine WebUI screenshots from the phone (home summary, data usage, cellular radio, Wi-Fi, SMS Manager, battery, storage, system, thermal) added to the README gallery and `docs/screenshots/`
+
 ### 🐛 Bug fixes
 
 - 🐛 **sysupgrade:** LuCI *Flash image* no longer aborts after Continue — the page starts `/usr/sbin/wayne-web-flash`, which detaches `sysupgrade` into its own session so rpcd's 30 s `file.exec` timeout and pipe teardown cannot kill it mid-install ([evidence](docs/evidence/wayne-web-flash-rpcd-kill-20261223.md))

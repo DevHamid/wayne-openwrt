@@ -1,6 +1,16 @@
 # Wayne Pocket Modem — Progress
 
-**Latest verified update · 25 December 2026**
+**Latest verified update · 30 December 2026**
+
+## The interface, in nine screenshots (30 Dec)
+
+We added a showcase of the WebUI as it runs on the phone: the home summary
+(battery ring, temperature, current draw), data usage, cellular modem and
+radio, Wi-Fi, SMS Manager, battery and power, storage and RAM, system and
+hardware, and thermal telemetry. The README gallery links each picture at full
+size; the phone was on the 25.12.1 testbuild with SIM 2 on TELKOMSEL. These
+pictures show the interface, not a new test result.
+
 
 ## Rail icon signed off (25 Dec)
 

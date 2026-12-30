@@ -28,6 +28,7 @@ This index groups the project docs by what a reader needs to do. The two canonic
 - [Wayne Radio device evidence (JSON)](evidence/wayne-radio-2026-12-03.json) — dated readout and scope of a radio-page audit.
 - [Wayne Radio prior-art inventory (JSON)](evidence/wayne-radio-prior-art.json) — sources reviewed during that UI work.
 - [Dual-band read-only evidence (JSON)](data/wayne-dbs-readonly-20261203.json) — supporting data for the single-band decision.
+- [WebUI showcase: screenshots from the phone](screenshots/README.md) — nine dark-theme captures of the running LuCI WebUI (Home, Status, Cellular, Wi-Fi, SMS Manager, Battery, Storage, System, Thermal), 30 December 2026.
 - [Deployment diagram source (JSON)](data/deployment.json)
 - Diagrams: [deployment](diagrams/deploy.svg), [roadmap](diagrams/roadmap.svg), [activity](diagrams/activity.svg), [release timeline](diagrams/timeline.svg). Dark variants are alongside these SVGs.
 - [Knowledge note: why a vendor 4.19 kernel can run newer OpenWrt userspace](knowledge-notes/2026-10-16-why-419-carries-newer-openwrt.md) — historical explainer from the earlier bring-up; its baseline/version examples are not the current release status.
